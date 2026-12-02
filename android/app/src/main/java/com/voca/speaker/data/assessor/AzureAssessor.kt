@@ -31,10 +31,7 @@ class AzureAssessor(
     override val requiresReferenceText = false
     override val maxAudioMillis = MAX_AUDIO_MILLIS
 
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .build()
+    private val client = sharedClient
 
     override suspend fun assess(pcm16k: ByteArray, referenceText: String?, locale: String): AssessOutcome =
         withContext(Dispatchers.IO) {
@@ -67,6 +64,11 @@ class AzureAssessor(
         }
 
     private companion object {
+        val sharedClient: OkHttpClient by lazy {
+            assessorHttpBase.newBuilder()
+                .readTimeout(30, TimeUnit.SECONDS)
+                .build()
+        }
         const val TAG = "AzureAssessor"
         const val MAX_AUDIO_MILLIS = 30_000
     }

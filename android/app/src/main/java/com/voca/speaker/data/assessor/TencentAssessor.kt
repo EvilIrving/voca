@@ -40,10 +40,7 @@ class TencentAssessor(
     override val requiresReferenceText = false
     override val maxAudioMillis = MAX_AUDIO_MILLIS
 
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(90, TimeUnit.SECONDS)
-        .build()
+    private val client = sharedClient
 
     override suspend fun assess(pcm16k: ByteArray, referenceText: String?, locale: String): AssessOutcome =
         withContext(Dispatchers.IO) {
@@ -110,6 +107,11 @@ class TencentAssessor(
     }
 
     private companion object {
+        val sharedClient: OkHttpClient by lazy {
+            assessorHttpBase.newBuilder()
+                .readTimeout(90, TimeUnit.SECONDS)
+                .build()
+        }
         const val TAG = "TencentAssessor"
 
         /** 录音模式单条连接只收 60 秒，超出的尾部在适配器里先截掉。 */

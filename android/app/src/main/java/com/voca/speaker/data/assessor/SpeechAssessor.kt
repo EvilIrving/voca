@@ -2,6 +2,15 @@ package com.voca.speaker.data.assessor
 
 import com.voca.speaker.data.realtime.ProviderFault
 import com.voca.speaker.domain.PhonemeIssue
+import java.util.concurrent.TimeUnit
+import okhttp3.OkHttpClient
+
+/** 三家发音评测共用同一个连接池与调度线程池，避免每轮评测新建 OkHttpClient 泄漏线程与重做握手。 */
+internal val assessorHttpBase: OkHttpClient by lazy {
+    OkHttpClient.Builder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .build()
+}
 
 /**
  * 发音评测适配层。微软 Azure、腾讯智聆与讯飞都落在这个接口后面，界面与 ViewModel 只认它。

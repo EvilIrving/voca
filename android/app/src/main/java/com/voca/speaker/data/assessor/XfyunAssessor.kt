@@ -45,10 +45,7 @@ class XfyunAssessor(
     override val requiresReferenceText = true
     override val maxAudioMillis = MAX_AUDIO_MILLIS
 
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .build()
+    private val client = sharedClient
 
     override suspend fun assess(pcm16k: ByteArray, referenceText: String?, locale: String): AssessOutcome =
         withContext(Dispatchers.IO) {
@@ -111,6 +108,11 @@ class XfyunAssessor(
     }
 
     private companion object {
+        val sharedClient: OkHttpClient by lazy {
+            assessorHttpBase.newBuilder()
+                .readTimeout(20, TimeUnit.SECONDS)
+                .build()
+        }
         const val TAG = "XfyunAssessor"
         const val MAX_AUDIO_MILLIS = 5 * 60 * 1000
         const val FRAME_INTERVAL_MS = 40L
