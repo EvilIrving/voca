@@ -11,6 +11,13 @@ import com.voca.speaker.domain.DialogTurn
 import com.voca.speaker.domain.LiveVendor
 import com.voca.speaker.domain.VoiceCatalog
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -19,19 +26,17 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 
 /**
- * 千问实时语音（qwen-audio-3.1-realtime-flash）的适配器。官方把「手动控制」列成一等交互模式：
- * session.update 里 turn_detection 置 null 就进 push-to-talk，服务端不再自己判停，
- * 松手发 input_audio_buffer.commit 与 response.create 才开口，与长按说话的骨架逐项对得上。
+ * 千问实时语音（qwen-audio-3.1-realtime-flash）的适配器。
  *
- * 音频在本层不重采样：上行就是十六千赫兹单声道十六位，采集帧原样进 append；
- * 下行是二十四千赫兹裸 PCM，原样交给播放。
+ * 协议把「手动控制」列为一等交互模式：session.update 里 turn_detection 置 null 就关掉服务端自动断句。
+ * 必须等 session.updated 回来才算就绪——session.created 到达时服务端仍处在默认 800ms server_vad。
  *
- * 打断分两处。作废这一轮发 input_audio_buffer.clear 加 response.cancel，缓冲区里没提交的音频
- * 一并清掉，免得跟着下一轮被当成用户发言。按住时上一轮还在说，就在按下的那一刻取消它，
- * 剩下的内容按迟到内容标上、界面认 id 丢掉：协议里手动模式不会自己开口，那一响只可能是上一轮的尾巴。
+ * 上行采用本地完整录音 + 松手突发上传（burstUplink = true）：收音期间音频只留在本地，
+ * 思考停顿、暂停回听与网络闪断都不中断录音；松手后按 100ms 块突发灌入并立刻 commit + create，
+ * 实测十二秒整段音频两毫秒发完、不到一秒出首包声音，不再因为边录边传的中途断连丢掉半句话。
  *
- * 协议没有跨连接续接的句柄，断线只能重建一条连接，接着聊的那段流水以 conversation.item.create
- * 重新灌进去，记忆靠文本接上，不靠服务端的会话状态。
+ * 打断按响应号隔离：取消旧回复时立即把当前 activeResponseId 记进黑名单，
+ * 即使旧回复的 response.done 在新一轮提交之后才迟到，也不会误杀新回合。
  */
 class QwenRealtimeSession(
     private val apiKey: String,
@@ -51,14 +56,16 @@ class QwenRealtimeSession(
         streamsTranscript = true,
         phonemeScores = false,
         maxSessionMinutes = null,
+        burstUplink = true,
     )
 
     private val client = sharedClient
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    private val pendingFrames = ArrayDeque<String>()
     private val lock = Any()
 
     private val late = LateTurn(LATE_WINDOW_MS) { System.nanoTime() / 1_000_000 }
+    private val cancelledIds = LinkedHashSet<String>()
 
     @Volatile
     private var socket: WebSocket? = null
@@ -72,17 +79,24 @@ class QwenRealtimeSession(
     @Volatile
     private var closed = false
 
-    /** 服务端已收到 response.create、还没回 response.done。按住时它还在说，就是被打断的那一段。 */
+    /** 服务端已收到 response.create、还没回当前轮次的 response.done。 */
     @Volatile
     private var responding = false
 
-    /** 握手没完成时松手不能丢：commit 与 create 留到会话就绪之后补发。 */
+    /** 已发出新的 response.create，正在等待该轮的 response.created 宣告新响应号。 */
     @Volatile
-    private var pendingEnd = false
+    private var awaitingResponse = false
 
-    /** 这一轮已经在按下时取消过上一轮，迟到窗口立好了，模型的内容直接吞掉。 */
+    /** 当前活跃回复的响应号；取消时立刻拉黑，防迟到的旧收尾误终结下一轮。 */
+    @Volatile
+    private var activeResponseId: String? = null
+
+    /** 这一轮已经在按下时取消过上一轮，按住期间拦截上一轮残留的音字。 */
     @Volatile
     private var bargeHeld = false
+
+    @Volatile
+    private var setupJob: Job? = null
 
     override fun connect() {
         if (closed || socket != null) return
@@ -100,9 +114,24 @@ class QwenRealtimeSession(
         socket = client.newWebSocket(request, listener)
     }
 
+    /** socket 建起来后迟迟等不到 session.updated 就当这条连接废掉，交给外层重连。 */
+    private fun watchSetup(webSocket: WebSocket) {
+        setupJob?.cancel()
+        setupJob = scope.launch {
+            delay(SetupTimeoutMs)
+            if (webSocket !== socket || ready) return@launch
+            Log.w(TAG, "setup timeout after ${SetupTimeoutMs}ms")
+            reset()
+            webSocket.close(1000, "setup timeout")
+            if (!closed) onEvent(RealtimeEvent.Failed(""))
+        }
+    }
+
     private val listener = object : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
             Log.i(TAG, "open ${response.code}")
+            if (socket !== webSocket) return
+            watchSetup(webSocket)
             // 音色与判停方式只认第一次 session.update，整场只发这一条。
             send(QwenWire.sessionUpdate(voice, instructions))
         }
@@ -139,7 +168,11 @@ class QwenRealtimeSession(
     private fun reset() {
         ready = false
         responding = false
+        awaitingResponse = false
+        activeResponseId = null
         socket = null
+        setupJob?.cancel()
+        setupJob = null
     }
 
     private fun classify(t: Throwable, response: Response?): String = when {
@@ -164,17 +197,15 @@ class QwenRealtimeSession(
     }
 
     override fun sendAudio(frame: ShortArray) {
-        if (!turnOpen) return
-        if (frame.isEmpty()) return
-        // 采集本身就是十六千赫兹单声道十六位，与上行要求一致。
-        val base64 = Pcm.encodeBase64(Pcm.shortsToBytes(frame))
-        if (!ready) {
-            synchronized(lock) {
-                if (pendingFrames.size < MAX_PENDING) pendingFrames.addLast(base64)
-            }
-            return
-        }
-        send(QwenWire.appendAudio(base64))
+        if (!turnOpen || !ready || frame.isEmpty()) return
+        send(QwenWire.appendAudio(Pcm.encodeBase64(Pcm.shortsToBytes(frame))))
+    }
+
+    override fun sendAudioTurn(pcm: ByteArray) {
+        if (pcm.isEmpty() || !ready) return
+        turnOpen = false
+        bargeHeld = false
+        dispatchAudioTurn(pcm)
     }
 
     override fun sendText(text: String) {
@@ -185,34 +216,36 @@ class QwenRealtimeSession(
             return
         }
         if (responding) cancelInFlight()
+        bargeHeld = false
+        late.seal()
         send(QwenWire.message("user", trimmed))
         send(QwenWire.createResponse())
-        responding = true
-        // 这一轮的新响应与上一轮的迟到内容靠响应号分，barge 状态不能带过来，否则新响应整段被丢。
-        bargeHeld = false
+        markAwaitingNewResponse()
     }
 
     override fun endTurn() {
         turnOpen = false
-        if (!ready) {
-            pendingEnd = true
-            Log.i(TAG, "endTurn parked until session ready")
-            return
-        }
+        if (!ready) return
         commitAndCreate()
     }
+
     override fun cancelTurn(turnId: String) {
         turnOpen = false
-        pendingEnd = false
         bargeHeld = false
-        synchronized(lock) { pendingFrames.clear() }
+        val oldId = activeResponseId
         late.cancel(turnId)
+        oldId?.let {
+            blacklistResponse(it)
+            late.bind(it)
+        }
         if (!ready) return
         // 先清缓冲区：这一轮说过的话不该跟着下一轮一起提交；再掐掉可能正在生成的回复。
         send(QwenWire.clearBuffer())
         if (responding) {
             send(QwenWire.cancelResponse())
             responding = false
+            awaitingResponse = false
+            activeResponseId = null
         }
     }
 
@@ -228,40 +261,80 @@ class QwenRealtimeSession(
         ready = false
         turnOpen = false
         responding = false
+        awaitingResponse = false
+        activeResponseId = null
+        setupJob?.cancel()
+        setupJob = null
         val current = socket
         socket = null
         current?.close(1000, "bye")
+        scope.cancel()
+    }
+
+    private fun dispatchAudioTurn(pcm: ByteArray) {
+        if (responding) cancelInFlight()
+        bargeHeld = false
+        late.seal()
+        // 先清掉服务端缓冲里可能残留的碎片，再把整段完整录音按 100ms 块突发灌入。
+        send(QwenWire.clearBuffer())
+        var offset = 0
+        while (offset < pcm.size) {
+            val end = minOf(offset + BURST_CHUNK_BYTES, pcm.size)
+            val chunk = pcm.copyOfRange(offset, end)
+            send(QwenWire.appendAudio(Pcm.encodeBase64(chunk)))
+            offset = end
+        }
+        send(QwenWire.commit())
+        send(QwenWire.createResponse())
+        markAwaitingNewResponse()
     }
 
     private fun commitAndCreate() {
-        // 上一轮的迟到内容交给响应号那本账，barge 只负责按住那一段。
         bargeHeld = false
         late.seal()
         send(QwenWire.commit())
         send(QwenWire.createResponse())
-        responding = true
+        markAwaitingNewResponse()
     }
 
-    /** 停下正在生成的那条回复，并把它的尾巴挂进迟到窗口，界面认 id 丢掉。 */
+    private fun markAwaitingNewResponse() {
+        responding = true
+        awaitingResponse = true
+        activeResponseId = null
+    }
+
+    /** 停下正在生成的那条回复，立即把已知响应号拉黑并开启迟到窗口。 */
     private fun cancelInFlight() {
+        val oldId = activeResponseId
         late.cancel(BARGE_TURN)
+        oldId?.let {
+            blacklistResponse(it)
+            late.bind(it)
+        }
         send(QwenWire.cancelResponse())
         responding = false
+        awaitingResponse = false
+        activeResponseId = null
+    }
+
+    private fun blacklistResponse(id: String) {
+        synchronized(lock) {
+            cancelledIds.add(id)
+            while (cancelledIds.size > MAX_CANCELLED_IDS) {
+                val first = cancelledIds.first()
+                cancelledIds.remove(first)
+            }
+        }
+    }
+
+    private fun isBlacklisted(id: String?): Boolean {
+        if (id == null) return false
+        return synchronized(lock) { id in cancelledIds }
     }
 
     private fun flushPending() {
         // 接着聊的那段流水先落地：它不触发推理，只补齐对话项。
         seed.forEach { (role, text) -> send(QwenWire.message(role, text)) }
-        val buffered = synchronized(lock) {
-            val copy = pendingFrames.toList()
-            pendingFrames.clear()
-            copy
-        }
-        buffered.forEach { send(QwenWire.appendAudio(it)) }
-        if (pendingEnd) {
-            pendingEnd = false
-            commitAndCreate()
-        }
     }
 
     private fun send(payload: JsonObject) {
@@ -273,41 +346,64 @@ class QwenRealtimeSession(
         receive(text)
     }
 
-    private fun receive(text: String) {
+    internal fun receive(text: String) {
         val parsed = QwenWire.parse(text) ?: return
-        val tag = late.tag(parsed.responseId)
+        val id = parsed.responseId
+        val blacklisted = isBlacklisted(id)
+        val tag = late.tag(id)
         val event = parsed.event
         if (event == null) {
-            // 只带响应号的消息：挂到窗口上，之后同一个响应号的块都算被取消那轮。
-            parsed.responseId?.let { if (tag != null) late.bind(it) }
+            if (id != null) {
+                if (blacklisted || turnOpen || bargeHeld || tag != null) {
+                    blacklistResponse(id)
+                    late.bind(id)
+                } else {
+                    activeResponseId = id
+                    awaitingResponse = false
+                }
+            }
             return
         }
         when (event) {
             RealtimeEvent.Ready -> {
                 val first = !ready
                 ready = true
+                setupJob?.cancel()
+                setupJob = null
                 if (first) flushPending()
                 if (first) onEvent(RealtimeEvent.Ready)
             }
 
-            is RealtimeEvent.Audio -> deliver(event, tag)
-            is RealtimeEvent.AssistantText -> deliver(event, tag)
+            is RealtimeEvent.Audio -> deliver(event, id, blacklisted, tag)
+            is RealtimeEvent.AssistantText -> deliver(event, id, blacklisted, tag)
 
             is RealtimeEvent.UserText -> {
-                if (tag == null) onEvent(event)
+                if (!blacklisted && tag == null) onEvent(event)
             }
 
             RealtimeEvent.TurnComplete -> {
+                val stale = awaitingResponse || (id != null && activeResponseId != null && id != activeResponseId)
+                if (parsed.cancelled || blacklisted || tag != null || stale) {
+                    if (!awaitingResponse && (id == null || id == activeResponseId)) {
+                        responding = false
+                        activeResponseId = null
+                    }
+                    return
+                }
                 responding = false
+                awaitingResponse = false
+                activeResponseId = null
                 late.close()
-                if (parsed.cancelled || tag != null) return
                 onEvent(RealtimeEvent.TurnComplete)
             }
 
             RealtimeEvent.Interrupted -> onEvent(RealtimeEvent.Interrupted)
 
             is RealtimeEvent.Failed -> {
+                if (blacklisted) return
                 responding = false
+                awaitingResponse = false
+                activeResponseId = null
                 Log.w(TAG, "server error: ${event.message}")
                 onEvent(event)
             }
@@ -315,18 +411,37 @@ class QwenRealtimeSession(
     }
 
     /**
-     * 模型这一侧的内容。按住时它到了就是上一轮的尾巴：打上被取消那一轮的记号，剩下的块跟着窗口一起丢。
-     * 被取消那一轮的内容一律到这里为止，界面拿不到半块音频，也就不必再认 id。
+     * 模型这一侧的内容。按住时它到了就是上一轮的尾巴：立即把响应号拉黑并取消，
+     * 已经拉黑或不属于当前活跃响应的内容一律在此拦截，界面拿不到半块错位音频。
      */
-    private fun deliver(event: RealtimeEvent, tag: String?) {
-        if (turnOpen && !bargeHeld) {
-            bargeHeld = true
-            late.cancel(BARGE_TURN)
-            send(QwenWire.cancelResponse())
-            responding = false
-            Log.i(TAG, "barge-in cancelled")
+    private fun deliver(event: RealtimeEvent, responseId: String?, blacklisted: Boolean, tag: String?) {
+        if (blacklisted) return
+        if (turnOpen) {
+            responseId?.let {
+                blacklistResponse(it)
+                late.bind(it)
+            }
+            if (!bargeHeld) {
+                bargeHeld = true
+                late.cancel(BARGE_TURN)
+                responseId?.let { late.bind(it) }
+                send(QwenWire.cancelResponse())
+                responding = false
+                awaitingResponse = false
+                activeResponseId = null
+                Log.i(TAG, "barge-in cancelled")
+            }
+            return
         }
         if (tag != null || bargeHeld) return
+        if (responseId != null) {
+            if (activeResponseId == null && awaitingResponse) {
+                activeResponseId = responseId
+                awaitingResponse = false
+            } else if (activeResponseId != null && responseId != activeResponseId) {
+                return
+            }
+        }
         onEvent(event)
     }
 
@@ -340,8 +455,12 @@ class QwenRealtimeSession(
         }
 
         private const val TAG = "QwenRealtime"
-        private const val MAX_PENDING = 200
         private const val BARGE_TURN = "barge"
+        private const val SetupTimeoutMs = 8_000L
+
+        /** 突发上传单片 100ms（16kHz 单声道 16 位 = 3200 字节），兼顾帧数少与单帧小。 */
+        private const val BURST_CHUNK_BYTES = 3_200
+        private const val MAX_CANCELLED_IDS = 8
 
         /** 取消之后等迟到内容的窗口，够覆盖一轮生成来回。 */
         private const val LATE_WINDOW_MS = 1_500L

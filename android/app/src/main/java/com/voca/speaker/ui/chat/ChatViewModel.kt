@@ -315,6 +315,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     /** 按轮次归属的用户上行音频池：进入分析后绑定到 turnId，点重试仍能补齐发音评测。 */
     private val turnUplinks = TurnUplinkCache()
 
+    /** 突发上传线路待服务端确认的那一轮音频：发送遇空闲断连时保留一份，自动重连后立即补发。 */
+    private var pendingBurst: PendingBurst? = null
+
+    private fun isBurstUplink(): Boolean = capabilities?.burstUplink == true
+
     init {
         viewModelScope.launch(Dispatchers.Default) { runCatching { vad.warmUp() } }
         // 转写块先在缓冲里攒 1 拍再进状态机，其余回合事件一律先把它放掉，顺序不乱。
@@ -410,26 +415,52 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 // 握手成功一次，退避序号就从一秒重新数。
                 cancelReconnect()
                 clearNotice()
-                if (!greeted) {
-                    greeted = true
-                    // 开场问候本身就是一条文字消息，线路不收文字就跳过，输入条本身会切到纯语音态。
-                    when (textGate(Connection.Ready, capabilities)) {
-                        TextGate.Allowed ->
-                            session?.sendText(openingOf(SeedContent.SessionOpening, GreetingPrompt))
-                        TextGate.Unsupported, TextGate.Waiting, TextGate.Unconfigured -> Unit
-                    }
-                }
             }
 
-            TurnEvent.SessionLost -> connection = Connection.Failed
+            TurnEvent.SessionLost -> {
+                pendingBurst = null
+                connection = Connection.Failed
+            }
+
+            is TurnEvent.UserText,
+            is TurnEvent.AssistantText,
+            is TurnEvent.Audio,
+            TurnEvent.TurnComplete,
+            TurnEvent.PressStart,
+            TurnEvent.Cancel,
+            TurnEvent.SilentTurn,
+            is TurnEvent.TextTurn,
+            -> pendingBurst = null
+
             else -> Unit
         }
 
-        val reduction = TurnFlow.reduce(flow, event, ::newTurnId)
+        val reduction = TurnFlow.reduce(flow, event, burstUplink = isBurstUplink(), nextTurnId = ::newTurnId)
         flow = reduction.state.copy(turns = reduction.state.turns.stampArrival(::nextTurnSeq))
         applyEffects(reduction.effects)
+        if (event == TurnEvent.SessionReady) onSessionReadySettled()
         if (event in AttachAudioEvents) attachAudioPaths()
         project()
+    }
+
+    /** 连接就绪且状态机切换完毕后：有尚未发出的突发录音优先送出且只送一次，否则空会话按状态机发开场白。 */
+    private fun onSessionReadySettled() {
+        val pending = pendingBurst
+        if (pending != null) {
+            greeted = true
+            if (!pending.dispatched) {
+                pendingBurst = pending.copy(dispatched = true)
+                session?.sendAudioTurn(pending.pcm)
+            }
+            return
+        }
+        if (!greeted && flow.turns.isEmpty() && flow.phase == TurnPhase.Idle) {
+            greeted = true
+            // 开场问候必须走状态机进入 Awaiting，音频与字幕才会被接收，不会在 Idle 下静默丢弃。
+            if (textGate(Connection.Ready, capabilities) == TextGate.Allowed) {
+                dispatch(TurnEvent.Greet(openingOf(SeedContent.SessionOpening, GreetingPrompt)))
+            }
+        }
     }
 
     private fun applyEffects(effects: List<TurnEffect>) {
@@ -464,7 +495,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     val turnId = (flow.phase as? TurnPhase.Awaiting)?.userTurnId
                     val pcm = takeUplink()
                     if (turnId != null && pcm.isNotEmpty()) turnUplinks.put(turnId, pcm)
-                    session?.endTurn()
+                    if (isBurstUplink()) {
+                        if (turnId != null && pcm.isNotEmpty()) submitBurstTurn(turnId, pcm)
+                    } else {
+                        session?.endTurn()
+                    }
                 }
                 is TurnEffect.SendText -> session?.sendText(effect.text)
 
@@ -529,11 +564,25 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * 松手后提交突发录音：仅在连接已 Ready 时立即发且标 dispatched；
+     * 连接正在握手时静候 Ready 后单次发出，离线则立刻重连，杜绝双层缓存重复上传。
+     */
+    private fun submitBurstTurn(turnId: String, pcm: ByteArray) {
+        val current = session
+        if (current != null && connection == Connection.Ready) {
+            pendingBurst = PendingBurst(turnId = turnId, pcm = pcm, retries = 0, dispatched = true)
+            current.sendAudioTurn(pcm)
+            return
+        }
+        pendingBurst = PendingBurst(turnId = turnId, pcm = pcm, retries = 0, dispatched = false)
+        if (current == null || connection == Connection.Failed) retryNow()
+    }
+
     /** 上一轮句柄刚释放时设备可能短暂占用，重试一次再判失败，避免快速连按时按下去没反应。 */
     private fun beginCaptureOrRetry() {
-        // 链路没就绪时麦克风本来就不该开：按失败收尾并说清是网络这一层，
-        // 不能让用户看到「请检查权限」这种指向错误的提示。
-        if (session == null) {
+        // 边录边传线路没就绪时麦克风本来就不该开；突发上传线路只在本地录音，允许离线起录。
+        if (!isBurstUplink() && session == null) {
             dispatch(TurnEvent.CaptureFailed(CaptureFailure.Offline))
             return
         }
@@ -547,13 +596,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun tryStartCapture(): Boolean {
-        if (session == null) return false
-        uplink.reset()
+        if (!isBurstUplink() && session == null) return false
+        dropUplink()
         val started = recorder.start(
             getApplication<Application>().cacheDir,
             onFrame = { frame ->
                 appendUplink(frame)
-                session?.sendAudio(frame)
+                if (!isBurstUplink()) session?.sendAudio(frame)
             },
             onLevel = ::pushLevel,
             // 采样线程自己断了（读写异常、句柄被收走）时按失败收尾，输入条不停在录音态。
@@ -619,6 +668,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             onEvent = { event -> onEvent(seq, event) },
         )
         if (created == null) {
+            capabilities = null
             connection = Connection.Unconfigured
             cancelReconnect()
             project()
@@ -632,12 +682,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         created.connect()
     }
 
-    /** 关掉当前连接，并让它在关掉之后还排在队列里的事件不再算数。 */
+    /** 关掉当前连接，并让它在关掉之后还排在队列里的事件不再算数。重连同一供应商期间保留能力清单。 */
     private fun dropSession() {
         connectSeq += 1
         session?.close()
         session = null
-        capabilities = null
     }
 
     private fun onEvent(seq: Int, event: RealtimeEvent) {
@@ -650,11 +699,23 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             RealtimeEvent.Interrupted -> dispatch(TurnEvent.Interrupted)
             RealtimeEvent.TurnComplete -> dispatch(TurnEvent.TurnComplete)
             is RealtimeEvent.Failed -> {
-                // 认得出类别的（额度、鉴权、模型）带出「语音模型：」前缀，网络与协议杂音只进日志。
-                if (event.message.isNotBlank()) showNotice(liveFaultNotice(event.message)) else Log.i(Tag, "连接失败，按退避重连")
-                dispatch(TurnEvent.SessionLost)
-                // 适配器自己那两次带 handle 的短退避已经用尽，或者初次握手就不成立，长退避从这里接手。
-                viewModelScope.launch { scheduleReconnect(seq) }
+                viewModelScope.launch {
+                    if (seq != connectSeq) return@launch
+                    val pending = pendingBurst
+                    if (pending != null && pending.retries == 0 && event.message.isBlank()) {
+                        // 突发上传刚发出去遇到空闲断连：保住用户这一轮，立即重连并在就绪后补发整段录音。
+                        pendingBurst = pending.copy(retries = 1, dispatched = false)
+                        Log.i(Tag, "突发上传遇断连，立即重连补发")
+                        retryNow()
+                        return@launch
+                    }
+                    pendingBurst = null
+                    // 认得出类别的（额度、鉴权、模型）带出「语音模型：」前缀，网络与协议杂音只进日志。
+                    if (event.message.isNotBlank()) showNotice(liveFaultNotice(event.message)) else Log.i(Tag, "连接失败，按退避重连")
+                    dispatch(TurnEvent.SessionLost)
+                    // 适配器自己那两次带 handle 的短退避已经用尽，或者初次握手就不成立，长退避从这里接手。
+                    scheduleReconnect(seq)
+                }
             }
         }
     }
@@ -770,6 +831,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 配置变更后重开连接：这一轮退避作废，序号回到一秒。 */
     fun reconnect() {
+        pendingBurst = null
         cancelReconnect()
         dispatch(TurnEvent.SessionLost)
         dropSession()
@@ -780,13 +842,21 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * 按下去的这一下有没有被收下。未就绪时统一通过 notice 给出明确状态反馈，
-     * 失败态下用户主动点击会立即触发重连，不把点击静默吞掉。
+     * 按下去的这一下有没有被收下。突发上传线路只在本地录音，已配置就立刻开录、离线悄悄后台重连；
+     * 边录边传线路未就绪时统一给出明确状态反馈，失败态按下立即触发重连。
      */
     fun onRecordPressStart(): Boolean {
         // 上一段已经收尾（静默到点或刚从一条历史会话退出来），这一下就是新的一段的第一手。
         ledger.touch()
-        if (!requireReadyConnection()) return false
+        if (isBurstUplink()) {
+            if (connection == Connection.Unconfigured) {
+                showNotice(FillLiveKey)
+                return false
+            }
+            if (connection == Connection.Failed) retryNow()
+        } else if (!requireReadyConnection()) {
+            return false
+        }
         // 上一轮的判定还在跑就掐掉：它的结论属于上一段，落到这一轮会把这一段判错。
         vadJob?.cancel()
         vadJob = null
@@ -1027,6 +1097,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private fun endSegment(): Boolean {
         val ended = ledger.closeIfOpen() ?: return false
         val closedTurns = flow.turns
+        pendingBurst = null
         // 这一段到此为止，自动重连与计时都停，圆点停在红色。
         cancelReconnect()
         timerJob?.cancel()
@@ -1468,7 +1539,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         private const val CopyLabel = "Voca"
         private const val AssessorLocale = "en-US"
         private const val ExitPersistMs = 2_000L
-        private const val MaxUplinkBytes = 16_000 * 2 * 60
+        private const val MaxUplinkBytes = 16_000 * 2 * 120
         private const val GreetingPrompt =
             "用一句自然的英文开场，问我今天过得怎么样，不要解释你是模型。"
 
@@ -1490,6 +1561,14 @@ internal fun autoNameTarget(last: SessionRecord?, endedId: String, name: String)
 
 /** 一轮助手回复的一段下行音频，落到这一轮自己的录音文件上。 */
 internal class AudioChunk(val turnId: String, val pcm: ByteArray)
+
+/** 待确认的突发录音：遇空闲断连时保留，新连接就绪后补发一次；dispatched 保证同条连接不重发。 */
+private data class PendingBurst(
+    val turnId: String,
+    val pcm: ByteArray,
+    val retries: Int,
+    val dispatched: Boolean,
+)
 
 /**
  * 音频的闸：删掉的那一轮在队列里排着的分片会比删除动作晚到，

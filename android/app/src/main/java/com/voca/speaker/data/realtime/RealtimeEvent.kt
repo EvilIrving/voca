@@ -20,4 +20,9 @@ data class Capabilities(
     val streamsTranscript: Boolean,
     val phonemeScores: Boolean,
     val maxSessionMinutes: Int?,
+    /**
+     * 松手后一次性突发上传整段录音：收音阶段完全留在本地缓冲，
+     * 思考停顿、暂停回听与网络闪断都不中断录音，松手后直接送齐整段触发回复。
+     */
+    val burstUplink: Boolean = false,
 )

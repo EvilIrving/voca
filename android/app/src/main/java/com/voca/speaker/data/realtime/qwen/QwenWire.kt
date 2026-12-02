@@ -126,7 +126,8 @@ internal object QwenWire {
             ?: root["response"]?.let { runCatching { it.jsonObject["id"]?.jsonPrimitive?.contentOrNull }.getOrNull() }
 
         return when (type) {
-            "session.created", "session.updated" -> Parsed(RealtimeEvent.Ready)
+            // session.created 到达时服务端还处在默认 800ms server_vad，必须等 session.updated 确认 turn_detection 置空才算就绪。
+            "session.updated" -> Parsed(RealtimeEvent.Ready)
 
             "response.created" -> Parsed(responseId = responseId)
 

@@ -139,12 +139,15 @@ class QwenWireTest {
     }
 
     @Test
-    fun `响应创建只带响应号，会话就绪两条都算`() {
+    fun `响应创建只带响应号，只有 session_updated 才算就绪`() {
         val created = QwenWire.parse("""{"type":"response.created","response":{"id":"resp_9"}}""")
 
         assertNull(created?.event)
         assertEquals("resp_9", created?.responseId)
-        assertEquals(RealtimeEvent.Ready, QwenWire.parse("""{"type":"session.created"}""")?.event)
+        assertNull(
+            "session.created 到达时服务端仍处在默认自动断句，不能提前报就绪",
+            QwenWire.parse("""{"type":"session.created"}"""),
+        )
         assertEquals(RealtimeEvent.Ready, QwenWire.parse("""{"type":"session.updated"}""")?.event)
     }
 
