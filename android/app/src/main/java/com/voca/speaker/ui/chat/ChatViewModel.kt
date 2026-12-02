@@ -26,15 +26,10 @@ import com.voca.speaker.data.analysis.ModelCatalogStore
 import com.voca.speaker.data.analysis.TextModel
 import com.voca.speaker.data.analysis.TextProvider
 import com.voca.speaker.data.analysis.TextProviderCatalog
-import com.voca.speaker.data.analysis.AnalysisOutcome
 import com.voca.speaker.data.analysis.TurnAnalyzer
 import com.voca.speaker.data.analysis.TurnAnalyzerFactory
 import com.voca.speaker.data.analysis.authSpec
-import com.voca.speaker.data.assessor.AssessFailure
-import com.voca.speaker.data.assessor.AssessOutcome
-import com.voca.speaker.data.assessor.SpeechAssessor
 import com.voca.speaker.data.assessor.assessorOf
-import com.voca.speaker.data.assessor.scorableText
 import com.voca.speaker.data.db.MIGRATION_1_2
 import com.voca.speaker.data.db.MIGRATION_2_3
 import com.voca.speaker.data.db.MIGRATION_3_4
@@ -61,7 +56,6 @@ import com.voca.speaker.domain.LiveChange
 import com.voca.speaker.domain.LiveSettings
 import com.voca.speaker.domain.LiveVendor
 import com.voca.speaker.domain.key
-import com.voca.speaker.domain.PronunciationReview
 import com.voca.speaker.domain.ProviderGroup
 import com.voca.speaker.domain.ProviderLine
 import com.voca.speaker.domain.Review
@@ -85,8 +79,6 @@ import com.voca.speaker.domain.systemPromptOf
 import com.voca.speaker.domain.transcriptLine
 import java.io.ByteArrayOutputStream
 import java.io.File
-import kotlin.math.roundToInt
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -320,6 +312,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val uplinkLock = Any()
     private val uplink = ByteArrayOutputStream()
 
+    /** 按轮次归属的用户上行音频池：进入分析后绑定到 turnId，点重试仍能补齐发音评测。 */
+    private val turnUplinks = TurnUplinkCache()
+
     init {
         viewModelScope.launch(Dispatchers.Default) { runCatching { vad.warmUp() } }
         // 转写块先在缓冲里攒 1 拍再进状态机，其余回合事件一律先把它放掉，顺序不乱。
@@ -464,7 +459,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 TurnEffect.SendTurnStart -> session?.startTurn()
-                TurnEffect.SendTurnEnd -> session?.endTurn()
+                TurnEffect.SendTurnEnd -> {
+                    // 回合提交瞬间将当前录音唯一归属到本轮 turnId，彻底隔离后续轮次录音与历史重试。
+                    val turnId = (flow.phase as? TurnPhase.Awaiting)?.userTurnId
+                    val pcm = takeUplink()
+                    if (turnId != null && pcm.isNotEmpty()) turnUplinks.put(turnId, pcm)
+                    session?.endTurn()
+                }
                 is TurnEffect.SendText -> session?.sendText(effect.text)
 
                 // 取消要发到适配器：服务端停下这一轮并开黑名单，迟到的文本与音频由 TurnFlow 认 id 丢掉。
@@ -696,24 +697,26 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun launchAnalysis(turnId: String, text: String) {
-        // 上行的十六千赫兹原始音频就是评测要的形态，回合收尾这一刻先取走快照。
-        val pcm = takeUplink()
+        // 音频已在提交瞬间绑定到 turnId；分析与重试永远只读本轮归属的音频，不碰正在录制的全局缓冲。
+        val pcm = turnUplinks.get(turnId)
+        val context = previousAssistantText(flow.turns, turnId)
         val assessor = assessorOf(settingsStore.settings.value.assessor)
         viewModelScope.launch {
-            val analysis = when (val outcome = analyzer().analyzeOutcome(text, turnId)) {
-                is AnalysisOutcome.Done -> outcome.analysis
-                is AnalysisOutcome.Failed -> {
-                    if (outcome.notice.isNotBlank()) showNotice("文本分析：${outcome.notice}")
+            when (val result = evaluateTurn(analyzer(), assessor, turnId, text, context, pcm, AssessorLocale)) {
+                is TurnReviewOutcome.Failed -> {
+                    if (result.notice.isNotBlank()) showNotice("文本分析：${result.notice}")
                     if (analysisRoute(flow.turns, turnId) == AnalysisRoute.Flow) {
                         dispatch(TurnEvent.AnalysisFailed(turnId))
                     }
-                    return@launch
                 }
-            }
-            val review = withPronunciation(text, analysis.review, assessor, pcm)
-            when (analysisRoute(flow.turns, turnId)) {
-                AnalysisRoute.Flow -> dispatch(TurnEvent.AnalysisDone(turnId, review, analysis.vocab))
-                AnalysisRoute.Store -> writeBackAnalysis(turnId, review, analysis.vocab)
+
+                is TurnReviewOutcome.Done -> {
+                    if (!result.pronunciationNotice.isNullOrBlank()) showNotice(result.pronunciationNotice)
+                    when (analysisRoute(flow.turns, turnId)) {
+                        AnalysisRoute.Flow -> dispatch(TurnEvent.AnalysisDone(turnId, result.review, result.vocab))
+                        AnalysisRoute.Store -> writeBackAnalysis(turnId, result.review, result.vocab)
+                    }
+                }
             }
         }
     }
@@ -727,50 +730,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         if (vocab.isEmpty()) return
         mergeVocab(vocab)
         store.recordVocab(vocab)
-    }
-
-    /**
-     * 发音评测只在评测引擎配置齐、这一轮有参考文本、本地也确实录到音频时才发起；
-     * 三项缺一项就一个请求都不发，review 原样留着，界面按 pronunciation 是否为空决定画不画发音格。
-     * 参考文本不是英语时也一个请求都不发：两家引擎只认英语，发过去只会被服务端撂掉，
-     * 换回来一句指向服务故障的提示，把「这轮说的是中文」说成了服务的锅。
-     * 送出去没拿回分时，失败原因已经在适配器那层归好类，这里只负责把那一句话浮出来，原文不进界面。
-     */
-    private suspend fun withPronunciation(
-        text: String,
-        review: Review,
-        assessor: SpeechAssessor?,
-        pcm: ByteArray,
-    ): Review {
-        if (assessor == null || !scorableText(text) || pcm.isEmpty()) return review
-        val outcome = try {
-            assessor.assess(pcm, text, AssessorLocale)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(Tag, "评测异常: ${e.message}")
-            AssessOutcome.Failed(AssessFailure.Service)
-        }
-        val result = when (outcome) {
-            is AssessOutcome.Failed -> {
-                showNotice(outcome.failure.notice)
-                return review
-            }
-            is AssessOutcome.Scored -> outcome.result
-        }
-        val score = (result.total ?: result.accuracy)?.roundToInt() ?: return review
-        val note = listOfNotNull(
-            result.accuracy?.let { "准确度 ${it.roundToInt()}" },
-            result.fluency?.let { "流利度 ${it.roundToInt()}" },
-            result.prosody?.let { "韵律 ${it.roundToInt()}" },
-        ).joinToString(" · ")
-        return review.copy(
-            pronunciation = PronunciationReview(
-                score = score.coerceIn(0, 100),
-                note = note,
-                phonemes = result.issues,
-            ),
-        )
     }
 
     /** 音频文件路径晚于文本落库，回合收尾时把还缺路径的那几轮补写一次；返回补上的那几轮。 */
@@ -1030,6 +989,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
      */
     private fun purgeTurn(turnId: String) {
         recordedTurns -= turnId
+        turnUplinks.remove(turnId)
         audio.delete(turnId)
         viewModelScope.launch {
             store.deleteTurn(turnId)
@@ -1124,6 +1084,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         turnVocab.clear()
         // 新的一段从空阔的闸开起：上一段删过哪几轮与这一段的轮次无关。
         audio.reset()
+        turnUplinks.clear()
         dropUplink()
         flow = TurnFlowState()
         greeted = !greet
@@ -1155,6 +1116,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             recordedTurns.clear()
             turnVocab.clear()
             audio.reset()
+            turnUplinks.clear()
             dropUplink()
             flow = TurnFlowState(turns = turns)
             historyOf = continuationHistory(turns)
