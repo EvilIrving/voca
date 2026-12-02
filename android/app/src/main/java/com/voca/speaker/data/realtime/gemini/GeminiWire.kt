@@ -49,6 +49,10 @@ internal object GeminiWire {
             putJsonObject("sessionResumption") {
                 if (resumeHandle != null) put("handle", resumeHandle)
             }
+            // 打开滑动窗口上下文压缩，防止长对话音频上下文平方膨胀或到十五分钟被服务端强截。
+            putJsonObject("contextWindowCompression") {
+                putJsonObject("slidingWindow") {}
+            }
             if (seeding) {
                 putJsonObject("historyConfig") { put("initialHistoryInClientContent", true) }
             }

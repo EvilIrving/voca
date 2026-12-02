@@ -140,6 +140,8 @@ class GeminiLiveSession(
         resumeWith = resumeHandle
         this.seed = seed
         ready = false
+        // 重连或换连接期间用户仍在收音：新连接 setupComplete 之后必须先补发 activityStart 再灌缓冲帧。
+        if (turnOpen) pendingStart = true
         // 上一条连接留下的那句话说的是上一次的事，新连接不该带着它。
         serverReason = null
         socket = client.newWebSocket(Request.Builder().url(url()).build(), listener)
@@ -551,7 +553,9 @@ class GeminiLiveSession(
         }
 
         private const val TAG = "GeminiLive"
-        private const val MAX_PENDING = 200
+
+        /** 重连或换连接期间最多缓存三十秒上行音频，避免长句中途因网络闪断被截断。 */
+        private const val MAX_PENDING = 1_500
         private const val MINUTE_MS = 60_000L
 
         /** 取消之后的观察窗，够覆盖服务端一轮生成的往返时间。 */
