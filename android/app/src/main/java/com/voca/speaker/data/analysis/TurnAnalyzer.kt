@@ -1,6 +1,5 @@
 package com.voca.speaker.data.analysis
 
-import com.voca.speaker.domain.PronunciationReview
 import com.voca.speaker.domain.Register
 import com.voca.speaker.domain.Review
 import com.voca.speaker.domain.Rewrite
@@ -24,10 +23,10 @@ sealed interface AnalysisOutcome {
  * 调用方拿到的永远是一台按设置页装配好的引擎，不在本地拼端点与密钥。
  */
 interface TurnAnalyzer {
-    suspend fun analyze(text: String, turnId: String): TurnAnalysis?
+    suspend fun analyze(text: String, turnId: String, context: String? = null): TurnAnalysis?
 
-    suspend fun analyzeOutcome(text: String, turnId: String): AnalysisOutcome =
-        analyze(text, turnId)?.let(AnalysisOutcome::Done) ?: AnalysisOutcome.Failed("")
+    suspend fun analyzeOutcome(text: String, turnId: String, context: String? = null): AnalysisOutcome =
+        analyze(text, turnId, context)?.let(AnalysisOutcome::Done) ?: AnalysisOutcome.Failed("")
 
     /** 气泡译文：中文释义随轮落库。 */
     suspend fun translate(text: String): String?
@@ -40,19 +39,6 @@ interface TurnAnalyzer {
      * 记忆是内部机制，界面没有入口，改写规则写在提示词里，用户改的是角色与场景。
      */
     suspend fun memorize(memory: String, material: String): String?
-}
-
-/**
- * 音素级发音评测的接口层。未配置供应商时返回 null，界面据此不渲染发音分。
- */
-interface PronunciationAssessor {
-    val configured: Boolean
-    suspend fun assess(pcm: ByteArray, referenceText: String?): PronunciationReview?
-}
-
-class UnconfiguredAssessor : PronunciationAssessor {
-    override val configured = false
-    override suspend fun assess(pcm: ByteArray, referenceText: String?): PronunciationReview? = null
 }
 
 internal fun rewriteOf(register: Register, text: String?, gloss: String?): Rewrite? {

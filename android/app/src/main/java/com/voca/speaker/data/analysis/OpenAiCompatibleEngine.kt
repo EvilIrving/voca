@@ -30,8 +30,26 @@ internal const val CharsPerToken = 2
 /** 一份分析报告加三条词卡不到一千 token，译文与取名更短，四千已绦绦有余。 */
 private const val AnalysisMaxOutput = 4_096
 
-private const val SystemRole =
-    "你是英语口语教练，只输出调用方要求的 JSON，不输出解释、代码块标记或多余字段。"
+/**
+ * 文本引擎的两类任务：结构化分析允许按用户开关开启思考并要求 JSON；
+ * 译文、会话命名与记忆合并属于纯文本轻任务，强制关闭思考且不使用 JSON 系统提示。
+ */
+internal enum class TextTask(
+    val systemPrompt: String,
+    val jsonMode: Boolean,
+    val allowsThinking: Boolean,
+) {
+    Analysis(
+        systemPrompt = "你是英语口语教练，只输出调用方要求的 JSON，不输出解释、代码块标记或多余字段。",
+        jsonMode = true,
+        allowsThinking = true,
+    ),
+    Plain(
+        systemPrompt = "你是英语口语助手，只输出要求的正文本身，不要 JSON、引号、代码块或多余解释。",
+        jsonMode = false,
+        allowsThinking = false,
+    ),
+}
 
 internal val defaultEngineClient: OkHttpClient = OkHttpClient.Builder()
     .connectTimeout(8, TimeUnit.SECONDS)
@@ -107,17 +125,17 @@ internal fun AnalysisCredentials.authSpec(provider: TextProvider): AuthSpec = wh
 }
 
 /**
- * 请求体：JSON 输出、温度、思考段、输出上限与输入窗口都由模型元数据与配置决定，不写死在某一家身上。
- * 输出上限取清单里的 maxOutput，输入按上下文窗口裁剪，档位取清单自报的默认值。
+ * 请求体：系统提示、JSON 输出、思考段、输出上限与输入窗口由 [TextTask] 与模型元数据共同决定。
+ * 轻任务（译文、取名、记忆）走 [TextTask.Plain]，绝不带 JSON 指令也不消耗思考额度。
  */
-internal fun TextEngineConfig.request(prompt: String, structured: Boolean): Request? {
+internal fun TextEngineConfig.request(prompt: String, task: TextTask): Request? {
     val url = signed(chatUrl) ?: return null
     val body = buildJsonObject {
         put("model", model)
         putJsonArray("messages") {
             add(buildJsonObject {
                 put("role", "system")
-                put("content", SystemRole)
+                put("content", task.systemPrompt)
             })
             add(buildJsonObject {
                 put("role", "user")
@@ -127,10 +145,10 @@ internal fun TextEngineConfig.request(prompt: String, structured: Boolean): Requ
         put("temperature", 0.3)
         put("stream", false)
         if (maxOutputTokens > 0) put("max_tokens", maxOutputTokens)
-        if (structured && provider.jsonMode) {
+        if (task.jsonMode && provider.jsonMode) {
             putJsonObject("response_format") { put("type", "json_object") }
         }
-        if (thinking && modelMeta?.thinking != false) {
+        if (task.allowsThinking && thinking && modelMeta?.thinking != false) {
             putJsonObject("thinking") { put("type", "enabled") }
             modelMeta?.effort?.let { put("reasoning_effort", it) }
         }
@@ -187,12 +205,12 @@ class OpenAiCompatibleEngine(
     private val client: OkHttpClient = defaultEngineClient,
 ) : TurnAnalyzer {
 
-    override suspend fun analyze(text: String, turnId: String): TurnAnalysis? =
-        (analyzeOutcome(text, turnId) as? AnalysisOutcome.Done)?.analysis
+    override suspend fun analyze(text: String, turnId: String, context: String?): TurnAnalysis? =
+        (analyzeOutcome(text, turnId, context) as? AnalysisOutcome.Done)?.analysis
 
-    override suspend fun analyzeOutcome(text: String, turnId: String): AnalysisOutcome = withContext(Dispatchers.IO) {
+    override suspend fun analyzeOutcome(text: String, turnId: String, context: String?): AnalysisOutcome = withContext(Dispatchers.IO) {
         if (!config.ready || text.isBlank()) return@withContext AnalysisOutcome.Failed("")
-        val request = config.request(analysisPrompt(text), structured = true)
+        val request = config.request(analysisPrompt(text, context), TextTask.Analysis)
             ?: return@withContext AnalysisOutcome.Failed(ProviderFault.Config)
         val body = when (val res = postResult(request)) {
             is PostResult.Ok -> res.body
@@ -207,13 +225,13 @@ class OpenAiCompatibleEngine(
 
     override suspend fun translate(text: String): String? = withContext(Dispatchers.IO) {
         if (!config.ready || text.isBlank()) return@withContext null
-        val request = config.request(translatePrompt(text), structured = false) ?: return@withContext null
+        val request = config.request(translatePrompt(text), TextTask.Plain) ?: return@withContext null
         post(request)?.let { replyText(it) }?.trim()?.takeIf { it.isNotEmpty() }
     }
 
     override suspend fun name(transcript: String): String? = withContext(Dispatchers.IO) {
         if (!config.ready || transcript.isBlank()) return@withContext null
-        val request = config.request(sessionNamePrompt(transcript), structured = false) ?: return@withContext null
+        val request = config.request(sessionNamePrompt(transcript), TextTask.Plain) ?: return@withContext null
         post(request)
             ?.let { replyText(it) }
             ?.trim()
@@ -224,7 +242,7 @@ class OpenAiCompatibleEngine(
 
     override suspend fun memorize(memory: String, material: String): String? = withContext(Dispatchers.IO) {
         if (!config.ready || material.isBlank()) return@withContext null
-        val request = config.request(memoryPrompt(memory, material), structured = false) ?: return@withContext null
+        val request = config.request(memoryPrompt(memory, material), TextTask.Plain) ?: return@withContext null
         // 收不收由 admitMemory 一处定，这里只把包装、围栏与引号拆掉，不自己判长短。
         post(request)
             ?.let { replyText(it) }
@@ -283,14 +301,17 @@ object TurnAnalyzerFactory {
 }
 
 /**
- * 分析提示词。vocab 每条字段与 VocabCard 一一对应，highlight 必须能在 example 里原样找到，
- * 否则词卡上的陶土高亮标不出来。
+ * 分析提示词。附带上一句助教提问供语境对齐；vocab 只收值得积累的新表达，极简寒暄允许空数组。
+ * highlight 必须能在 example 里原样找到，否则词卡上的陶土高亮标不出来。
  */
-internal fun analysisPrompt(text: String): String = """
-    学生说了一句话，可能中英混说。只输出一个 JSON 对象。
+internal fun analysisPrompt(text: String, context: String? = null): String {
+    val prior = context?.trim()?.takeIf { it.isNotEmpty() }
+    val dialogue = if (prior == null) "学生原句：$text" else "助教上一句：$prior\n学生原句：$text"
+    return """
+    学生说了一句话，可能中英混说。结合语境只输出一个 JSON 对象。
 
     硬性要求：
-    1. vocab 至少一条、最多三条，取学生这句话里真实出现的表达，或它对应的地道英文说法；不许留空数组。
+    1. vocab 最多三条，只收录本轮里值得积累的地道搭配、进阶词或学生用中文表达对应的英文说法；若整句只是极简寒暄且没有值得收录的新表达，vocab 返回空数组 []。
     2. 学生用中文说的部分，把最自然的英文说法收进 vocab。
     3. 每条 highlight 必须是同一条 example 的子串，逐字一致。
     4. phonetic 写在两个斜杠之间，meaning 用中文，只写释义本身，不加括号注释，不写语体、场景与用法说明。
@@ -302,8 +323,9 @@ internal fun analysisPrompt(text: String): String = """
      "vocab": [{"word": "地道搭配或生词", "phonetic": "/音标/", "meaning": "中文释义",
                 "example": "含该搭配的英文例句", "highlight": "example 里要突出的片段"}]}
 
-    学生原句：$text
+    $dialogue
 """.trimIndent()
+}
 
 internal fun translatePrompt(text: String): String = """
     把下面这句话译成自然的中文，只输出译文，不要引号，不要解释：

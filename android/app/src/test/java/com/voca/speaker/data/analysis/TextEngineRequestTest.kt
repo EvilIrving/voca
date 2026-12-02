@@ -4,6 +4,7 @@ import com.voca.speaker.domain.AuthKind
 import com.voca.speaker.domain.analysisOf
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Request
@@ -63,7 +64,7 @@ class TextEngineRequestTest {
         val config = TextEngineConfig.of(settings, listOf(reasoning, plain))
 
         assertEquals(reasoning, config.modelMeta)
-        val body = Json.parseToJsonElement(bodyOf(config.request("hi", structured = true)!!)).jsonObject
+        val body = Json.parseToJsonElement(bodyOf(config.request("hi", TextTask.Analysis)!!)).jsonObject
         assertEquals("high", body["reasoning_effort"]!!.jsonPrimitive.content)
     }
 
@@ -75,7 +76,7 @@ class TextEngineRequestTest {
             provider = TextProviderCatalog.kimi.id,
         )
         val config = TextEngineConfig.of(settings)
-        val request = config.request(sessionNamePrompt("学生：hi\n助教：hello"), structured = false)!!
+        val request = config.request(sessionNamePrompt("学生：hi\n助教：hello"), TextTask.Plain)!!
 
         assertEquals("https://api.moonshot.cn/v1/chat/completions", request.url.toString())
         assertEquals("Bearer sk-kimi", request.header("Authorization"))
@@ -107,7 +108,7 @@ class TextEngineRequestTest {
     @Test
     fun `Anthropic 的版本头随请求带上`() {
         val config = TextEngineConfig.of(TextProviderCatalog.anthropic, "claude-sonnet-4-5", "sk-2")
-        val request = config.request("hi", structured = true)!!
+        val request = config.request("hi", TextTask.Analysis)!!
 
         assertEquals("2023-06-01", request.header("anthropic-version"))
         assertEquals("sk-2", request.header("x-api-key"))
@@ -117,7 +118,7 @@ class TextEngineRequestTest {
     @Test
     fun `结构化输出按供应商能力加`() {
         val deepseek = TextEngineConfig.of(TextProviderCatalog.deepseek, "deepseek-chat", "sk-1")
-        val body = Json.parseToJsonElement(bodyOf(deepseek.request("hi", structured = true)!!)).jsonObject
+        val body = Json.parseToJsonElement(bodyOf(deepseek.request("hi", TextTask.Analysis)!!)).jsonObject
 
         assertEquals("deepseek-chat", body["model"]!!.jsonPrimitive.content)
         assertEquals("json_object", body["response_format"]!!.jsonObject["type"]!!.jsonPrimitive.content)
@@ -147,15 +148,15 @@ class TextEngineRequestTest {
             meta = reasoning,
         )
 
-        assertTrue(bodyOf(on.request("hi", structured = true)!!).contains("thinking"))
-        assertFalse(bodyOf(chat.request("hi", structured = true)!!).contains("thinking"))
-        assertFalse(bodyOf(off.request("hi", structured = true)!!).contains("thinking"))
+        assertTrue(bodyOf(on.request("hi", TextTask.Analysis)!!).contains("thinking"))
+        assertFalse(bodyOf(chat.request("hi", TextTask.Analysis)!!).contains("thinking"))
+        assertFalse(bodyOf(off.request("hi", TextTask.Analysis)!!).contains("thinking"))
     }
 
     @Test
     fun `没有元数据时退回开关式思考，不带档位`() {
         val config = TextEngineConfig.of(TextProviderCatalog.deepseek, "deepseek-chat", "sk-1", thinking = true)
-        val body = bodyOf(config.request("hi", structured = true)!!)
+        val body = bodyOf(config.request("hi", TextTask.Analysis)!!)
 
         assertTrue(body.contains("thinking"))
         assertFalse("清单没到位就不猜档位", body.contains("reasoning_effort"))
@@ -173,7 +174,7 @@ class TextEngineRequestTest {
 
         assertEquals("https://llm.example.com/v1/chat/completions", config.chatUrl)
         assertEquals("https://llm.example.com/v1/models", modelsUrl(config.endpoint))
-        assertFalse(bodyOf(config.request("hi", structured = true)!!).contains("max_tokens"))
+        assertFalse(bodyOf(config.request("hi", TextTask.Analysis)!!).contains("max_tokens"))
     }
 
     @Test
@@ -201,6 +202,33 @@ class TextEngineRequestTest {
         assertEquals("gemini", config.provider.id)
         assertEquals("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", config.chatUrl)
         assertEquals("Bearer sk-gem", config.authHeader()?.second)
+    }
+
+    @Test
+    fun `轻任务强制关闭思考且不用 JSON 系统提示`() {
+        val config = TextEngineConfig.of(
+            TextProviderCatalog.deepseek,
+            "deepseek-reasoner",
+            "sk-1",
+            thinking = true,
+            meta = reasoning,
+        )
+        val plain = Json.parseToJsonElement(bodyOf(config.request("翻译这句话", TextTask.Plain)!!)).jsonObject
+        val systemText = plain["messages"]!!.jsonArray[0].jsonObject["content"]!!.jsonPrimitive.content
+
+        assertFalse("轻任务不能带 thinking", plain.containsKey("thinking"))
+        assertFalse("轻任务不能带 reasoning_effort", plain.containsKey("reasoning_effort"))
+        assertFalse("轻任务不能开 json_object", plain.containsKey("response_format"))
+        assertFalse("轻任务系统提示不能要求只输出 JSON", systemText.contains("只输出调用方要求的 JSON"))
+    }
+
+    @Test
+    fun `分析提示词带上上一句助教语境并允许简单句空生词`() {
+        val prompt = analysisPrompt("Yes, I did.", context = "Did you finish the book?")
+
+        assertTrue(prompt.contains("助教上一句：Did you finish the book?"))
+        assertTrue(prompt.contains("学生原句：Yes, I did."))
+        assertTrue(prompt.contains("空数组"))
     }
 
     private fun bodyOf(request: Request): String {
