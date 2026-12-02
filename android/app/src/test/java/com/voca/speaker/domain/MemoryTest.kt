@@ -61,40 +61,32 @@ class MemoryTest {
     }
 
     @Test
-    fun `材料取这一轮前后各一句`() {
+    fun `每日材料按预算保留最新对话并跳过空白轮`() {
         val turns = listOf(
-            user("u1", "I goed to the park."),
-            echo("e1", "You went to the park?"),
-            user("u2", "Yes, with my sister."),
-            echo("e2", "Nice, what did you do there?"),
+            echo("e0", "   "),
+            user("u1", "First sentence."),
+            echo("e1", "Second sentence."),
+            user("u2", "Latest sentence."),
         )
 
         assertEquals(
-            "助教：You went to the park?\n学生：Yes, with my sister.\n助教：Nice, what did you do there?",
-            memoryMaterial(turns, "u2"),
+            "学生：First sentence.\n助教：Second sentence.\n学生：Latest sentence.",
+            dailyMemoryMaterial(turns),
         )
+        assertEquals(
+            "学生：Latest sentence.",
+            dailyMemoryMaterial(turns, budget = 20),
+        )
+        assertNull(dailyMemoryMaterial(emptyList()))
+        assertNull(dailyMemoryMaterial(listOf(echo("e0", "  "))))
     }
 
     @Test
-    fun `第一轮没有前一句，就只带它自己与回话`() {
-        val turns = listOf(user("u1", "Hi"), echo("e1", "Hello!"))
-
-        assertEquals("学生：Hi\n助教：Hello!", memoryMaterial(turns, "u1"))
-    }
-
-    @Test
-    fun `空白的轮次不进材料`() {
-        val turns = listOf(echo("e0", " "), user("u1", "Hi"))
-
-        assertEquals("学生：Hi", memoryMaterial(turns, "u1"))
-    }
-
-    @Test
-    fun `这一轮已经不在列表里就什么都不给`() {
-        val turns = listOf(user("u1", "Hi"), echo("e1", "Hello"))
-
-        assertNull("换了段之后那一轮已经不在手上", memoryMaterial(turns, "u9"))
-        assertNull(memoryMaterial(emptyList(), "u1"))
+    fun `跨天准入严格对比本地零点`() {
+        val today = 1_700_000_000_000L
+        assertTrue(shouldRefreshDailyMemory(today - 1L, today))
+        assertFalse(shouldRefreshDailyMemory(today, today))
+        assertFalse(shouldRefreshDailyMemory(today + 1_000L, today))
     }
 
     @Test

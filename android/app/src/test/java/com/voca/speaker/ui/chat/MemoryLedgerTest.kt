@@ -4,12 +4,12 @@ import com.voca.speaker.data.SeedContent
 import com.voca.speaker.domain.MemoryMaxChars
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 全局记忆的机制：起点从哪里来、排队时怎么收敛、回来之后收不收、每次改写看到的是哪一份。
- * 这里不联网，改写用一段可控的函数顶掉。
+ * 全局记忆账本契约：初始种入、每日一次跨天刷新（含无变化时刷新时间戳防重复请求）与设置页手写改写。
  */
 class MemoryLedgerTest {
 
@@ -34,127 +34,92 @@ class MemoryLedgerTest {
         memory.seedWith("他叫李明，周四面试，准备雅思。")
 
         assertEquals("他叫李明，周四面试，准备雅思。", memory.text.value)
-        assertEquals("上一场那份要写回去", 1, saved.size)
+        assertEquals(1, saved.size)
     }
 
     @Test
-    fun `排队只留最后一轮，前一条没写完不叠几份`() = runBlocking {
-        val memory = ledger("起点")
-        val handled = mutableListOf<String>()
+    fun `当天已更新过不发请求，跨天后有对话才改写一次`() = runBlocking {
+        val memory = ledger("旧记忆")
+        val todayStart = 1_700_000_000_000L
+        var calls = 0
 
-        memory.offer("u1")
-        memory.offer("u2")
-        memory.offer("u3")
-        memory.drain(
-            materialOf = { it },
-            rewrite = { _, material ->
-                handled += material
-                "记住 $material"
-            },
+        assertFalse(
+            memory.refreshDaily(
+                lastUpdatedAt = todayStart + 1_000L,
+                todayStart = todayStart,
+                materialProvider = { "学生：hello" },
+                rewrite = { _, _ -> calls += 1; "不应触发" },
+            ),
         )
+        assertEquals(0, calls)
 
-        assertEquals("三条挤在队列里只处理最后一条", listOf("u3"), handled)
-        assertEquals("记住 u3", memory.text.value)
+        assertFalse(
+            memory.refreshDaily(
+                lastUpdatedAt = todayStart - 1_000L,
+                todayStart = todayStart,
+                materialProvider = { null },
+                rewrite = { _, _ -> calls += 1; "不应触发" },
+            ),
+        )
+        assertEquals(0, calls)
+
+        assertTrue(
+            memory.refreshDaily(
+                lastUpdatedAt = todayStart - 1_000L,
+                todayStart = todayStart,
+                materialProvider = { "学生：I am preparing for IELTS." },
+                rewrite = { _, _ -> calls += 1; "他在准备雅思。" },
+            ),
+        )
+        assertEquals(1, calls)
+        assertEquals("他在准备雅思。", memory.text.value)
+        assertEquals(listOf("他在准备雅思。"), saved)
     }
 
     @Test
-    fun `后一次改写看到的一定是前一次收下来的那份`() = runBlocking {
-        val memory = ledger("起点")
-        val seen = mutableListOf<String>()
-
-        memory.offer("u1")
-        memory.drain(
-            materialOf = { it },
-            rewrite = { current, material ->
-                seen += current
-                "$current / $material"
-            },
-        )
-        memory.offer("u2")
-        memory.drain(
-            materialOf = { it },
-            rewrite = { current, material ->
-                seen += current
-                "$current / $material"
-            },
-        )
-
-        assertEquals(listOf("起点", "起点 / u1"), seen)
-        assertEquals("起点 / u1 / u2", memory.text.value)
-    }
-
-    @Test
-    fun `改写回来是空的、抄原文的超长、一字不差的都不收`() = runBlocking {
+    fun `模型返回一字不差的原文也刷新时间戳，避免当天重复发请求；失败与超长则拒绝`() = runBlocking {
         val memory = ledger("他叫李明。")
+        val todayStart = 1_700_000_000_000L
 
-        listOf(null, "   ", "字".repeat(MemoryMaxChars + 1), "他叫李明。").forEach { candidate ->
-            memory.offer("u1")
-            memory.drain(materialOf = { it }, rewrite = { _, _ -> candidate })
-            assertEquals("这一轮的记忆应当原地不动", "他叫李明。", memory.text.value)
+        assertTrue(
+            "返回相同文本表示今日无新事实，需写回推进 updatedAt",
+            memory.refreshDaily(
+                lastUpdatedAt = todayStart - 1_000L,
+                todayStart = todayStart,
+                materialProvider = { "学生：Hi" },
+                rewrite = { _, _ -> "他叫李明。" },
+            ),
+        )
+        assertEquals(listOf("他叫李明。"), saved)
+        saved.clear()
+
+        listOf(null, "   ", "字".repeat(MemoryMaxChars + 1)).forEach { bad ->
+            assertFalse(
+                memory.refreshDaily(
+                    lastUpdatedAt = todayStart - 1_000L,
+                    todayStart = todayStart,
+                    materialProvider = { "学生：Hi" },
+                    rewrite = { _, _ -> bad },
+                ),
+            )
+            assertEquals("他叫李明。", memory.text.value)
         }
-        assertTrue("没收下来就不该写库", saved.isEmpty())
+        assertTrue("失败或抄原文时不推进时间戳", saved.isEmpty())
     }
 
     @Test
-    fun `这一轮已经不在列表里就跳过，记忆不动`() = runBlocking {
-        val memory = ledger("他叫李明。")
-
-        memory.offer("u9")
-        memory.drain(materialOf = { null }, rewrite = { _, _ -> "不该走到这里" })
-
-        assertEquals("他叫李明。", memory.text.value)
-        assertTrue(saved.isEmpty())
-    }
-
-    @Test
-    fun `收下来的新版写库一次`() = runBlocking {
-        val memory = ledger("他叫李明。")
-
-        memory.offer("u1")
-        memory.drain(materialOf = { it }, rewrite = { current, _ -> current + "他在准备雅思。" })
-
-        assertEquals(listOf("他叫李明。他在准备雅思。"), saved)
-    }
-
-    @Test
-    fun `设置页手写的整段当场收，并当场写库`() = runBlocking {
-        val memory = ledger("他叫李明。")
-
-        memory.replace("  他在准备雅思，周四面试。\n")
-
-        assertEquals("他在准备雅思，周四面试。", memory.text.value)
-        assertEquals(listOf("他在准备雅思，周四面试。"), saved)
-    }
-
-    @Test
-    fun `手写的那份再长也照收，上限只拦自动改写`() = runBlocking {
-        val memory = ledger("他叫李明。")
-        val long = "字".repeat(MemoryMaxChars + 1)
-
-        memory.replace(long)
-
-        assertEquals(long, memory.text.value)
-    }
-
-    @Test
-    fun `没改过的那份不重写库`() = runBlocking {
+    fun `设置页手写的整段当场收并写库，没改动不重写`() = runBlocking {
         val memory = ledger("他叫李明。")
 
         memory.replace("他叫李明。")
+        assertTrue(saved.isEmpty())
 
-        assertTrue("一字不差就不必再写一遍", saved.isEmpty())
-    }
+        memory.replace("  他在准备雅思，周四面试。\n")
+        assertEquals("他在准备雅思，周四面试。", memory.text.value)
+        assertEquals(listOf("他在准备雅思，周四面试。"), saved)
 
-    @Test
-    fun `手写清空之后自动改写从空的那份接着写`() = runBlocking {
-        val memory = ledger("他叫李明。")
-
-        memory.replace("")
-        assertEquals("", memory.text.value)
-
-        memory.offer("u1")
-        memory.drain(materialOf = { it }, rewrite = { current, material -> current + material })
-
-        assertEquals("u1", memory.text.value)
+        val long = "字".repeat(MemoryMaxChars + 1)
+        memory.replace(long)
+        assertEquals(long, memory.text.value)
     }
 }

@@ -45,6 +45,14 @@ class SessionStore(context: Context) {
     /** 全局记忆：跨会话保留的那一段。库里没有这一行时返回 null，由调用方拿默认起点顶上。 */
     suspend fun globalMemory(): String? = db.memory().byId(GlobalMemoryId)?.text
 
+    /** 带上次更新时刻的全局记忆记录，供每日一次的自动刷新判定是否已跨天。 */
+    suspend fun globalMemoryRecord(): MemoryRecord? =
+        db.memory().byId(GlobalMemoryId)?.let { MemoryRecord(it.text, it.updatedAt) }
+
+    /** 指定时间段内落库的全部对话轮次，供跨天后的每日记忆汇总。 */
+    suspend fun turnsSince(sinceMs: Long, untilMs: Long = System.currentTimeMillis()): List<Turn> =
+        db.turns().between(sinceMs, untilMs).mapNotNull { it.toTurn() }
+
     /** 改写完的记忆整段盖掉，时间戳只作记录，读的时候不参与判定。设置页改的也是这条路。 */
     suspend fun saveMemory(text: String) {
         db.memory().put(MemoryRow(id = GlobalMemoryId, text = text, updatedAt = System.currentTimeMillis()))
@@ -288,3 +296,6 @@ class SessionStore(context: Context) {
         const val GlobalMemoryId = "global"
     }
 }
+
+/** 带上次更新时刻的全局记忆记录。 */
+data class MemoryRecord(val text: String, val updatedAt: Long)

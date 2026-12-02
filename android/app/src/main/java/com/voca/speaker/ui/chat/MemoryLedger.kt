@@ -1,7 +1,7 @@
 package com.voca.speaker.ui.chat
 
 import com.voca.speaker.domain.admitMemory
-import kotlinx.coroutines.channels.Channel
+import com.voca.speaker.domain.shouldRefreshDailyMemory
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -9,15 +9,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * 全局记忆的账：起点、排队、改写、落库四步各归各位，设置页的编辑与自动改写写的是同一份。
- *
- * 一轮收尾只把它的标识交进来，队列是 conflated 的——前一条还没写完就只留最后一轮，
- * 同一件事不会在排队里叠几份。每条改写都读当下这份记忆，所以两次改写不会互相覆盖：
- * 后一次看到的一定是前一次收下来的结果。收不收由 [admitMemory] 一处定，空、超长、
- * 一字不差的都不写库，宁可留旧的那份；设置页手写的那份走 [replace]，原样收。
- *
- * 改写的请求要联网，中途可能有人在设置页按下保存，所以落库这一步串成一条：
- * 谁说最后一句谁进库，先算出来的那份不会盖掉后写的那份。
+ * 全局记忆的账：初始种入、每日一次跨会话刷新与设置页手写共用同一份正文与互斥锁。
+ * 对练进行中不触发改写；跨天后汇总上次更新以来的历史对话只发一次文本请求。
  */
 class MemoryLedger(
     seed: String = "",
@@ -29,47 +22,40 @@ class MemoryLedger(
     /** 当下这份记忆。建连接时接在系统提示词后面进 setup，设置页照着它显示。 */
     val text: StateFlow<String> = state.asStateFlow()
 
-    private val queue = Channel<String>(Channel.CONFLATED)
     private val writing = Mutex()
 
-    /** 这一轮收尾了，把它排进改写队列。收段之后也照排：记忆是全局的，不跟着一段消失。 */
-    fun offer(turnId: String) {
-        queue.trySend(turnId)
-    }
-
     /**
-     * 队列消费者。[materialOf] 取这一轮的材料，取不到（这一轮已经不在列表里）就跳过；
-     * [rewrite] 带上当下这份记忆换新的整段，回来才判收不收。
+     * 每日一次跨会话记忆刷新：上次更新早于今天零点且期间有新对话时，
+     * 汇总成单次文本请求改写全局记忆并落库；模型明确返回与原正文一致的文本时，
+     * 同样写回以推进更新时间戳，防止当天内重复发起相同请求。
      */
-    suspend fun drain(
-        materialOf: (String) -> String?,
+    suspend fun refreshDaily(
+        lastUpdatedAt: Long,
+        todayStart: Long,
+        materialProvider: suspend () -> String?,
         rewrite: suspend (memory: String, material: String) -> String?,
-        continuous: Boolean = false,
-    ) {
-        if (!continuous) {
-            while (true) {
-                val turnId = queue.tryReceive().getOrNull() ?: break
-                consume(turnId, materialOf, rewrite)
-            }
-            return
-        }
-        for (turnId in queue) {
-            consume(turnId, materialOf, rewrite)
-        }
-    }
+    ): Boolean {
+        if (!shouldRefreshDailyMemory(lastUpdatedAt, todayStart)) return false
+        val material = materialProvider()?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+        val candidate = rewrite(state.value, material)?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+        return writing.withLock {
+            val current = state.value
+            val admitted = admitMemory(current, candidate)
+            when {
+                admitted != null -> {
+                    state.value = admitted
+                    persist(admitted)
+                    true
+                }
 
-    private suspend fun consume(
-        turnId: String,
-        materialOf: (String) -> String?,
-        rewrite: suspend (memory: String, material: String) -> String?,
-    ) {
-        val material = materialOf(turnId) ?: return
-        // 请求发出去时不占着锁，联网回来再按这一刻的正文判收不收。
-        val candidate = rewrite(state.value, material)
-        writing.withLock {
-            val next = admitMemory(state.value, candidate) ?: return
-            state.value = next
-            persist(next)
+                candidate == current.trim() -> {
+                    // 模型确认今天无需增删事实：写回原正文刷新 updatedAt，当天后续启动直接跳过。
+                    persist(current)
+                    true
+                }
+
+                else -> false
+            }
         }
     }
 

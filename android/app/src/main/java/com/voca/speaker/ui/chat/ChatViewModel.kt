@@ -78,9 +78,9 @@ import com.voca.speaker.domain.VocabCard
 import com.voca.speaker.domain.checkInWeeks
 import com.voca.speaker.domain.checkInWindowStart
 import com.voca.speaker.domain.continuationHistory
+import com.voca.speaker.domain.dailyMemoryMaterial
 import com.voca.speaker.domain.dialogContextOf
 import com.voca.speaker.domain.liveChange
-import com.voca.speaker.domain.memoryMaterial
 import com.voca.speaker.domain.systemPromptOf
 import com.voca.speaker.domain.transcriptLine
 import java.io.ByteArrayOutputStream
@@ -270,8 +270,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * 全局记忆：跨会话保留的那一段，设置页可见可改。库里留着上一场写下的那份就接着用，
-     * 库里没有这一行时才种下 [SeedContent.DefaultMemory] 那段口吻；每轮由改写请求整段重写并写库。
-     * 建连接时它接在系统提示词后面进 setup，换连接、断线重连都能把最新的那份带上。
+     * 库里没有这一行时才种下 [SeedContent.DefaultMemory] 那段口吻；自动改写每天最多执行一次，
+     * 对练进行中不触发。建连接时它接在系统提示词后面进 setup，换连接、断线重连都能把最新的那份带上。
      */
     private val memory = MemoryLedger(persist = { store.saveMemory(it) })
 
@@ -347,18 +347,25 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             refreshProviders()
             publishCachedModels()
             // 记忆先于连接到位，第一条连接就带着上一次留下来的事。
-            memory.seedWith(
-                runCatching { store.globalMemory() }.getOrNull() ?: SeedContent.DefaultMemory,
-            )
+            val record = runCatching { store.globalMemoryRecord() }.getOrNull()
+            memory.seedWith(record?.text ?: SeedContent.DefaultMemory)
             connect()
-        }
-        // 改写一条一条走，每条都读当下这份记忆，并进去的东西不会互相覆盖。
-        viewModelScope.launch {
-            memory.drain(
-                materialOf = { turnId -> memoryMaterial(flow.turns, turnId) },
-                rewrite = { current, material -> analyzer().memorize(current, material) },
-                continuous = true,
-            )
+            // 跨天后在后台汇总上次更新以来的对话刷新一次，当天内与对练过程中不再重复改写。
+            if (record != null) {
+                val now = System.currentTimeMillis()
+                viewModelScope.launch {
+                    runCatching {
+                        memory.refreshDaily(
+                            lastUpdatedAt = record.updatedAt,
+                            todayStart = startOfLocalDay(now),
+                            materialProvider = {
+                                dailyMemoryMaterial(store.turnsSince(record.updatedAt + 1, now))
+                            },
+                            rewrite = { current, material -> analyzer().memorize(current, material) },
+                        )
+                    }
+                }
+            }
         }
         viewModelScope.launch { turnAudio.prune() }
         viewModelScope.launch { backfillSessionNames() }
@@ -709,8 +716,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 AnalysisRoute.Store -> writeBackAnalysis(turnId, review, analysis.vocab)
             }
         }
-        // 记忆与评测各跑各的：评测回来说的是这一句说的对不对，记忆说的是这一场还该记住什么。
-        memory.offer(turnId)
     }
 
     /**

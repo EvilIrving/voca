@@ -40,18 +40,27 @@ fun admitMemory(current: String, candidate: String?): String? {
     return next
 }
 
-/**
- * 一次改写要看的材料：这一轮学生说的话，连同它前后各一句。事实常常一半在问句里、
- * 一半在回答里，只取学生那一句会丢掉半句。这一轮已经不在列表里（换了段）就返回 null。
- */
-fun memoryMaterial(turns: List<Turn>, turnId: String): String? {
-    val index = turns.indexOfFirst { it.id == turnId }
-    if (index < 0) return null
-    val window = turns.subList((index - 1).coerceAtLeast(0), (index + 2).coerceAtMost(turns.size))
-    val text = window.filter { it.text.isNotBlank() }.joinToString("\n", transform = ::transcriptLine)
-    return text.takeIf { it.isNotBlank() }
-}
-
 /** 对话流水的一行：谁说的、说了什么。会话名与记忆的材料共用这一份写法。 */
 fun transcriptLine(turn: Turn): String =
     "${if (turn.speaker == Speaker.User) "学生" else "助教"}：${turn.text}"
+
+/** 每日一次记忆刷新的准入：上次更新早于今天零点才触发，当天之内绝不重复改写。 */
+fun shouldRefreshDailyMemory(lastUpdatedAt: Long, todayStart: Long): Boolean =
+    lastUpdatedAt < todayStart
+
+/** 将上次更新之后累积的对话压成单份材料；超预算保留最新那一段，无有效对话返回 null。 */
+fun dailyMemoryMaterial(turns: List<Turn>, budget: Int = DailyMemoryMaterialChars): String? {
+    val lines = turns.filter { it.text.isNotBlank() }.map(::transcriptLine)
+    if (lines.isEmpty()) return null
+    val kept = mutableListOf<String>()
+    var remaining = budget
+    for (line in lines.reversed()) {
+        val cost = line.length + if (kept.isEmpty()) 0 else 1
+        if (cost > remaining) break
+        kept.add(0, line)
+        remaining -= cost
+    }
+    return kept.joinToString("\n").takeIf { it.isNotBlank() }
+}
+
+const val DailyMemoryMaterialChars = 6_000
