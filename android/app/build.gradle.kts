@@ -29,7 +29,7 @@ android {
         // 密钥只进 debug 包，.env 里的值在这一层留空，release 包和开源分发不带任何开发者凭据。
         // 模型名与音色不是凭据，出厂默认值照旧随包走。
         buildConfigField("String", "DEV_GEMINI_API_KEY", "\"\"")
-        buildConfigField("String", "DEV_GEMINI_LIVE_MODEL", "\"${secret("GEMINI_LIVE_MODEL").ifBlank { "gemini-3.8-live" }}\"")
+        buildConfigField("String", "DEV_GEMINI_LIVE_MODEL", "\"${secret("GEMINI_LIVE_MODEL").ifBlank { "gemini-4-live" }}\"")
         buildConfigField("String", "DEV_GEMINI_TEXT_MODEL", "\"${secret("GEMINI_TEXT_MODEL").ifBlank { "gemini-flash-latest" }}\"")
         buildConfigField("String", "DEV_GEMINI_VOICE", "\"${secret("GEMINI_VOICE").ifBlank { "Aoede" }}\"")
         buildConfigField("String", "DEV_OPENAI_API_KEY", "\"\"")

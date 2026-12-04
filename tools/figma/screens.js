@@ -321,7 +321,7 @@ function settingsPrompt(parent) {
 function settingsCollapsed(body) {
   settingsSection(body, '实时对话');
   const live = settingsGroup(body);
-  settingsProviderRow(live, { name: 'Gemini Live', meta: 'gemini-3.8-live', on: true, open: false, status: '已配置', dot: true });
+  settingsProviderRow(live, { name: 'Gemini Live', meta: 'gemini-4-live', on: true, open: false, status: '已配置', dot: true });
   settingsSection(body, '发音评测');
   const asr = settingsGroup(body);
   settingsProviderRow(asr, { name: '微软 Azure 语音评测', meta: 'japaneast', on: true, open: false, status: '已配置', dot: true });
@@ -346,7 +346,7 @@ function settingsOtherGroups(body) {
 
 /* 展开已配置那家：音色 1 行接在生效那行下面，另两家仍是未配置；密钥不再出现，换密钥走行尾清除。 */
 function settingsConfigured(body, vendor) {
-  vendor = vendor || { name: 'Gemini Live', meta: 'gemini-3.8-live', voice: 'Aoede', others: [
+  vendor = vendor || { name: 'Gemini Live', meta: 'gemini-4-live', voice: 'Aoede', others: [
     { name: 'OpenAI Realtime', meta: 'gpt-realtime-2.1' },
     { name: '豆包实时语音', meta: '1.2.6.1' }
   ] };
@@ -373,7 +373,7 @@ function settingsConfigured(body, vendor) {
 function settingsUnconfigured(body) {
   settingsSection(body, '实时对话');
   const live = settingsGroup(body);
-  settingsProviderRow(live, { name: 'Gemini Live', meta: 'gemini-3.8-live', on: true, open: false, status: '已配置', dot: true, clear: true });
+  settingsProviderRow(live, { name: 'Gemini Live', meta: 'gemini-4-live', on: true, open: false, status: '已配置', dot: true, clear: true });
   settingsRule(live);
   settingsProviderRow(live, { name: '豆包实时语音', meta: '1.2.6.1', on: false, open: true, status: '未配置' });
   const form = frame(live, 'form 豆包', { w: 320, dir: 'VERTICAL', pl: 14, pr: 14, pb: 14, gap: 12 });
@@ -397,7 +397,7 @@ const sg4Voice = settingsConfigured(sg4.body, {
   name: '豆包实时语音',
   meta: '1.2.6.1',
   voice: '小何',
-  others: [{ name: 'Gemini Live', meta: 'gemini-3.8-live' }, { name: 'OpenAI Realtime', meta: 'gpt-realtime-2.1' }]
+  others: [{ name: 'Gemini Live', meta: 'gemini-4-live' }, { name: 'OpenAI Realtime', meta: 'gpt-realtime-2.1' }]
 });
 /* 下拉第 1 行是选中那只，与上面那行的读音色对齐，菜单里不再另标勾。 */
 const sg4Menu = dropdown(sg4.screen, sg4Voice, 'Select/Menu/Voice', 320, [

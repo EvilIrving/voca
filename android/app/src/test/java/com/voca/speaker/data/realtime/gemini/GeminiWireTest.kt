@@ -16,7 +16,7 @@ class GeminiWireTest {
     @Test
     fun `setup 报文关闭自动断句并开启滑动窗口上下文压缩`() {
         val root = GeminiWire.setup(
-            model = "gemini-3.8-live",
+            model = "gemini-4-live",
             voice = "Aoede",
             systemPrompt = "你是口语搭档",
             resumeHandle = null,
@@ -27,7 +27,7 @@ class GeminiWireTest {
             .getValue("automaticActivityDetection").jsonObject
         val compression = setup.getValue("contextWindowCompression").jsonObject
 
-        assertEquals("models/gemini-3.8-live", setup.getValue("model").jsonPrimitive.content)
+        assertEquals("models/gemini-4-live", setup.getValue("model").jsonPrimitive.content)
         assertTrue(vad.getValue("disabled").jsonPrimitive.boolean)
         assertNotNull(compression["slidingWindow"]?.jsonObject)
     }

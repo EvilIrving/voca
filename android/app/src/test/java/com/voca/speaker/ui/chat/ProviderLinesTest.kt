@@ -34,7 +34,7 @@ class ProviderLinesTest {
             lines.map { it.name },
         )
         assertEquals(
-            listOf("gemini-3.8-live", "gpt-realtime-2.1", "1.2.6.1", "qwen-audio-3.1-realtime-flash"),
+            listOf("gemini-4-live", "gpt-realtime-2.1", "1.2.6.1", "qwen-audio-3.1-realtime-flash"),
             lines.map { it.detail },
         )
         assertTrue(lines.none { it.configured })

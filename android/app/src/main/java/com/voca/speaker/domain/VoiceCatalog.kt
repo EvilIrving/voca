@@ -58,7 +58,7 @@ object VoiceCatalog {
 
     /**
      * 三十个预置音色，名字与风格词取自 Live 的音色表。顺序照官方排列，
-     * Aoede 是项目默认，真机在 gemini-3.8-live 上实测可用。
+     * Aoede 是项目默认，三十个音色在 gemini-4-live 上均已实测通过。
      */
     private val GEMINI: List<VoiceOption> = listOf(
         VoiceOption("Zephyr", "明亮", group = GEMINI_GROUP),

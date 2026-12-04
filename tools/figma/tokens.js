@@ -90,7 +90,7 @@ const types = [
   ['Display / Newsreader · Noto Serif SC 500', '说点什么', 20, F.serifCnMd, C.ink],
   ['Prose / Newsreader Regular 15·23', 'An Americano on a tired morning — that is a very honest choice.', 15, F.serif, C.ink],
   ['Prose Italic / Newsreader Italic 14·21', 'Actually, I didn’t sleep a wink last night.', 14, F.serifIt, C.ink2],
-  ['UI / Inter Medium 13.5·19', 'Gemini Live · gemini-3.8-live', 13.5, F.sansMd, C.ink],
+  ['UI / Inter Medium 13.5·19', 'Gemini Live · gemini-4-live', 13.5, F.sansMd, C.ink],
   ['Caption / Inter Regular 11·15 · 字距 +6%', '音素建议 · 仅 1 处', 11, F.sans, C.ink4],
   ['Mono / IBM Plex Mono 11·15', '/slept ˈbædli/ · 00:06', 11, F.mono, C.ink3]
 ];

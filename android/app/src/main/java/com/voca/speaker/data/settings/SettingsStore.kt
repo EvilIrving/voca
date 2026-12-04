@@ -13,6 +13,7 @@ import com.voca.speaker.domain.AppSettings
 import com.voca.speaker.domain.AssessorProvider
 import com.voca.speaker.domain.AssessorSettings
 import com.voca.speaker.domain.AuthKind
+import com.voca.speaker.domain.LiveDefaults
 import com.voca.speaker.domain.LiveSettings
 import com.voca.speaker.domain.LiveTuning
 import com.voca.speaker.domain.LiveVendor
@@ -367,20 +368,42 @@ private const val KEY_LIVE_QWEN_API_KEY = "live_qwen_api_key"
 private fun tuningKey(vendor: LiveVendor, field: String): String =
     "live.${vendor.name.lowercase()}.$field"
 
-internal fun readLive(prefs: SharedPreferences): LiveSettings = LiveSettings(
-    provider = prefs.getString(KEY_LIVE_PROVIDER, null)
-        ?.let { name -> LiveVendor.entries.firstOrNull { it.name == name } },
-    geminiKey = prefs.getString(KEY_LIVE_GEMINI_KEY, "").orEmpty(),
-    openAiKey = prefs.getString(KEY_LIVE_OPENAI_KEY, "").orEmpty(),
-    doubaoApiKey = prefs.getString(KEY_LIVE_DOUBAO_API_KEY, "").orEmpty(),
-    qwenApiKey = prefs.getString(KEY_LIVE_QWEN_API_KEY, "").orEmpty(),
-    tuning = LiveVendor.entries.associateWith { vendor ->
+/** 实时对话没有模型选择，旧版出厂默认已经写入本地存储，读取时自动替换为现行模型。 */
+private val RETIRED_LIVE_MODELS: Map<LiveVendor, Set<String>> = mapOf(
+    LiveVendor.Gemini to setOf(
+        "gemini-3.8-live",
+        "gemini-3.1-flash-live-preview",
+        "gemini-2.5-flash-native-audio-latest",
+    ),
+)
+
+internal fun readLive(prefs: SharedPreferences): LiveSettings {
+    var editor: SharedPreferences.Editor? = null
+    val tuning = LiveVendor.entries.associateWith { vendor ->
+        val storedModel = prefs.getString(tuningKey(vendor, "model"), "").orEmpty()
+        val model = if (storedModel in RETIRED_LIVE_MODELS[vendor].orEmpty()) {
+            val current = LiveDefaults.model(vendor)
+            editor = (editor ?: prefs.edit()).putString(tuningKey(vendor, "model"), current)
+            current
+        } else {
+            storedModel
+        }
         LiveTuning(
-            model = prefs.getString(tuningKey(vendor, "model"), "").orEmpty(),
+            model = model,
             voice = prefs.getString(tuningKey(vendor, "voice"), "").orEmpty(),
         )
-    },
-)
+    }
+    editor?.apply()
+    return LiveSettings(
+        provider = prefs.getString(KEY_LIVE_PROVIDER, null)
+            ?.let { name -> LiveVendor.entries.firstOrNull { it.name == name } },
+        geminiKey = prefs.getString(KEY_LIVE_GEMINI_KEY, "").orEmpty(),
+        openAiKey = prefs.getString(KEY_LIVE_OPENAI_KEY, "").orEmpty(),
+        doubaoApiKey = prefs.getString(KEY_LIVE_DOUBAO_API_KEY, "").orEmpty(),
+        qwenApiKey = prefs.getString(KEY_LIVE_QWEN_API_KEY, "").orEmpty(),
+        tuning = tuning,
+    )
+}
 
 internal fun SharedPreferences.Editor.putLive(live: LiveSettings): SharedPreferences.Editor {
     putString(KEY_LIVE_PROVIDER, live.provider?.name)

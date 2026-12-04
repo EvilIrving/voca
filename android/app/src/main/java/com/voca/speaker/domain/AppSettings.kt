@@ -127,7 +127,7 @@ data class LiveSettings(
  */
 object LiveDefaults {
     fun model(vendor: LiveVendor): String = when (vendor) {
-        LiveVendor.Gemini -> "gemini-3.8-live"
+        LiveVendor.Gemini -> "gemini-4-live"
         LiveVendor.OpenAi -> "gpt-realtime-2.1"
         LiveVendor.Doubao -> "1.2.6.1"
         LiveVendor.Qwen -> "qwen-audio-3.1-realtime-flash"

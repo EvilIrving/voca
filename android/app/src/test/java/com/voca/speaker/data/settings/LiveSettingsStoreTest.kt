@@ -53,7 +53,7 @@ class LiveSettingsStoreTest {
             openAiKey = "sk-openai",
             doubaoApiKey = "doubao-key",
             tuning = mapOf(
-                LiveVendor.Gemini to LiveTuning("gemini-3.8-live", "Puck"),
+                LiveVendor.Gemini to LiveTuning("gemini-4-live", "Puck"),
                 LiveVendor.Doubao to LiveTuning("1.2.6.1", "zh_female_xiaohe_jupiter_bigtts"),
             ),
         )
@@ -66,7 +66,7 @@ class LiveSettingsStoreTest {
         assertEquals("sk-openai", loaded.openAiKey)
         assertEquals("doubao-key", loaded.doubaoApiKey)
         assertEquals("Puck", loaded.tuningOf(LiveVendor.Gemini).voice)
-        assertEquals("gemini-3.8-live", loaded.tuningOf(LiveVendor.Gemini).model)
+        assertEquals("gemini-4-live", loaded.tuningOf(LiveVendor.Gemini).model)
         assertEquals("zh_female_xiaohe_jupiter_bigtts", loaded.tuningOf(LiveVendor.Doubao).voice)
         assertEquals("1.2.6.1", loaded.tuningOf(LiveVendor.Doubao).model)
         assertEquals("没挑过的那家落在目录默认", LiveDefaults.voice(LiveVendor.OpenAi), loaded.tuningOf(LiveVendor.OpenAi).voice)
@@ -133,5 +133,23 @@ class LiveSettingsStoreTest {
         assertEquals("verse", picked.select(LiveVendor.OpenAi).voice)
         assertEquals("Puck", picked.select(LiveVendor.Gemini).voice)
         assertEquals(LiveDefaults.model(LiveVendor.Gemini), picked.select(LiveVendor.Gemini).model)
+    }
+
+    @Test
+    fun `旧版写进本地的 Gemini 默认模型读取时自动升级为 gemini-4-live 并保留密钥与音色`() {
+        prefs.edit()
+            .putString("live_provider", LiveVendor.Gemini.name)
+            .putString("live_api_key", "AIza-keep")
+            .putString("live.gemini.model", "gemini-3.8-live")
+            .putString("live.gemini.voice", "Puck")
+            .commit()
+
+        val loaded = readLive(prefs)
+
+        assertEquals(LiveVendor.Gemini, loaded.provider)
+        assertEquals("AIza-keep", loaded.geminiKey)
+        assertEquals("gemini-4-live", loaded.model)
+        assertEquals("Puck", loaded.voice)
+        assertEquals("gemini-4-live", prefs.getString("live.gemini.model", null))
     }
 }

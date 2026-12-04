@@ -99,7 +99,7 @@ class LiveChangeTest {
                 geminiKey = "AIza-key",
                 openAiKey = "sk-openai",
                 doubaoApiKey = "doubao-key",
-            ).withTuning(LiveVendor.Gemini, model = "gemini-3.8-live", voice = "Aoede"),
+            ).withTuning(LiveVendor.Gemini, model = "gemini-4-live", voice = "Aoede"),
         )
     }
 }
