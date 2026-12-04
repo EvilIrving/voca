@@ -1,9 +1,8 @@
-package com.voca.speaker.data.realtime
+package com.voca.speaker.data
 
 /**
- * 供应商的报错原文不往界面上走。原文要么是一整段英文协议话，要么直接是整段 JSON，
- * 落进轻提示的胶囊里既读不懂也读不完；这里按错误码与关键词认类别，换成产品自己那一句。
- * 认不出就返回 null，由调用方用自己那句，原文只进日志。
+ * 供应商报错归类：原始英文协议话或 JSON 只进系统日志，界面只展示归类后的一句提示。
+ * 认不出返回 null，由调用方给出对应服务的通用短句。
  */
 internal object ProviderFault {
 
@@ -14,7 +13,7 @@ internal object ProviderFault {
     const val Config = "模型或音色不可用，请在设置中更换"
 
     private val Rules: List<Pair<String, List<String>>> = listOf(
-        // 额度排在限流前面：超支上限与配额用尽同样回 429，只有原文能分开这两件事。
+        // 额度排在限流前面：配额用尽与限流都可能回 429，只有原文能区分。
         Quota to listOf(
             "spending cap", "quota", "resource_exhausted", "insufficient", "billing",
             "credit", "balance", "payment", "额度", "余额", "欠费",
@@ -32,13 +31,8 @@ internal object ProviderFault {
         ),
     )
 
-    /**
-     * 适配器这一层要的那一句：认得出类别才有一句话给用户，认不出就是空串。
-     * 空串表示这件事只说给日志听，界面不出声，连接失败本身也不再是一条状态提示。
-     */
     fun notice(vararg hints: String?): String = message(*hints).orEmpty()
 
-    /** 错误码、状态串、原文随便给几段，认得出类别就给产品那一句。 */
     fun message(vararg hints: String?): String? {
         val hay = hints.joinToString(" ") { it.orEmpty() }.lowercase()
         if (hay.isBlank()) return null

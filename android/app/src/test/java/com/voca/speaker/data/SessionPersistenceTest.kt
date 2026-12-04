@@ -77,18 +77,16 @@ class SessionPersistenceTest {
         val driver = StoreDriver(SessionStore(app))
         driver.send(
             listOf(
-                TurnEvent.SessionReady,
                 TurnEvent.PressStart,
-                TurnEvent.UserText("keep this one"),
-                TurnEvent.Commit,
-                TurnEvent.AssistantText("kept."),
-                TurnEvent.TurnComplete,
+                TurnEvent.CommitRecording,
+                TurnEvent.Transcribed(userTurnId = "user-1", text = "keep this one"),
+                TurnEvent.AssistantDelta(echoTurnId = "echo-2", delta = "kept."),
+                TurnEvent.ReplyComplete(echoTurnId = "echo-2"),
             ),
         )
         driver.send(
             listOf(
                 TurnEvent.PressStart,
-                TurnEvent.UserText("never mind this one"),
                 TurnEvent.ArmCancel(armed = true),
                 TurnEvent.Cancel,
             ),

@@ -48,6 +48,39 @@ class SileroVad(private val load: () -> ByteArray) : Closeable {
         }
     }
 
+    /**
+     * 快速判定整段音频是否包含达到 [minSpeechMs] 的连续人声。
+     * 一旦某段连续人声达标立即返回，避免对一两分钟长录音跑完上千次 ONNX 推理。
+     */
+    fun hasSpeech(pcm: ShortArray, minSpeechMs: Long = SpeechGate.MinSpeechMs): Boolean {
+        val audio = SpeechGate.normalize(pcm)
+        val windows = audio.size / SpeechGate.WindowSamples
+        if (windows == 0) return false
+        return synchronized(lock) {
+            val active = session()
+            state = FloatArray(StateSize)
+            var offset = 0
+            var run = 0L
+            var gap = 0L
+            for (window in 0 until windows) {
+                val probability = infer(active, audio, offset)
+                offset += SpeechGate.WindowSamples
+                if (probability >= SpeechGate.Threshold) {
+                    run += SpeechGate.WindowMs + gap
+                    gap = 0
+                    if (run >= minSpeechMs) return@synchronized true
+                } else if (run > 0) {
+                    gap += SpeechGate.WindowMs
+                    if (gap > SpeechGate.GapMs) {
+                        run = 0
+                        gap = 0
+                    }
+                }
+            }
+            false
+        }
+    }
+
     private fun session(): OrtSession {
         session?.let { return it }
         val created = env.createSession(load(), OrtSession.SessionOptions())

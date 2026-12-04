@@ -139,4 +139,37 @@ class InputGainTest {
         assertEquals("增益仍是 1", 1.0, gain.gain, 0.001)
         assertEquals("输出仍是零", 0.0, rms(ShortArray(frameSamples) { 0 }), 0.0)
     }
+
+    @Test
+    fun `正常说话后停顿五秒思考不放大底噪且恢复开口不削波`() {
+        val gain = InputGain()
+        // 正常说话（RMS ~1200，接近真机 VOICE_RECOGNITION 实测音量）
+        tone(amplitude = 1700.0, frames = 80).forEach { gain.apply(it) }
+        val speechGain = gain.gain
+        assertTrue("正常说话只需温和放大，实际 $speechGain", speechGain in 1.5..4.5)
+
+        // 停顿五秒（250 帧）环境底噪 RMS ~98（真机 PD2454 实测 -50.5 dBFS）
+        val pause = List(250) { ShortArray(frameSamples) { slot -> if (slot % 2 == 0) 98 else -98 } }
+        pause.forEach { gain.apply(it) }
+        assertEquals("停顿五秒后增益应冻结，不放大环境底噪", speechGain, gain.gain, speechGain * 0.25)
+
+        // 恢复开口：首帧即应处于正常线性区，无软限幅削波
+        val resumed = tone(amplitude = 1700.0, frames = 20)
+        resumed.forEach { gain.apply(it) }
+        val firstPeak = resumed.first().maxOf { abs(it.toInt()) }
+        assertTrue("恢复开口首帧不应触及软限幅膝点，实际峰值 $firstPeak", firstPeak < InputGain.Knee)
+    }
+
+    @Test
+    fun `先录三秒高底噪再正常开口应在百毫秒内快速压回增益`() {
+        val gain = InputGain()
+        // 先有三秒真机室噪 RMS ~98
+        List(150) { ShortArray(frameSamples) { slot -> if (slot % 2 == 0) 98 else -98 } }.forEach { gain.apply(it) }
+        assertTrue("静音期已抬升增益", gain.gain > 8.0)
+
+        // 突然以正常音量开口说话，连续 5 帧（100ms）内增益必须压回到安全范围
+        val speech = tone(amplitude = 1700.0, frames = 5)
+        speech.forEach { gain.apply(it) }
+        assertTrue("100ms 内增益应迅速回落，实际 ${gain.gain}", gain.gain < 5.0)
+    }
 }

@@ -130,5 +130,19 @@ class SileroVadTest {
     @Test
     fun `不足一窗的音频给不出概率`() {
         assertTrue(vad.probabilities(ShortArray(SpeechGate.WindowSamples - 1)).isEmpty())
+        assertFalse(vad.hasSpeech(ShortArray(SpeechGate.WindowSamples - 1)))
+    }
+
+    @Test
+    fun `早停判定在语音静音噪声与长音频上与全量判定一致`() {
+        val voice = pcm(speech)
+        assertTrue("真实语音应触发早停通过", vad.hasSpeech(voice))
+        assertFalse("纯静音应判无语音", vad.hasSpeech(ShortArray(SpeechGate.SampleRate * 2)))
+        assertFalse("白噪声应判无语音", vad.hasSpeech(noise(SpeechGate.SampleRate * 2, -50.0, 23)))
+
+        // 开头说 3 秒后接 20 秒静音，早停必须在前面就返回真
+        val longClip = ShortArray(SpeechGate.SampleRate * 23)
+        voice.copyInto(longClip, 0, 0, minOf(voice.size, SpeechGate.SampleRate * 3))
+        assertTrue("长录音前段有人声即通过", vad.hasSpeech(longClip))
     }
 }

@@ -1,46 +1,32 @@
 package com.voca.speaker.domain
 
 /**
- * 回合生命周期。轮次标识只在拥有它的阶段里存在，非法组合无法构造：
- * 收音必然带着草稿轮，等待回复才可能带着用户轮与助手轮。
+ * 解耦式回合生命周期：非法组合在类型层面无法构造。
+ *
+ * 按住说话 -> 松手整段转写 -> 转写落定成用户气泡 -> 并行触发「流式回复 + 语音合成」与「语法分析 + 发音评测」。
+ * 每一段失败彼此隔离：
+ * - 转写失败：不生成用户气泡，退回 Idle；
+ * - 回复失败：保留用户气泡与文字，记录 failedReplyTurnId 允许单点重试回复；
+ * - 合成失败：不阻断文字流，助手气泡照常落定且支持点朗读重播；
+ * - 评测失败：对话照常往下走，评分角标显示「重试」。
  */
 sealed interface TurnPhase {
-    /** 没有可用会话。 */
-    data object Offline : TurnPhase
-
-    /** 会话就绪，可以按下说话。 */
     data object Idle : TurnPhase
-
-    /** 正在收音。userTurnId 是本轮的草稿轮，文字到齐才进列表；offline 为真表示采集期间连接曾断开，待重连恢复或松手结算。 */
-    data class Recording(
-        val userTurnId: String,
-        val pendingText: String = "",
-        val offline: Boolean = false,
-    ) : TurnPhase
-
-    /** 已松手，等待服务端收尾。这一阶段再按下就是打断模型输出。 */
-    data class Awaiting(
-        val userTurnId: String?,
-        val echoTurnId: String?,
-    ) : TurnPhase
+    data class Recording(val userTurnId: String) : TurnPhase
+    data class Transcribing(val userTurnId: String) : TurnPhase
+    data class Responding(val userTurnId: String?, val echoTurnId: String) : TurnPhase
 }
 
 data class TurnFlowState(
-    val phase: TurnPhase = TurnPhase.Offline,
+    val phase: TurnPhase = TurnPhase.Idle,
     val turns: List<Turn> = emptyList(),
     val cancelArmed: Boolean = false,
-    /**
-     * 取消掉的那几轮还会继续从服务端回吐识别文本与音频，协议里没有轮次号，
-     * 由适配器把窗口内到达的事件打上该轮 id，这里认 id 丢弃，保证迟到的内容不建气泡。
-     * 只留最近几次，够覆盖迟到时间的往返。
-     */
-    val cancelledTurnIds: Set<String> = emptySet(),
+    /** 最近一轮文本回复失败的用户轮 id：界面在对应用户气泡下方提供「重试回复」，不丢已转写文字。 */
+    val failedReplyTurnId: String? = null,
 )
 
 /**
- * 每一轮带上会话内的序号，排序只认它。
- * 不能拿落库时刻排：助手那一轮在流式期间就写库，用户那一轮要到收尾才写，
- * 写库早的反而在后，重开这一段时回复就跑到提问前面去了。
+ * 每一轮带上会话内的递增序号，排序只认它，避免异步写回打乱展示次序。
  */
 internal fun List<Turn>.stampArrival(next: () -> Long): List<Turn> {
     if (none { it.seq == 0L }) return this
@@ -48,27 +34,44 @@ internal fun List<Turn>.stampArrival(next: () -> Long): List<Turn> {
 }
 
 sealed interface TurnEvent {
-    data object SessionReady : TurnEvent
-    data object SessionLost : TurnEvent
     data object PressStart : TurnEvent
     data class ArmCancel(val armed: Boolean) : TurnEvent
-    data object Commit : TurnEvent
+
+    /** 录音收口且通过本地静音闸门：进入转写阶段。 */
+    data object CommitRecording : TurnEvent
     data object Cancel : TurnEvent
-
-    /** 闸门判定这一轮没有语音内容，本地直接回 Idle，不发收尾也不落气泡。 */
     data object SilentTurn : TurnEvent
+    data class CaptureFailed(val cause: CaptureFailure) : TurnEvent
 
-    /** 用户发文字：跳过收音与 activityStart，直接落一条用户轮再送文本。 */
+    /** 整段录音转写完成：落用户气泡，同时并行触发文本回复与语法发音评测。 */
+    data class Transcribed(
+        val userTurnId: String,
+        val text: String,
+        val audioPath: String? = null,
+        val durationMs: Long = 0L,
+    ) : TurnEvent
+
+    /** 语音识别失败或为空：不落用户气泡，退回 Idle 并给出归类提示。 */
+    data class TranscribeFailed(val userTurnId: String, val notice: String) : TurnEvent
+
+    /** 文字回合：跳过录音与转写，直接落用户气泡并并行触发回复与分析。 */
     data class TextTurn(val text: String) : TurnEvent
 
-    /** 助手主动开场白：不落用户轮，直接进等待态接收模型开场音频与文本。 */
-    data class Greet(val text: String) : TurnEvent
-    data class UserText(val text: String, val turnId: String? = null) : TurnEvent
-    data class AssistantText(val text: String, val turnId: String? = null) : TurnEvent
-    data class Audio(val pcm: ByteArray, val turnId: String? = null) : TurnEvent
-    data object Interrupted : TurnEvent
-    data object TurnComplete : TurnEvent
-    data class CaptureFailed(val cause: CaptureFailure) : TurnEvent
+    /** 流式文本回复增量。 */
+    data class AssistantDelta(val echoTurnId: String, val delta: String) : TurnEvent
+
+    /** 流式文本回复正常收口。 */
+    data class ReplyComplete(val echoTurnId: String) : TurnEvent
+
+    /** 文本回复失败：保留用户气泡，清理空白助手草稿（已流出部分正文则保留），记录可重试轮次。 */
+    data class ReplyFailed(val userTurnId: String?, val echoTurnId: String, val notice: String) : TurnEvent
+
+    /** 仅重发文本回复与语音合成，不重跑语音识别或已完成的评测。 */
+    data class RetryReply(val userTurnId: String) : TurnEvent
+
+    /** 用户主动中止当前转写或回复/播报。 */
+    data object StopResponding : TurnEvent
+
     data class TranslationDone(val turnId: String, val translation: String) : TurnEvent
     data class AnalysisDone(val turnId: String, val review: Review, val vocab: List<VocabCard>) : TurnEvent
     data class AnalysisFailed(val turnId: String) : TurnEvent
@@ -77,18 +80,10 @@ sealed interface TurnEvent {
 
 sealed interface TurnEffect {
     data class StartCapture(val turnId: String) : TurnEffect
-    data object StopCapture : TurnEffect
-    data object SendTurnStart : TurnEffect
-    data object SendTurnEnd : TurnEffect
-
-    /** 文字回合送文本，不收音也不开新的 activity。 */
-    data class SendText(val text: String) : TurnEffect
-
-    /** 取消这一轮，带上它的 id，适配器据此开黑名单窗口。 */
-    data class CancelTurn(val turnId: String) : TurnEffect
-
-    /** 下行音频：turnId 是这一轮助手的轮次，播放的同时把 PCM 追加进录音文件。 */
-    data class Play(val pcm: ByteArray, val turnId: String? = null) : TurnEffect
+    data object AbortCapture : TurnEffect
+    data class Transcribe(val turnId: String) : TurnEffect
+    data class RequestReply(val userTurnId: String?, val echoTurnId: String) : TurnEffect
+    data object CancelInFlight : TurnEffect
     data object StopPlayback : TurnEffect
     data class Persist(val turn: Turn) : TurnEffect
     data class Delete(val turnId: String) : TurnEffect
@@ -101,51 +96,28 @@ data class Reduction(val state: TurnFlowState, val effects: List<TurnEffect>)
 
 object TurnFlow {
 
-    private const val MAX_CANCELLED = 4
-
     fun reduce(
         state: TurnFlowState,
         event: TurnEvent,
-        burstUplink: Boolean = false,
         nextTurnId: (String) -> String,
     ): Reduction {
-        if (event.isLateForCancelled(state)) return Reduction(state, emptyList())
         val effects = mutableListOf<TurnEffect>()
         val next = when (event) {
-            TurnEvent.SessionReady -> when (val phase = state.phase) {
-                TurnPhase.Offline -> state.copy(phase = TurnPhase.Idle)
-                is TurnPhase.Recording -> {
-                    if (!burstUplink && phase.offline) effects += TurnEffect.SendTurnStart
-                    state.copy(phase = phase.copy(offline = false))
-                }
-                else -> state
-            }
-
-            TurnEvent.SessionLost -> loseSession(state, effects)
-
             TurnEvent.PressStart -> when (val phase = state.phase) {
-                TurnPhase.Offline -> if (burstUplink) {
-                    startRecording(state, effects, nextTurnId, offline = true, sendTurnStart = false)
-                } else {
-                    state
+                TurnPhase.Idle -> {
+                    effects += TurnEffect.CancelInFlight
+                    beginRecording(state, effects, nextTurnId)
                 }
-
-                TurnPhase.Idle -> startRecording(
-                    state,
-                    effects,
-                    nextTurnId,
-                    offline = false,
-                    sendTurnStart = !burstUplink,
-                )
-
-                is TurnPhase.Awaiting -> {
-                    // 模型正在说，用户按下就是打断：停播、把上一轮的评测补上、立刻开始新的收音。
-                    effects += TurnEffect.StopPlayback
-                    val settled = settleAwaiting(state, phase, effects, notify = false)
-                    startRecording(settled, effects, nextTurnId, offline = false, sendTurnStart = true)
+                is TurnPhase.Transcribing -> {
+                    effects += TurnEffect.CancelInFlight
+                    effects += TurnEffect.Delete(phase.userTurnId)
+                    beginRecording(state, effects, nextTurnId)
                 }
-
-                else -> state
+                is TurnPhase.Responding -> {
+                    val settled = interruptResponding(state, phase, effects)
+                    beginRecording(settled, effects, nextTurnId)
+                }
+                is TurnPhase.Recording -> state
             }
 
             is TurnEvent.ArmCancel -> when (state.phase) {
@@ -153,154 +125,215 @@ object TurnFlow {
                 else -> state
             }
 
-            TurnEvent.Commit -> when (val phase = state.phase) {
+            TurnEvent.CommitRecording -> when (val phase = state.phase) {
                 is TurnPhase.Recording -> {
-                    effects += TurnEffect.StopCapture
-                    if (phase.offline && !burstUplink) {
-                        effects += TurnEffect.Delete(phase.userTurnId)
-                        effects += TurnEffect.Notify("网络异常，正在重连")
-                        state.copy(
-                            phase = TurnPhase.Offline,
-                            turns = state.turns.filterNot { it.id == phase.userTurnId },
-                            cancelArmed = false,
-                        )
-                    } else {
-                        effects += TurnEffect.SendTurnEnd
-                        val turns = if (phase.pendingText.isNotEmpty()) {
-                            val updated = state.turns.upsertText(phase.userTurnId, Speaker.User, phase.pendingText)
-                            effects += TurnEffect.Persist(updated.first { it.id == phase.userTurnId })
-                            updated
-                        } else {
-                            state.turns
-                        }
-                        state.copy(
-                            phase = TurnPhase.Awaiting(phase.userTurnId, null),
-                            turns = turns,
-                            cancelArmed = false,
-                        )
-                    }
+                    effects += TurnEffect.Transcribe(phase.userTurnId)
+                    state.copy(phase = TurnPhase.Transcribing(phase.userTurnId), cancelArmed = false)
                 }
-
                 else -> state
             }
 
             TurnEvent.Cancel -> when (val phase = state.phase) {
                 is TurnPhase.Recording -> {
-                    effects += TurnEffect.StopCapture
-                    if (!burstUplink || !phase.offline) effects += TurnEffect.CancelTurn(phase.userTurnId)
+                    effects += TurnEffect.AbortCapture
                     effects += TurnEffect.Delete(phase.userTurnId)
-                    state.copy(
-                        phase = if (phase.offline) TurnPhase.Offline else TurnPhase.Idle,
-                        turns = state.turns.filterNot { it.id == phase.userTurnId },
-                        cancelArmed = false,
-                        cancelledTurnIds = state.blacklist(phase.userTurnId),
-                    )
+                    state.copy(phase = TurnPhase.Idle, cancelArmed = false)
                 }
-
                 else -> state
             }
 
             TurnEvent.SilentTurn -> when (val phase = state.phase) {
                 is TurnPhase.Recording -> {
-                    effects += TurnEffect.StopCapture
-                    // 服务端已经在收这一轮，只发 activityEnd 止损；不发 SendTurnEnd，也没有气泡与提示。
-                    if (!burstUplink || !phase.offline) effects += TurnEffect.CancelTurn(phase.userTurnId)
+                    effects += TurnEffect.AbortCapture
                     effects += TurnEffect.Delete(phase.userTurnId)
-                    state.copy(
-                        phase = if (phase.offline) TurnPhase.Offline else TurnPhase.Idle,
-                        turns = state.turns.filterNot { it.id == phase.userTurnId },
-                        cancelArmed = false,
-                        cancelledTurnIds = state.blacklist(phase.userTurnId),
-                    )
+                    state.copy(phase = TurnPhase.Idle, cancelArmed = false)
                 }
-
                 else -> state
             }
-
-            is TurnEvent.TextTurn -> when (val phase = state.phase) {
-                TurnPhase.Offline -> state
-                is TurnPhase.Recording -> state
-                is TurnPhase.Awaiting -> {
-                    // 模型正在说的时候打字也是打断，停播、把上一轮的评测补上，已经留下的回覆不动。
-                    effects += TurnEffect.StopPlayback
-                    val settled = settleAwaiting(state, phase, effects, notify = false)
-                    startTextTurn(settled, event.text, effects, nextTurnId)
-                }
-
-                TurnPhase.Idle -> startTextTurn(state, event.text, effects, nextTurnId)
-            }
-
-            is TurnEvent.Greet -> when (state.phase) {
-                TurnPhase.Idle -> {
-                    val trimmed = event.text.trim()
-                    if (trimmed.isEmpty()) {
-                        state
-                    } else {
-                        effects += TurnEffect.SendText(trimmed)
-                        state.copy(phase = TurnPhase.Awaiting(userTurnId = null, echoTurnId = null))
-                    }
-                }
-
-                else -> state
-            }
-
-            is TurnEvent.UserText -> appendUserText(state, event.text, effects)
-
-            is TurnEvent.AssistantText -> appendAssistantText(state, event.text, effects, nextTurnId)
-
-            is TurnEvent.Audio -> when (val phase = state.phase) {
-                is TurnPhase.Awaiting -> {
-                    // 音频常常早于转写到达，这里先把这一轮助手的轮次定下来，录音才落得到同一个文件上。
-                    val echoId = phase.echoTurnId ?: nextTurnId("echo")
-                    effects += TurnEffect.Play(event.pcm, echoId)
-                    state.copy(phase = phase.copy(echoTurnId = echoId))
-                }
-
-                else -> state
-            }
-
-            TurnEvent.Interrupted -> {
-                effects += TurnEffect.StopPlayback
-                state
-            }
-
-            TurnEvent.TurnComplete -> completeTurn(state, effects)
 
             is TurnEvent.CaptureFailed -> when (val phase = state.phase) {
                 is TurnPhase.Recording -> {
-                    // 半截音频已经在服务端手里，按说完收尾会被当成正常收音结束并生成文本，走取消。
-                    effects += TurnEffect.StopCapture
-                    if (!burstUplink || !phase.offline) effects += TurnEffect.CancelTurn(phase.userTurnId)
+                    effects += TurnEffect.AbortCapture
                     effects += TurnEffect.Delete(phase.userTurnId)
                     effects += TurnEffect.Notify(event.cause.notice)
-                    state.copy(
-                        phase = if (phase.offline) TurnPhase.Offline else TurnPhase.Idle,
-                        turns = state.turns.filterNot { it.id == phase.userTurnId },
-                        cancelArmed = false,
-                        cancelledTurnIds = state.blacklist(phase.userTurnId),
-                    )
+                    state.copy(phase = TurnPhase.Idle, cancelArmed = false)
                 }
-
                 else -> state
             }
 
+            is TurnEvent.Transcribed -> {
+                val phase = state.phase as? TurnPhase.Transcribing
+                if (phase == null || phase.userTurnId != event.userTurnId) {
+                    state
+                } else {
+                    val trimmed = event.text.trim()
+                    if (trimmed.isEmpty()) {
+                        effects += TurnEffect.Delete(event.userTurnId)
+                        effects += TurnEffect.Notify("没有听清，请重说")
+                        state.copy(phase = TurnPhase.Idle, cancelArmed = false)
+                    } else {
+                        launchUserTurn(
+                            state = state,
+                            userTurnId = event.userTurnId,
+                            text = trimmed,
+                            audioPath = event.audioPath,
+                            durationMs = event.durationMs,
+                            effects = effects,
+                            nextTurnId = nextTurnId,
+                        )
+                    }
+                }
+            }
+
+            is TurnEvent.TranscribeFailed -> {
+                val phase = state.phase as? TurnPhase.Transcribing
+                if (phase == null || phase.userTurnId != event.userTurnId) {
+                    state
+                } else {
+                    effects += TurnEffect.Delete(event.userTurnId)
+                    if (event.notice.isNotBlank()) effects += TurnEffect.Notify(event.notice)
+                    state.copy(phase = TurnPhase.Idle, cancelArmed = false)
+                }
+            }
+
+            is TurnEvent.TextTurn -> {
+                val trimmed = event.text.trim()
+                if (trimmed.isEmpty()) {
+                    state
+                } else {
+                    val base = when (val phase = state.phase) {
+                        TurnPhase.Idle -> {
+                            // 上一轮文本虽已收尾但 TTS 可能仍在播报，发出新一轮前立刻停播断流。
+                            effects += TurnEffect.CancelInFlight
+                            effects += TurnEffect.StopPlayback
+                            state
+                        }
+                        is TurnPhase.Recording -> return Reduction(state, emptyList())
+                        is TurnPhase.Transcribing -> {
+                            effects += TurnEffect.CancelInFlight
+                            effects += TurnEffect.Delete(phase.userTurnId)
+                            state.copy(phase = TurnPhase.Idle)
+                        }
+                        is TurnPhase.Responding -> interruptResponding(state, phase, effects)
+                    }
+                    launchUserTurn(
+                        state = base,
+                        userTurnId = nextTurnId("user"),
+                        text = trimmed,
+                        audioPath = null,
+                        durationMs = 0L,
+                        effects = effects,
+                        nextTurnId = nextTurnId,
+                    )
+                }
+            }
+
+            is TurnEvent.AssistantDelta -> {
+                val phase = state.phase as? TurnPhase.Responding
+                if (phase == null || phase.echoTurnId != event.echoTurnId || event.delta.isEmpty()) {
+                    state
+                } else {
+                    val updated = state.turns.upsertEchoText(event.echoTurnId, event.delta)
+                    state.copy(turns = updated)
+                }
+            }
+
+            is TurnEvent.ReplyComplete -> {
+                val phase = state.phase as? TurnPhase.Responding
+                if (phase == null || phase.echoTurnId != event.echoTurnId) {
+                    state
+                } else {
+                    val echo = state.turns.firstOrNull { it.id == event.echoTurnId }
+                    if (echo != null && echo.text.isNotBlank()) {
+                        effects += TurnEffect.Persist(echo)
+                        state.copy(phase = TurnPhase.Idle, cancelArmed = false, failedReplyTurnId = null)
+                    } else {
+                        state.copy(
+                            phase = TurnPhase.Idle,
+                            turns = state.turns.filterNot { it.id == event.echoTurnId },
+                            cancelArmed = false,
+                        )
+                    }
+                }
+            }
+
+            is TurnEvent.ReplyFailed -> {
+                val phase = state.phase as? TurnPhase.Responding
+                if (phase == null || phase.echoTurnId != event.echoTurnId) {
+                    state
+                } else {
+                    if (event.notice.isNotBlank()) effects += TurnEffect.Notify(event.notice)
+                    val echo = state.turns.firstOrNull { it.id == event.echoTurnId }
+                    if (echo != null && echo.text.isNotBlank()) {
+                        // 已经吐出部分回复时保留已见内容，不抹掉用户正在读的文字。
+                        effects += TurnEffect.Persist(echo)
+                        state.copy(
+                            phase = TurnPhase.Idle,
+                            cancelArmed = false,
+                            failedReplyTurnId = null,
+                        )
+                    } else {
+                        state.copy(
+                            phase = TurnPhase.Idle,
+                            turns = state.turns.filterNot { it.id == event.echoTurnId },
+                            cancelArmed = false,
+                            failedReplyTurnId = event.userTurnId ?: phase.userTurnId,
+                        )
+                    }
+                }
+            }
+
+            is TurnEvent.RetryReply -> {
+                val userTurn = state.turns.firstOrNull {
+                    it.id == event.userTurnId && it.speaker == Speaker.User && it.text.isNotBlank()
+                }
+                if (userTurn == null || state.phase is TurnPhase.Recording) {
+                    state
+                } else {
+                    val base = when (val phase = state.phase) {
+                        TurnPhase.Idle -> state
+                        is TurnPhase.Transcribing -> {
+                            effects += TurnEffect.CancelInFlight
+                            effects += TurnEffect.Delete(phase.userTurnId)
+                            state.copy(phase = TurnPhase.Idle)
+                        }
+                        is TurnPhase.Responding -> interruptResponding(state, phase, effects)
+                        is TurnPhase.Recording -> state
+                    }
+                    val echoId = nextTurnId("echo")
+                    effects += TurnEffect.RequestReply(userTurn.id, echoId)
+                    base.copy(
+                        phase = TurnPhase.Responding(userTurn.id, echoId),
+                        failedReplyTurnId = null,
+                        cancelArmed = false,
+                    )
+                }
+            }
+
+            TurnEvent.StopResponding -> when (val phase = state.phase) {
+                is TurnPhase.Transcribing -> {
+                    effects += TurnEffect.CancelInFlight
+                    effects += TurnEffect.Delete(phase.userTurnId)
+                    state.copy(phase = TurnPhase.Idle, cancelArmed = false)
+                }
+                is TurnPhase.Responding -> interruptResponding(state, phase, effects)
+                else -> {
+                    // 文本已收尾但 TTS 仍在播报/拉流时点「停止」，同时断掉在飞合成与本地播放器。
+                    effects += TurnEffect.CancelInFlight
+                    effects += TurnEffect.StopPlayback
+                    state
+                }
+            }
+
             is TurnEvent.AnalysisDone -> {
-                // 分析回来的语境生词要当场入库，否则词库永远只有空态。
                 if (event.vocab.isNotEmpty()) {
                     effects += TurnEffect.LearnVocab(event.turnId, event.vocab)
                 }
-                markAnalysis(
-                    state,
-                    event.turnId,
-                    effects,
-                ) { turn -> turn.copy(review = event.review, analysis = AnalysisStatus.Ready) }
+                markTurn(state, event.turnId, effects) { it.copy(review = event.review, analysis = AnalysisStatus.Ready) }
             }
 
-            is TurnEvent.AnalysisFailed -> markAnalysis(
-                state,
-                event.turnId,
-                effects,
-            ) { turn -> turn.copy(analysis = AnalysisStatus.Failed) }
+            is TurnEvent.AnalysisFailed ->
+                markTurn(state, event.turnId, effects) { it.copy(analysis = AnalysisStatus.Failed) }
 
             is TurnEvent.RetryAnalysis -> {
                 val turn = state.turns.firstOrNull { it.id == event.turnId && it.text.isNotBlank() }
@@ -308,149 +341,78 @@ object TurnFlow {
                     state
                 } else {
                     effects += TurnEffect.Analyze(turn.id, turn.text)
-                    markAnalysis(state, turn.id, effects) { it.copy(analysis = AnalysisStatus.Pending) }
+                    markTurn(state, turn.id, effects) { it.copy(analysis = AnalysisStatus.Pending) }
                 }
             }
 
             is TurnEvent.TranslationDone ->
-                markAnalysis(state, event.turnId, effects) { it.copy(translation = event.translation) }
+                markTurn(state, event.turnId, effects) { it.copy(translation = event.translation) }
         }
         return Reduction(next, effects)
     }
 
-    private fun startRecording(
+    private fun beginRecording(
         state: TurnFlowState,
         effects: MutableList<TurnEffect>,
         nextTurnId: (String) -> String,
-        offline: Boolean = false,
-        sendTurnStart: Boolean = true,
     ): TurnFlowState {
         val id = nextTurnId("user")
+        effects += TurnEffect.StopPlayback
         effects += TurnEffect.StartCapture(id)
-        if (sendTurnStart) effects += TurnEffect.SendTurnStart
-        // 这一轮的位置在开录这一刻就占住：识别文本要到松手之后才回来，
-        // 等它到了再插，助手那一轮的转写可能已经先落进列表，回复就排到提问前面。
         return state.copy(
-            phase = TurnPhase.Recording(id, offline = offline),
-            turns = state.turns + Turn(id = id, speaker = Speaker.User, text = ""),
+            phase = TurnPhase.Recording(id),
             cancelArmed = false,
         )
     }
 
-    /** 文字回合只走一条路：落用户轮、写库、送文本，然后等回复。 */
-    private fun startTextTurn(
+    /** 用户发言落定：立刻落库用户气泡，并行派发文本回复与语法发音评测，互不阻塞。 */
+    private fun launchUserTurn(
         state: TurnFlowState,
+        userTurnId: String,
         text: String,
+        audioPath: String?,
+        durationMs: Long,
         effects: MutableList<TurnEffect>,
         nextTurnId: (String) -> String,
     ): TurnFlowState {
-        val trimmed = text.trim()
-        if (trimmed.isEmpty()) return state
-        val id = nextTurnId("user")
-        val turn = Turn(id = id, speaker = Speaker.User, text = trimmed)
-        effects += TurnEffect.Persist(turn)
-        effects += TurnEffect.SendText(trimmed)
+        val userTurn = Turn(
+            id = userTurnId,
+            speaker = Speaker.User,
+            text = text,
+            audioPath = audioPath,
+            durationMs = durationMs,
+            analysis = AnalysisStatus.Pending,
+        )
+        val echoId = nextTurnId("echo")
+        effects += TurnEffect.Persist(userTurn)
+        effects += TurnEffect.Analyze(userTurnId, text)
+        effects += TurnEffect.RequestReply(userTurnId, echoId)
         return state.copy(
-            phase = TurnPhase.Awaiting(id, null),
-            turns = state.turns + turn,
+            phase = TurnPhase.Responding(userTurnId, echoId),
+            turns = state.turns + userTurn,
             cancelArmed = false,
+            failedReplyTurnId = null,
         )
     }
 
-    private fun loseSession(state: TurnFlowState, effects: MutableList<TurnEffect>): TurnFlowState {
-        return when (val phase = state.phase) {
-            is TurnPhase.Recording -> {
-                // 收音期间网络闪断不断开本地录音与长按手势，标记 offline 等重连恢复或松手再结算。
-                state.copy(phase = phase.copy(offline = true))
-            }
-
-            is TurnPhase.Awaiting -> {
-                val dropped = setOfNotNull(phase.userTurnId, phase.echoTurnId)
-                dropped.forEach { effects += TurnEffect.Delete(it) }
-                state.copy(
-                    phase = TurnPhase.Offline,
-                    turns = state.turns.filterNot { it.id in dropped },
-                    cancelArmed = false,
-                )
-            }
-
-            else -> state.copy(phase = TurnPhase.Offline)
-        }
-    }
-
-    private fun appendUserText(
+    private fun interruptResponding(
         state: TurnFlowState,
-        text: String,
+        phase: TurnPhase.Responding,
         effects: MutableList<TurnEffect>,
     ): TurnFlowState {
-        return when (val phase = state.phase) {
-            is TurnPhase.Recording -> {
-                // 收音期间服务端自动断句提前推来的转写先攒在状态里，松手 Commit 再落气泡与落库。
-                state.copy(phase = phase.copy(pendingText = phase.pendingText + text))
-            }
-
-            is TurnPhase.Awaiting -> {
-                val turnId = phase.userTurnId ?: return state
-                val updated = state.turns.upsertText(turnId, Speaker.User, text)
-                effects += TurnEffect.Persist(updated.first { it.id == turnId })
-                state.copy(turns = updated)
-            }
-
-            else -> state
+        effects += TurnEffect.CancelInFlight
+        effects += TurnEffect.StopPlayback
+        val echo = state.turns.firstOrNull { it.id == phase.echoTurnId }
+        val turns = if (echo != null && echo.text.isNotBlank()) {
+            effects += TurnEffect.Persist(echo)
+            state.turns
+        } else {
+            state.turns.filterNot { it.id == phase.echoTurnId }
         }
+        return state.copy(phase = TurnPhase.Idle, turns = turns, cancelArmed = false)
     }
 
-    private fun appendAssistantText(
-        state: TurnFlowState,
-        text: String,
-        effects: MutableList<TurnEffect>,
-        nextTurnId: (String) -> String,
-    ): TurnFlowState {
-        val phase = state.phase as? TurnPhase.Awaiting ?: return state
-        val turnId = phase.echoTurnId ?: nextTurnId("echo")
-        val updated = state.turns.upsertText(turnId, Speaker.Echo, text)
-        effects += TurnEffect.Persist(updated.first { it.id == turnId })
-        return state.copy(turns = updated, phase = phase.copy(echoTurnId = turnId))
-    }
-
-    private fun completeTurn(state: TurnFlowState, effects: MutableList<TurnEffect>): TurnFlowState {
-        val phase = state.phase as? TurnPhase.Awaiting ?: return state
-        val settled = settleAwaiting(state, phase, effects, notify = true)
-        return settled.copy(phase = TurnPhase.Idle, cancelArmed = false)
-    }
-
-    /**
-     * 收尾一轮等待中的回合：用户轮有文字就当场发分析并标成待分析，没文字就把这对草稿轮删掉。
-     * 正常说完、生成中被说话打断、生成中被打字打断走同一条路，被打断的那句一样要有语法评测。
-     * 提示只在回到 Idle 的路径上发，打断时用户正在说下一句，不应被打断。
-     */
-    private fun settleAwaiting(
-        state: TurnFlowState,
-        phase: TurnPhase.Awaiting,
-        effects: MutableList<TurnEffect>,
-        notify: Boolean,
-    ): TurnFlowState {
-        val userTurnId = phase.userTurnId ?: return state
-        var turns = state.turns
-        val dropped = mutableSetOf<String>()
-        val userTurn = turns.firstOrNull { it.id == userTurnId }
-        if (userTurn == null || userTurn.text.isBlank()) {
-            dropped += userTurnId
-            phase.echoTurnId?.let { dropped += it }
-            if (notify) effects += TurnEffect.Notify("没有听清，请重说")
-        } else if (userTurn.analysis == AnalysisStatus.None) {
-            effects += TurnEffect.Analyze(userTurn.id, userTurn.text)
-            turns = turns.map {
-                if (it.id == userTurn.id) it.copy(analysis = AnalysisStatus.Pending) else it
-            }
-            effects += TurnEffect.Persist(turns.first { it.id == userTurn.id })
-        }
-
-        dropped.forEach { effects += TurnEffect.Delete(it) }
-        return state.copy(turns = turns.filterNot { it.id in dropped })
-    }
-
-    private fun markAnalysis(
+    private fun markTurn(
         state: TurnFlowState,
         turnId: String,
         effects: MutableList<TurnEffect>,
@@ -462,25 +424,12 @@ object TurnFlow {
         return state.copy(turns = state.turns.map { if (it.id == turnId) updated else it })
     }
 
-    private fun TurnEvent.isLateForCancelled(state: TurnFlowState): Boolean {
-        val tag = when (this) {
-            is TurnEvent.UserText -> turnId
-            is TurnEvent.AssistantText -> turnId
-            is TurnEvent.Audio -> turnId
-            else -> null
-        }
-        return tag != null && tag in state.cancelledTurnIds
-    }
-
-    private fun TurnFlowState.blacklist(turnId: String): Set<String> =
-        (cancelledTurnIds + turnId).toList().takeLast(MAX_CANCELLED).toSet()
-
-    private fun List<Turn>.upsertText(id: String, speaker: Speaker, chunk: String): List<Turn> {
+    private fun List<Turn>.upsertEchoText(id: String, delta: String): List<Turn> {
         val existing = firstOrNull { it.id == id }
         return if (existing == null) {
-            this + Turn(id = id, speaker = speaker, text = chunk)
+            this + Turn(id = id, speaker = Speaker.Echo, text = delta)
         } else {
-            map { if (it.id == id) it.copy(text = it.text + chunk) else it }
+            map { if (it.id == id) it.copy(text = it.text + delta) else it }
         }
     }
 }

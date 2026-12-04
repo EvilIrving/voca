@@ -1,85 +1,40 @@
 package com.voca.speaker.ui.settings
 
-import com.voca.speaker.domain.LiveDefaults
-import com.voca.speaker.domain.LiveSettings
-import com.voca.speaker.domain.LiveVendor
-import com.voca.speaker.domain.VoiceCatalog
+import com.voca.speaker.domain.TtsSettings
+import com.voca.speaker.domain.TtsVendor
+import com.voca.speaker.domain.TtsVoiceCatalog
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 音色下拉：候选只来自这一家的静态目录，每行的行名是界面上的名字，副行是风格词；
- * 豆包那串 voice_type 不上屏，写的是音色表上的中文名。选中项就是当前这一家的音色。
+ * 语音合成音色下拉：候选来自各家核实过的静态目录，豆包与 Azure 展示易读短名，接口 id 不上屏。
  */
 class VoiceMenuTest {
 
     @Test
-    fun `候选就是这一家目录里的全部音色，行名与 id 一一对得上`() {
-        val menu = voiceMenu(LiveVendor.Gemini, "Aoede")
+    fun `各合成供应商候选与目录一一对应且带风格词`() {
+        val geminiMenu = voiceMenu(TtsVendor.Gemini, "Aoede")
+        assertEquals(30, geminiMenu.options.size)
+        assertEquals("轻快", geminiMenu.options.first { it.id == "Aoede" }.note)
+        assertEquals("Aoede", geminiMenu.selected)
 
-        assertEquals(VoiceCatalog.voices(LiveVendor.Gemini).map { it.id }, menu.options.map { it.id })
-        assertEquals(VoiceCatalog.voices(LiveVendor.Gemini).map { it.name }, menu.options.map { it.label })
-        assertTrue("风格词不能缺行", menu.options.all { !it.note.isNullOrBlank() })
-        assertEquals(30, menu.options.size)
-        assertEquals("轻快", menu.options.first { it.id == "Aoede" }.note)
-        assertEquals("Aoede", menu.selected)
+        val qwenMenu = voiceMenu(TtsVendor.Qwen, "Cherry")
+        assertEquals(listOf("Cherry", "Serena", "Ethan", "Chelsie"), qwenMenu.options.map { it.id })
+        assertTrue(qwenMenu.options.all { !it.note.isNullOrBlank() })
     }
 
     @Test
-    fun `三家的候选各是各的，不混着列`() {
-        val openai = voiceMenu(LiveVendor.OpenAi, LiveDefaults.voice(LiveVendor.OpenAi)).options.map { it.id }
-        val doubao = voiceMenu(LiveVendor.Doubao, LiveDefaults.voice(LiveVendor.Doubao)).options.map { it.id }
-
-        assertEquals(listOf("alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse", "marin", "cedar"), openai)
-        assertTrue("Gemini 的名字不出现在豆包清单里", doubao.none { it == "Aoede" })
-        assertTrue("豆包按族分段，段名不空", voiceMenu(LiveVendor.Doubao, "").options.all { it.group.isNotBlank() })
-        assertEquals(
-            listOf("O 系列", "SC 系列", "SC 2.0 系列"),
-            voiceMenu(LiveVendor.Doubao, "").options.map { it.group }.distinct(),
-        )
+    fun `豆包下拉展示中文名，底层 speaker id 不上屏`() {
+        val menu = voiceMenu(TtsVendor.Doubao, "zh_female_xiaohe_uranus_bigtts")
+        assertEquals(listOf("vivi", "小何", "云舟", "Tim"), menu.options.map { it.label })
+        assertTrue(menu.options.none { it.label.contains("bigtts") || it.label.contains("_") })
+        assertEquals("小何", voiceName(TtsVendor.Doubao, "zh_female_xiaohe_uranus_bigtts"))
     }
 
     @Test
-    fun `豆包下拉写中文名，voice_type 不上屏`() {
-        val menu = voiceMenu(LiveVendor.Doubao, "zh_female_xiaohe_jupiter_bigtts")
-
-        assertEquals(
-            listOf("vivi", "小何", "云舟", "小天"),
-            menu.options.take(4).map { it.label },
-        )
-        assertTrue(
-            "行名里不该出现 voice_type 的碎片",
-            menu.options.none { it.label.contains("bigtts") || it.label.contains("_") },
-        )
-        assertEquals("中文女声 · 温柔，长对话陪伴", menu.options.first { it.label == "小何" }.note)
-    }
-
-    @Test
-    fun `选中项取当前那家的音色，别家的旧值不套过来`() {
-        val gemini = LiveSettings(provider = LiveVendor.Gemini).withTuning(LiveVendor.Gemini, voice = "Puck")
-
-        assertEquals("Puck", currentVoice(gemini, LiveVendor.Gemini))
-        assertEquals(
-            "换了供应商就按那家的默认显示",
-            LiveDefaults.voice(LiveVendor.OpenAi),
-            currentVoice(gemini, LiveVendor.OpenAi),
-        )
-    }
-
-    @Test
-    fun `目录里查不到的音色回默认，下拉里勾不上`() {
-        val stale = LiveSettings(tuning = mapOf(LiveVendor.Gemini to com.voca.speaker.domain.LiveTuning("", "en-us-arlo")))
-
-        assertEquals(LiveDefaults.voice(LiveVendor.Gemini), currentVoice(stale, LiveVendor.Gemini))
-        assertEquals("目录外的旧值原样写回", "en-us-arlo", voiceName(LiveVendor.Gemini, "en-us-arlo"))
-        assertTrue(voiceMenu(LiveVendor.Gemini, "en-us-arlo").options.none { it.id == "en-us-arlo" })
-    }
-
-    @Test
-    fun `界面读名字，协议读 id`() {
-        assertEquals("小何", voiceName(LiveVendor.Doubao, "zh_female_xiaohe_jupiter_bigtts"))
-        assertEquals("Puck", voiceName(LiveVendor.Gemini, "Puck"))
-        assertTrue(VoiceCatalog.isKnown(LiveVendor.Doubao, "zh_female_xiaohe_jupiter_bigtts"))
+    fun `目录外旧音色自动拉回默认`() {
+        val stale = TtsSettings(voices = mapOf(TtsVendor.Gemini to "en-us-arlo"))
+        assertEquals(TtsVoiceCatalog.defaultId(TtsVendor.Gemini), currentVoice(stale, TtsVendor.Gemini))
     }
 }

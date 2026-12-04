@@ -208,11 +208,8 @@ private fun VocabCard.matches(query: String): Boolean {
         meaning.contains(needle, ignoreCase = true)
 }
 
-/** 设置页三组：实时对话、发音评测、文本分析。组内几家可以并存，谁被选中谁生效。 */
-enum class ProviderGroup { Realtime, Assessor, Analysis }
-
-/** 组内一家的标识，界面用它记住摊开的是哪一行。 */
-val LiveVendor.key: String get() = name.lowercase()
+/** 设置页四组独立服务：语音识别、对话与分析、语音合成、发音评测。同组可并存，选中者生效。 */
+enum class ProviderGroup { Asr, Text, Tts, Assessor }
 
 val AssessorProvider.key: String get() = name.lowercase()
 

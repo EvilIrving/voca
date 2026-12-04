@@ -28,6 +28,21 @@ class TurnAudioStore(context: Context) {
         }
     }
 
+    /** 整段覆盖写入单轮 24kHz PCM，用于用户录音落盘与复听。 */
+    suspend fun write(turnId: String, pcm: ByteArray): String? {
+        if (pcm.isEmpty()) return null
+        return withContext(writes) {
+            val target = fileOf(turnId)
+            try {
+                FileOutputStream(target, false).use { it.write(pcm) }
+                target.absolutePath
+            } catch (e: IOException) {
+                Log.w(TAG, "write failed: ${e.message}")
+                null
+            }
+        }
+    }
+
     fun path(turnId: String): String = fileOf(turnId).absolutePath
 
     suspend fun read(turnId: String): ByteArray? = withContext(writes) {

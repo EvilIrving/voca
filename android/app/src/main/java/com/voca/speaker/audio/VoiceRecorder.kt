@@ -131,7 +131,8 @@ class VoiceRecorder(private val scope: CoroutineScope) {
             synchronized(lock) {
                 when {
                     session !== owner -> null
-                    owner.codec == null || owner.broken -> {
+                    owner.codec == null -> null
+                    owner.broken -> {
                         abandon(owner)
                         null
                     }

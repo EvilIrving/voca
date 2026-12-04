@@ -17,12 +17,30 @@ sealed interface AnalysisOutcome {
     data class Failed(val notice: String) : AnalysisOutcome
 }
 
+/** 一轮对话消息，传给流式文本回复接口。 */
+data class DialogueMessage(
+    val role: String,
+    val content: String,
+)
+
+/** 单次流式对话回复结果：成文或归类后的单句错误。 */
+sealed interface DialogueOutcome {
+    data class Done(val text: String) : DialogueOutcome
+    data class Failed(val notice: String) : DialogueOutcome
+}
+
 /**
- * 异步文本分析：语法分、母语者改写、语境生词。与主音频链路隔离，不阻塞回合。
- * 气泡译文与会话名是同一套端点、鉴权与思考参数的另外两个追问，放在同一个接口上，
- * 调用方拿到的永远是一台按设置页装配好的引擎，不在本地拼端点与密钥。
+ * 异步文本分析与流式口语对话统一接口。
+ * 对话、语法分析、气泡译文、会话命名与记忆合并共用设置页装配的同一台 OpenAI 兼容引擎。
  */
 interface TurnAnalyzer {
+    /** 流式口语回复：逐块回调 [onDelta] 实现边出字边送 TTS，协程取消立即断开网络流。 */
+    suspend fun streamReply(
+        systemPrompt: String,
+        history: List<DialogueMessage>,
+        onDelta: suspend (String) -> Unit,
+    ): DialogueOutcome = DialogueOutcome.Failed("未配置文本模型")
+
     suspend fun analyze(text: String, turnId: String, context: String? = null): TurnAnalysis?
 
     suspend fun analyzeOutcome(text: String, turnId: String, context: String? = null): AnalysisOutcome =

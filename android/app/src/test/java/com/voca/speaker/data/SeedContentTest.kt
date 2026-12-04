@@ -1,24 +1,29 @@
 package com.voca.speaker.data
 
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 出厂文字只有代码里这一份，运行时不读仓库里的 `prompts/`：那三个文件是调改时的工作副本。
- * 这里断言的是代码里那份的内容与边界，改动时同步改工作副本。
+ * 出厂文字只有代码里这一份，运行时不读仓库里的 `prompts/`：改动时代码与工作副本同步修改。
  */
 class SeedContentTest {
 
     @Test
-    fun `出厂系统提示词就是二语习得那一段`() {
+    fun `出厂系统提示词要求纯口语英语交流且禁止附带书面点评或 Markdown`() {
         val prompt = SeedContent.DefaultPrompt
 
         assertTrue("这段是给陪练的行为说明", prompt.contains("可理解性输入"))
         assertTrue(prompt.contains("雅思六点五"))
-        assertTrue("末尾要落在反馈方式上", prompt.contains("通俗易懂的中文点明差异"))
+        assertTrue("禁止附带书面点评或 Markdown 符号", prompt.contains("严禁在回复末尾附带书面语法纠错"))
         assertFalse("出厂值不该带换行", prompt.contains("\n"))
+
+        val repoCopy = File("../prompts/system.md")
+        if (repoCopy.isFile) {
+            assertEquals("代码常量与 prompts/system.md 必须保持逐字一致", repoCopy.readText().trim(), prompt)
+        }
     }
 
     @Test

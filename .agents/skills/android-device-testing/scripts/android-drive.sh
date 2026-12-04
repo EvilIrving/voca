@@ -127,7 +127,7 @@ if not kind and 'com.voca.speaker' in pks:
         kind = 'app:评测抽屉'
     elif anyof('生词库') and anyof('搜索词或音标', '今天 24', '待复习 9', '全部 15'):
         kind = 'app:生词库'
-    elif anyof('设置') and anyof('实时对话', '识别与分析', '连接自检', '角色提示词'):
+    elif anyof('设置') and anyof('语音识别', '对话与分析', '语音合成', '实时对话', '识别与分析', '连接自检', '角色提示词'):
         kind = 'app:设置'
     elif anyof('按住说话') or anyof('生词库', '设置', '结束会话', '更多') or any(t.startswith('第 ') and t.endswith(' 轮') for t in texts):
         kind = 'app:主对话'

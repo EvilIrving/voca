@@ -36,10 +36,9 @@ import com.voca.speaker.data.analysis.TextProvider
 import com.voca.speaker.domain.AnalysisCredentials
 import com.voca.speaker.domain.AppSettings
 import com.voca.speaker.domain.AuthKind
-import com.voca.speaker.domain.LiveDefaults
-import com.voca.speaker.domain.LiveSettings
-import com.voca.speaker.domain.LiveVendor
-import com.voca.speaker.domain.VoiceCatalog
+import com.voca.speaker.domain.TtsSettings
+import com.voca.speaker.domain.TtsVendor
+import com.voca.speaker.domain.TtsVoiceCatalog
 import com.voca.speaker.ui.component.FloatingPanel
 import com.voca.speaker.ui.component.FloatingShadowInset
 import com.voca.speaker.ui.component.Pressable
@@ -48,20 +47,14 @@ import com.voca.speaker.ui.theme.Palette
 import com.voca.speaker.ui.theme.Radius
 import com.voca.speaker.ui.theme.Type
 
-/** 配置行固定五十四；选项行不管带不带副行都固定四十四，两行文字也不许把行撑高。 */
+/** 配置行固定五十四；选项行不管带不带副行都固定四十四。 */
 internal val ConfigRowHeight = 54.dp
 internal val OptionRowHeight = 44.dp
 
 /** 下拉与配置行同宽，压在后续行之上。 */
 internal val MenuWidth = 320.dp
-
-/** 菜单最多摊这么高，再长的清单在面板里滚。 */
 private val MenuMaxHeight = 340.dp
 
-/**
- * 菜单里的一行。[label] 是显示的名字，音色这类中文名与协议里那个 id 不是一回事；
- * [note] 是副行，模型摆参数、音色摆风格词，[group] 换了就插一段小标题。
- */
 data class MenuOption(
     val id: String,
     val label: String = id,
@@ -69,27 +62,20 @@ data class MenuOption(
     val group: String = "",
 )
 
-/** 一份菜单：候选项与当前选中项。选中项不在候选项里就一行都不勾。 */
 data class MenuSpec(val options: List<MenuOption>, val selected: String)
 
-/** 音色下拉：清单来自这一家的静态目录，名字作行名、风格词作副行，分族的名字作分段标题。 */
-fun voiceMenu(vendor: LiveVendor, selected: String): MenuSpec = MenuSpec(
-    options = VoiceCatalog.voices(vendor).map {
+/** 音色下拉：清单来自对应合成供应商的静态目录，名字作行名、风格词作副行。 */
+fun voiceMenu(vendor: TtsVendor, selected: String): MenuSpec = MenuSpec(
+    options = TtsVoiceCatalog.voices(vendor).map {
         MenuOption(id = it.id, label = it.name, note = it.style, group = it.group)
     },
     selected = selected,
 )
 
-/** 界面上写的那只音色：目录里的名字，目录外的旧值原样写回去。 */
-fun voiceName(vendor: LiveVendor, id: String): String =
-    VoiceCatalog.voices(vendor).firstOrNull { it.id == id }?.name ?: id
+fun voiceName(vendor: TtsVendor, id: String): String = TtsVoiceCatalog.displayName(vendor, id)
 
-/** 这一家挑好的音色，不在目录里就回默认。 */
-fun currentVoice(live: LiveSettings, vendor: LiveVendor): String =
-    live.tuningOf(vendor).voice.takeIf { VoiceCatalog.isKnown(vendor, it) }
-        ?: LiveDefaults.voice(vendor)
+fun currentVoice(tts: TtsSettings, vendor: TtsVendor): String = tts.voiceOf(vendor)
 
-/** 模型空着或不在这一家的清单里时，下拉的值就这么写。 */
 internal const val Unpicked = "未选择"
 
 private fun tokens(value: Int): String = when {
@@ -98,24 +84,17 @@ private fun tokens(value: Int): String = when {
     else -> value.toString()
 }
 
-/** 模型行副行只摆真实元数据，没同步到的留空，不编数字。 */
 private fun metaLine(model: TextModel): String? = buildList {
     if (model.context > 0) add("${tokens(model.context)} 上下文")
     if (model.maxOutput > 0) add("${tokens(model.maxOutput)} 输出")
     if (model.thinking) add("思考")
 }.joinToString(" · ").ifBlank { null }
 
-/** 模型下拉的候选只来自这一家拉到的清单，选中项不在清单里就一行都不勾。 */
 internal fun modelChoices(provider: TextProvider, selected: String): MenuSpec = MenuSpec(
     options = provider.models.map { MenuOption(id = it.id, note = metaLine(it)) },
     selected = selected,
 )
 
-/**
- * 保存这一家的凭据并切过去。目录里的供应商只存密钥，端点与鉴权走默认值；自定义端点那几项都落盘。
- * 每家各写自己那一格，配第二家不会动第一家的密钥；存完齐备就把这家设为生效那家。
- * 模型留空表示沿用这一家旧值，界面不往这里塞空串。
- */
 fun AppSettings.withAnalysisCredentials(
     provider: TextProvider,
     apiKey: String,
@@ -137,16 +116,11 @@ fun AppSettings.withAnalysisCredentials(
     return copy(analysis = analysis.amend(provider.id) { next }.selectIfReady(provider.id))
 }
 
-/**
- * 只认这一家清单里的模型 id。清单外的值与空串都不写回去。
- * 挑谁家的模型就用谁家，因此写模型的同时把这家设为生效。返回 null 表示这次点击不改设置。
- */
 fun AppSettings.withAnalysisModel(provider: TextProvider, modelId: String): AppSettings? {
     if (provider.models.none { it.id == modelId }) return null
     return copy(analysis = analysis.amend(provider.id) { it.copy(model = modelId) }.selectIfReady(provider.id))
 }
 
-/** 鉴权落点的三档名字，只给设置页那排小钮用。 */
 internal fun AuthKind.label(): String = when (this) {
     AuthKind.Bearer -> "Bearer"
     AuthKind.Header -> "请求头"
@@ -155,7 +129,6 @@ internal fun AuthKind.label(): String = when (this) {
 
 @Composable
 fun ModelMenu(spec: MenuSpec, onPick: (String) -> Unit, onDismiss: () -> Unit) {
-    // 窗口尺寸就是内容尺寸，阴影只能用内边距换，锚点间距按同一块抵消掉，菜单位置不变。
     val inset = FloatingShadowInset
     val gap = with(LocalDensity.current) { (4.dp - inset).roundToPx() }
     Popup(

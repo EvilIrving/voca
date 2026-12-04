@@ -125,7 +125,7 @@ class TextEngineRequestTest {
     }
 
     @Test
-    fun `思考参数只在模型支持且开关打开时才发`() {
+    fun `思考参数只在模型支持且开关打开时启用，关闭时按供应商显式关思考`() {
         val on = TextEngineConfig.of(
             TextProviderCatalog.deepseek,
             "deepseek-reasoner",
@@ -148,9 +148,13 @@ class TextEngineRequestTest {
             meta = reasoning,
         )
 
-        assertTrue(bodyOf(on.request("hi", TextTask.Analysis)!!).contains("thinking"))
-        assertFalse(bodyOf(chat.request("hi", TextTask.Analysis)!!).contains("thinking"))
-        assertFalse(bodyOf(off.request("hi", TextTask.Analysis)!!).contains("thinking"))
+        val onBody = Json.parseToJsonElement(bodyOf(on.request("hi", TextTask.Analysis)!!)).jsonObject
+        val chatBody = Json.parseToJsonElement(bodyOf(chat.request("hi", TextTask.Analysis)!!)).jsonObject
+        val offBody = Json.parseToJsonElement(bodyOf(off.request("hi", TextTask.Analysis)!!)).jsonObject
+
+        assertEquals("enabled", onBody["thinking"]!!.jsonObject["type"]!!.jsonPrimitive.content)
+        assertEquals("disabled", chatBody["thinking"]!!.jsonObject["type"]!!.jsonPrimitive.content)
+        assertEquals("disabled", offBody["thinking"]!!.jsonObject["type"]!!.jsonPrimitive.content)
     }
 
     @Test
@@ -216,7 +220,7 @@ class TextEngineRequestTest {
         val plain = Json.parseToJsonElement(bodyOf(config.request("翻译这句话", TextTask.Plain)!!)).jsonObject
         val systemText = plain["messages"]!!.jsonArray[0].jsonObject["content"]!!.jsonPrimitive.content
 
-        assertFalse("轻任务不能带 thinking", plain.containsKey("thinking"))
+        assertEquals("disabled", plain["thinking"]!!.jsonObject["type"]!!.jsonPrimitive.content)
         assertFalse("轻任务不能带 reasoning_effort", plain.containsKey("reasoning_effort"))
         assertFalse("轻任务不能开 json_object", plain.containsKey("response_format"))
         assertFalse("轻任务系统提示不能要求只输出 JSON", systemText.contains("只输出调用方要求的 JSON"))

@@ -73,14 +73,16 @@ import com.voca.speaker.data.analysis.TextProvider
 import com.voca.speaker.domain.AnalysisCredentials
 import com.voca.speaker.domain.AnalysisSettings
 import com.voca.speaker.domain.AppSettings
+import com.voca.speaker.domain.AsrSettings
+import com.voca.speaker.domain.AsrVendor
 import com.voca.speaker.domain.AssessorProvider
 import com.voca.speaker.domain.AssessorSettings
 import com.voca.speaker.domain.AuthKind
 import com.voca.speaker.domain.CheckInWeeks
-import com.voca.speaker.domain.LiveSettings
-import com.voca.speaker.domain.LiveVendor
 import com.voca.speaker.domain.ProviderGroup
 import com.voca.speaker.domain.ProviderLine
+import com.voca.speaker.domain.TtsSettings
+import com.voca.speaker.domain.TtsVendor
 import com.voca.speaker.domain.key
 import com.voca.speaker.ui.component.VocaIconButton
 import com.voca.speaker.ui.component.Pressable
@@ -144,29 +146,37 @@ fun SettingsScreen(
 
     fun select(line: ProviderLine) {
         when (line.group) {
-            ProviderGroup.Realtime -> vendorOf(line.key)?.let { vendor ->
-                onUpdate { it.copy(live = it.live.select(vendor)) }
+            ProviderGroup.Asr -> asrVendorOf(line.key)?.let { vendor ->
+                onUpdate { it.copy(asr = it.asr.select(vendor)) }
+            }
+
+            ProviderGroup.Text -> onUpdate { it.copy(analysis = it.analysis.select(line.key)) }
+
+            ProviderGroup.Tts -> ttsVendorOf(line.key)?.let { vendor ->
+                onUpdate { it.copy(tts = it.tts.select(vendor)) }
             }
 
             ProviderGroup.Assessor -> assessorOf(line.key)?.let { vendor ->
                 onUpdate { it.copy(assessor = it.assessor.select(vendor)) }
             }
-
-            ProviderGroup.Analysis -> onUpdate { it.copy(analysis = it.analysis.select(line.key)) }
         }
     }
 
     fun clear(line: ProviderLine) {
         when (line.group) {
-            ProviderGroup.Realtime -> vendorOf(line.key)?.let { vendor ->
-                onUpdate { it.copy(live = it.live.cleared(vendor)) }
+            ProviderGroup.Asr -> asrVendorOf(line.key)?.let { vendor ->
+                onUpdate { it.copy(asr = it.asr.cleared(vendor)) }
+            }
+
+            ProviderGroup.Text -> onUpdate { it.copy(analysis = it.analysis.cleared(line.key)) }
+
+            ProviderGroup.Tts -> ttsVendorOf(line.key)?.let { vendor ->
+                onUpdate { it.copy(tts = it.tts.cleared(vendor)) }
             }
 
             ProviderGroup.Assessor -> assessorOf(line.key)?.let { vendor ->
                 onUpdate { it.copy(assessor = it.assessor.cleared(vendor)) }
             }
-
-            ProviderGroup.Analysis -> onUpdate { it.copy(analysis = it.analysis.cleared(line.key)) }
         }
     }
 
@@ -211,25 +221,17 @@ fun SettingsScreen(
                 .padding(horizontal = Spacing.screen),
             verticalArrangement = Arrangement.spacedBy(Spacing.cardInner),
         ) {
-            Group("实时对话") {
+            Group("语音识别") {
                 ProviderCard(
-                    lines = providers.filter { it.group == ProviderGroup.Realtime },
+                    lines = providers.filter { it.group == ProviderGroup.Asr },
                     open = open,
                     onTap = ::openRow,
                     onClear = ::clear,
-                ) { line -> vendorOf(line.key)?.let { RealtimeDetail(it, settings.live, onUpdate) } }
+                ) { line -> asrVendorOf(line.key)?.let { AsrDetail(it, settings.asr, onUpdate) } }
             }
-            Group("发音评测") {
+            Group("对话与分析") {
                 ProviderCard(
-                    lines = providers.filter { it.group == ProviderGroup.Assessor },
-                    open = open,
-                    onTap = ::openRow,
-                    onClear = ::clear,
-                ) { line -> assessorOf(line.key)?.let { AssessorDetail(it, settings.assessor, onUpdate) } }
-            }
-            Group("文本分析") {
-                ProviderCard(
-                    lines = providers.filter { it.group == ProviderGroup.Analysis },
+                    lines = providers.filter { it.group == ProviderGroup.Text },
                     open = open,
                     onTap = ::openRow,
                     onClear = ::clear,
@@ -238,6 +240,22 @@ fun SettingsScreen(
                         AnalysisDetail(provider, settings.analysis, onUpdate, onLoadModels)
                     }
                 }
+            }
+            Group("语音合成") {
+                ProviderCard(
+                    lines = providers.filter { it.group == ProviderGroup.Tts },
+                    open = open,
+                    onTap = ::openRow,
+                    onClear = ::clear,
+                ) { line -> ttsVendorOf(line.key)?.let { TtsDetail(it, settings.tts, onUpdate) } }
+            }
+            Group("发音评测") {
+                ProviderCard(
+                    lines = providers.filter { it.group == ProviderGroup.Assessor },
+                    open = open,
+                    onTap = ::openRow,
+                    onClear = ::clear,
+                ) { line -> assessorOf(line.key)?.let { AssessorDetail(it, settings.assessor, onUpdate) } }
             }
             Group("打卡统计") { CheckInCard(checkIn) }
             Group("系统提示词") {
@@ -271,7 +289,9 @@ fun SettingsScreen(
     }
 }
 
-private fun vendorOf(key: String): LiveVendor? = LiveVendor.entries.firstOrNull { it.key == key }
+private fun asrVendorOf(key: String): AsrVendor? = AsrVendor.entries.firstOrNull { it.key == key }
+
+private fun ttsVendorOf(key: String): TtsVendor? = TtsVendor.entries.firstOrNull { it.key == key }
 
 private fun assessorOf(key: String): AssessorProvider? = AssessorProvider.entries.firstOrNull { it.key == key }
 
@@ -323,13 +343,13 @@ private fun ProviderCard(
                 if (index > 0) CardRule()
                 ProviderRow(
                     line = line,
-                    open = expanded && open?.key == line.key,
+                    open = expanded && open.key == line.key,
                     // 收着的那一行只是一份摘要，清除得摊开同组才有，画板 10 帧上就没有这一枚。
                     clearable = expanded && line.configured,
                     onTap = { onTap(line) },
                     onClear = { onClear(line) },
                 )
-                if (expanded && open?.key == line.key) detail(line)
+                if (expanded && open.key == line.key) detail(line)
             }
         }
     }
@@ -434,26 +454,39 @@ private fun Radio(on: Boolean) {
     }
 }
 
-/**
- * 展开一行时接在它下面那块。实时对话与文本分析各有一项可挑：
- * 已配置的只摆那一项，没配过的铺凭据与保存；发音评测只有凭据。
- */
+/** 语音识别展开详情：未配置时填写 API Key，已配置时无额外表单。 */
 @Composable
-private fun RealtimeDetail(
-    vendor: LiveVendor,
-    live: LiveSettings,
+private fun AsrDetail(
+    vendor: AsrVendor,
+    asr: AsrSettings,
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
 ) {
-    if (!live.ready(vendor)) {
-        LiveKeyForm(vendor, live, onUpdate)
+    if (asr.ready(vendor)) return
+    val stored = asr.keyOf(vendor)
+    var key by remember(vendor, stored) { mutableStateOf(stored) }
+    FormBody {
+        EditField("API Key", key, secret = true) { key = it }
+        SaveButton { onUpdate { it.copy(asr = it.asr.saved(vendor, key)) } }
+    }
+}
+
+/** 语音合成展开详情：已配置只展示音色选择，未配置就地填写凭据与默认音色。 */
+@Composable
+private fun TtsDetail(
+    vendor: TtsVendor,
+    tts: TtsSettings,
+    onUpdate: ((AppSettings) -> AppSettings) -> Unit,
+) {
+    if (!tts.ready(vendor)) {
+        TtsKeyForm(vendor, tts, onUpdate)
         return
     }
-    val voice = currentVoice(live, vendor)
+    val voice = currentVoice(tts, vendor)
     PickerRow(
         label = "音色",
         value = voiceName(vendor, voice),
         spec = voiceMenu(vendor, voice),
-        onPick = { picked -> onUpdate { it.copy(live = it.live.withTuning(vendor, voice = picked)) } },
+        onPick = { picked -> onUpdate { it.copy(tts = it.tts.withVoice(vendor, picked)) } },
     )
 }
 
@@ -488,7 +521,7 @@ private fun AnalysisDetail(
     onLoadModels: (String) -> Unit,
 ) {
     val own = analysis.of(provider.id)
-    if (!own.ready) {
+    if (!own.ready || (provider.custom && (own.endpoint.isBlank() || own.model.isBlank()))) {
         AnalysisForm(provider, own, onUpdate, onLoadModels)
         return
     }
@@ -557,25 +590,29 @@ private fun AnalysisForm(
     }
 }
 
-/** 一家的凭据与音色，边填边算草稿；按保存才写盘，写盘齐备就把这家设为生效。 */
+/** 一家语音合成供应商的凭据与音色表单，字段列表来自领域模型，界面不写供应商分支。 */
 @Composable
-private fun LiveKeyForm(
-    vendor: LiveVendor,
-    live: LiveSettings,
+private fun TtsKeyForm(
+    vendor: TtsVendor,
+    tts: TtsSettings,
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
 ) {
-    val stored = live.keyOf(vendor)
-    var key by remember(vendor, stored) { mutableStateOf(stored) }
-    var voice by remember(vendor, stored) { mutableStateOf(currentVoice(live, vendor)) }
+    val fields = vendor.fields
+    val drafts = rememberDrafts(remember(vendor, tts) { vendor.readFields(tts) })
+    var voice by remember(vendor, tts) { mutableStateOf(currentVoice(tts, vendor)) }
     FormBody {
-        EditField("API Key", key, secret = true) { key = it }
+        fields.forEach { field ->
+            EditField(field.label, drafts[field.key].orEmpty(), secret = field.secret) {
+                drafts[field.key] = it
+            }
+        }
         PickerField(
             label = "音色",
             value = voiceName(vendor, voice),
             spec = voiceMenu(vendor, voice),
             onPick = { voice = it },
         )
-        SaveButton { onUpdate { it.copy(live = it.live.saved(vendor, key, voice)) } }
+        SaveButton { onUpdate { it.copy(tts = it.tts.apply(vendor, drafts, voice)) } }
     }
 }
 

@@ -38,6 +38,15 @@ data class TextModel(
 }
 
 /**
+ * 显式关闭思维链的请求字段格式：部分模型默认开启思考，仅靠省略字段无法压低首字延迟。
+ */
+enum class ThinkingOffMode {
+    None,
+    ThinkingDisabled,
+    EnableThinkingFalse,
+}
+
+/**
  * 一个供应商的接入参数。endpoint 是基地址，请求地址由 [chatUrl] 补路径得到。
  * models 不再带出厂种子，界面从 [ModelCatalogStore] 的缓存填进来。
  */
@@ -50,6 +59,7 @@ data class TextProvider(
     val headers: Map<String, String> = emptyMap(),
     val jsonMode: Boolean = true,
     val custom: Boolean = false,
+    val thinkingOff: ThinkingOffMode = ThinkingOffMode.None,
 ) {
     val chatUrl: String get() = appendPath(endpoint, "chat/completions")
     val modelsUrl: String get() = modelsUrl(endpoint)
@@ -78,6 +88,15 @@ object TextProviderCatalog {
         label = "DeepSeek",
         endpoint = "https://api.deepseek.com/v1",
         auth = AuthSpec.bearer(),
+        thinkingOff = ThinkingOffMode.ThinkingDisabled,
+    )
+
+    val qwen = TextProvider(
+        id = "qwen",
+        label = "千问",
+        endpoint = "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        auth = AuthSpec.bearer(),
+        thinkingOff = ThinkingOffMode.EnableThinkingFalse,
     )
 
     val gemini = TextProvider(
@@ -125,16 +144,17 @@ object TextProviderCatalog {
         custom = true,
     )
 
-    val all: List<TextProvider> = listOf(deepseek, gemini, openai, anthropic, kimi, glm, custom)
+    val all: List<TextProvider> = listOf(deepseek, qwen, gemini, openai, anthropic, kimi, glm, custom)
 
     fun of(id: String): TextProvider? = all.firstOrNull { it.id == id }
 
     /**
      * 界面上的供应商 id 对 models.dev 目录里那一家的键。Kimi 指的是月之暗面（moonshotai），
-     * GLM 指的是智谱（zhipuai），Gemini 挂在谷歌（google）名下；自定义端点没有目录。
+     * GLM 指的是智谱（zhipuai），千问挂在阿里云（alibaba）名下，Gemini 挂在谷歌（google）名下；自定义端点没有目录。
      */
     private val catalogKeys: Map<String, String> = mapOf(
         deepseek.id to "deepseek",
+        qwen.id to "alibaba",
         gemini.id to "google",
         openai.id to "openai",
         anthropic.id to "anthropic",

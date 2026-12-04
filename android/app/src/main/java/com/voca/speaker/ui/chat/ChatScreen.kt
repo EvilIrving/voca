@@ -1,5 +1,8 @@
 package com.voca.speaker.ui.chat
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -102,6 +105,11 @@ fun ChatScreen(
     onRecordPressStart: () -> Boolean,
     onRecordArmed: (Boolean) -> Unit,
     onRecordPressEnd: (cancelled: Boolean) -> Unit,
+    preview: VoicePreview? = null,
+    onRecordHold: (Boolean) -> Unit = {},
+    onPreviewToggle: () -> Unit = {},
+    onStopResponding: () -> Unit = {},
+    onRetryReply: (String) -> Unit = {},
     streamingText: StateFlow<String> = remember { MutableStateFlow("") },
     playbackProgress: () -> Float = { 0f },
     playingTurnId: String? = null,
@@ -184,15 +192,15 @@ fun ChatScreen(
                 .weight(1f)
                 .fillMaxWidth(),
         ) {
+            val showPhasePill = state.phase == ChatPhase.Transcribing ||
+                state.phase == ChatPhase.Thinking ||
+                state.phase == ChatPhase.Speaking
+
             // 空态留给首屏那三段字，有了第一轮就换成列表。
             if (shown.isEmpty()) {
                 NewSessionHero(Modifier.fillMaxSize())
             } else {
-                // 列表反序铺：末尾那一轮由结构钉在底部，回复一段段长出来时新字往上走。
-                // 正的铺法每长出一块都要拿滚动去追，追的那一下总比内容晚一帧，那一帧就是闪。
                 val listState = rememberLazyListState()
-                // 反序列表插入新一轮时，LazyColumn 按 key 把原来那条留在原处，新轮次会落到视口下面。
-                // 新轮次出现的那一帧把位置钉回 0（贴底）：用户刚说完，回复就该露在输入条上方。
                 val newestId = shown.lastOrNull()?.id
                 var pinnedNewest by remember { mutableStateOf<String?>(null) }
                 SideEffect {
@@ -209,13 +217,10 @@ fun ChatScreen(
                         start = Spacing.screen,
                         end = Spacing.screen,
                         top = Spacing.bubble,
-                        bottom = ListBottomPadding,
+                        bottom = if (showPhasePill) ListBottomPadding + 42.dp else ListBottomPadding,
                     ),
-                    // 内容不够满屏时按竖直方向居底：默认那套对齐把短会话堆在顶部，末尾那条便站不到
-                    // 输入条上沿外，内容一长过一屏还会从对顶跳到钉底，白留一次跳。
                     verticalArrangement = Arrangement.spacedBy(Spacing.bubble, Alignment.Bottom),
                 ) {
-                    // 反序之后第 1 项画在最底下，所以提示卡给在前、轮次倒着给。
                     state.hint?.let { hint ->
                         item(key = "hint", contentType = "hint") { HintCard(hint) }
                     }
@@ -251,23 +256,41 @@ fun ChatScreen(
                                 turn = turn,
                                 onOpenReview = { onReviewClick(turn) },
                                 onRetryAnalysis = { onRetryAnalysis(turn.id) },
+                                replyFailed = state.failedReplyTurnId == turn.id,
+                                onRetryReply = { onRetryReply(turn.id) },
                             )
                         }
                     }
                 }
             }
 
-            // 一条输入条顶掉原来那三段式底栏：挂断、加号、动作面板、整屏收音面板都不在了。
-            // 浮在列表底上，按压、锁定与溢出的悬浮件都在这层，不把列表顶上去。
+            // 转写、思考、播报期间在输入条正上方给出一枚克制状态与停止胶囊，不压住录音态与首屏排版。
+            androidx.compose.animation.AnimatedVisibility(
+                visible = showPhasePill,
+                enter = fadeIn(tween(150)),
+                exit = fadeOut(tween(150)),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = InputBarSpec.RowHeight + 10.dp),
+            ) {
+                PhaseStatusPill(
+                    phase = state.phase,
+                    onStop = onStopResponding,
+                )
+            }
+
             VoiceInputBar(
                 elapsedMs = elapsedMs,
                 levels = levels,
                 levelFrame = levelFrame,
                 recording = state.recording,
-                acceptsText = state.acceptsText,
+                acceptsText = true,
+                preview = preview,
                 onPressStart = onRecordPressStart,
                 onArmed = onRecordArmed,
                 onPressEnd = onRecordPressEnd,
+                onHold = onRecordHold,
+                onPreviewToggle = onPreviewToggle,
                 onSendText = onSendText,
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
@@ -376,28 +399,75 @@ private fun EchoRow(
             streamingText = streamingText,
             playbackProgress = playbackProgress,
         )
-        Spacer(Modifier.height(MessageActionsSpec.BubbleGap))
-        MessageActionBar(
-            actions = messageActions(
-                MessageActionsState(
-                    text = turn.text,
-                    saved = turn.saved,
-                    expanded = expanded,
-                    translating = translating,
-                    retryable = retryable,
+        if (!streaming) {
+            Spacer(Modifier.height(MessageActionsSpec.BubbleGap))
+            MessageActionBar(
+                actions = messageActions(
+                    MessageActionsState(
+                        text = turn.text,
+                        saved = turn.saved,
+                        expanded = expanded,
+                        translating = translating,
+                        retryable = retryable,
+                    ),
                 ),
-            ),
-            onPick = { command ->
-                when (command) {
-                    MessageCommand.Speak -> onPlay()
-                    MessageCommand.Translate -> onTranslate()
-                    MessageCommand.Save -> onSave()
-                    MessageCommand.Copy -> onCopy()
-                    MessageCommand.Retry -> onRetry()
-                    MessageCommand.Delete -> onDelete()
-                }
-            },
-        )
+                onPick = { command ->
+                    when (command) {
+                        MessageCommand.Speak -> onPlay()
+                        MessageCommand.Translate -> onTranslate()
+                        MessageCommand.Save -> onSave()
+                        MessageCommand.Copy -> onCopy()
+                        MessageCommand.Retry -> onRetry()
+                        MessageCommand.Delete -> onDelete()
+                    }
+                },
+            )
+        }
+    }
+}
+
+/** 转写、思考与播报阶段的紧凑状态条：只摆当下状态与停止动作，不增加多余修饰。 */
+@Composable
+private fun PhaseStatusPill(
+    phase: ChatPhase,
+    onStop: () -> Unit,
+) {
+    val label = when (phase) {
+        ChatPhase.Transcribing -> "正在转写"
+        ChatPhase.Thinking -> "正在思考"
+        ChatPhase.Speaking -> "正在播放"
+        else -> return
+    }
+    val actionLabel = if (phase == ChatPhase.Transcribing) "取消" else "停止"
+    Surface(
+        color = Palette.card,
+        shape = RoundedCornerShape(Radius.pill),
+        border = BorderStroke(1.dp, Palette.hairSoft),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .background(Palette.clay, CircleShape),
+            )
+            Text(text = label, style = Type.caption.copy(color = Palette.ink2))
+            Pressable(
+                shape = RoundedCornerShape(Radius.pill),
+                resting = Palette.tint,
+                contentDescription = actionLabel,
+                onClick = onStop,
+            ) {
+                Text(
+                    text = actionLabel,
+                    style = Type.caption.copy(color = Palette.clayDeep),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
+        }
     }
 }
 

@@ -1,0 +1,258 @@
+package com.voca.speaker.domain
+
+/** 表单字段描述：把凭据键、中文标签与密文标志收进领域模型，设置页不写供应商分支。 */
+data class SpeechCredentialField(
+    val key: String,
+    val label: String,
+    val secret: Boolean = false,
+)
+
+/** 一条合成音色：id 原样传给接口，name 与 style 供设置页下拉展示，group 用于分族。 */
+data class VoiceOption(
+    val id: String,
+    val style: String,
+    val name: String = id,
+    val default: Boolean = false,
+    val group: String = "",
+)
+
+/** 语音识别供应商：松手后把整段录音转成文字。 */
+enum class AsrVendor(val label: String, val defaultModel: String) {
+    Qwen("千问语音识别", "qwen3-asr-flash"),
+    Doubao("豆包语音识别", "volc.bigasr.auc_turbo"),
+    Gemini("Gemini 语音识别", "gemini-3.5-transcribe-live"),
+    OpenAi("OpenAI 语音识别", "gpt-4o-mini-transcribe");
+
+    val key: String get() = name.lowercase()
+}
+
+/** 语音识别设置：四家凭据各自独立，选谁谁生效。 */
+data class AsrSettings(
+    val provider: AsrVendor? = null,
+    val qwenApiKey: String = "",
+    val doubaoApiKey: String = "",
+    val geminiKey: String = "",
+    val openAiKey: String = "",
+) {
+    fun keyOf(vendor: AsrVendor): String = when (vendor) {
+        AsrVendor.Qwen -> qwenApiKey
+        AsrVendor.Doubao -> doubaoApiKey
+        AsrVendor.Gemini -> geminiKey
+        AsrVendor.OpenAi -> openAiKey
+    }
+
+    fun ready(vendor: AsrVendor): Boolean = keyOf(vendor).isNotBlank()
+
+    val ready: Boolean get() = provider?.let(::ready) == true
+
+    val activeKey: String get() = provider?.let(::keyOf).orEmpty()
+
+    fun withKey(vendor: AsrVendor, key: String): AsrSettings = when (vendor) {
+        AsrVendor.Qwen -> copy(qwenApiKey = key.trim())
+        AsrVendor.Doubao -> copy(doubaoApiKey = key.trim())
+        AsrVendor.Gemini -> copy(geminiKey = key.trim())
+        AsrVendor.OpenAi -> copy(openAiKey = key.trim())
+    }
+
+    fun saved(vendor: AsrVendor, key: String): AsrSettings =
+        withKey(vendor, key).selectIfReady(vendor)
+
+    fun select(vendor: AsrVendor): AsrSettings = copy(provider = vendor)
+
+    fun selectIfReady(vendor: AsrVendor): AsrSettings =
+        if (ready(vendor)) select(vendor) else this
+
+    fun cleared(vendor: AsrVendor): AsrSettings {
+        val rest = withKey(vendor, "")
+        if (provider != vendor) return rest
+        return rest.copy(provider = AsrVendor.entries.firstOrNull { it != vendor && rest.ready(it) })
+    }
+}
+
+/** 语音合成供应商：把回复文字实时合成 24kHz 音频并支持例句/改写朗读。 */
+enum class TtsVendor(val label: String, val defaultModel: String) {
+    Qwen("千问语音合成", "qwen3-tts-flash-realtime"),
+    Doubao("豆包语音合成", "seed-tts-2.0"),
+    Gemini("Gemini 语音合成", "gemini-2.5-flash-preview-tts"),
+    OpenAi("OpenAI 语音合成", "gpt-4o-mini-tts"),
+    Azure("微软 Azure 语音合成", "en-US-AvaMultilingualNeural");
+
+    val key: String get() = name.lowercase()
+
+    val fields: List<SpeechCredentialField>
+        get() = when (this) {
+            Azure -> listOf(
+                SpeechCredentialField("key", "密钥", secret = true),
+                SpeechCredentialField("region", "区域"),
+            )
+            else -> listOf(SpeechCredentialField("key", "API Key", secret = true))
+        }
+
+    fun readFields(settings: TtsSettings): Map<String, String> = when (this) {
+        Azure -> mapOf("key" to settings.azureKey, "region" to settings.azureRegion)
+        else -> mapOf("key" to settings.keyOf(this))
+    }
+}
+
+/** 语音合成设置：五家凭据与音色各自独立，选谁谁生效。 */
+data class TtsSettings(
+    val provider: TtsVendor? = null,
+    val qwenApiKey: String = "",
+    val doubaoApiKey: String = "",
+    val geminiKey: String = "",
+    val openAiKey: String = "",
+    val azureKey: String = "",
+    val azureRegion: String = "",
+    val voices: Map<TtsVendor, String> = emptyMap(),
+) {
+    fun keyOf(vendor: TtsVendor): String = when (vendor) {
+        TtsVendor.Qwen -> qwenApiKey
+        TtsVendor.Doubao -> doubaoApiKey
+        TtsVendor.Gemini -> geminiKey
+        TtsVendor.OpenAi -> openAiKey
+        TtsVendor.Azure -> azureKey
+    }
+
+    fun ready(vendor: TtsVendor): Boolean = when (vendor) {
+        TtsVendor.Azure -> azureKey.isNotBlank() && azureRegion.isNotBlank()
+        else -> keyOf(vendor).isNotBlank()
+    }
+
+    val ready: Boolean get() = provider?.let(::ready) == true
+
+    fun voiceOf(vendor: TtsVendor): String =
+        voices[vendor]?.takeIf { TtsVoiceCatalog.isKnown(vendor, it) }
+            ?: TtsVoiceCatalog.defaultId(vendor)
+
+    val voice: String get() = provider?.let(::voiceOf).orEmpty()
+
+    fun withKey(vendor: TtsVendor, key: String): TtsSettings = when (vendor) {
+        TtsVendor.Qwen -> copy(qwenApiKey = key.trim())
+        TtsVendor.Doubao -> copy(doubaoApiKey = key.trim())
+        TtsVendor.Gemini -> copy(geminiKey = key.trim())
+        TtsVendor.OpenAi -> copy(openAiKey = key.trim())
+        TtsVendor.Azure -> copy(azureKey = key.trim())
+    }
+
+    fun withAzure(key: String, region: String): TtsSettings =
+        copy(azureKey = key.trim(), azureRegion = region.trim())
+
+    fun withVoice(vendor: TtsVendor, voice: String): TtsSettings =
+        copy(voices = voices + (vendor to voice))
+
+    fun apply(vendor: TtsVendor, values: Map<String, String>, voice: String): TtsSettings {
+        val updated = when (vendor) {
+            TtsVendor.Azure -> withAzure(values["key"].orEmpty(), values["region"].orEmpty())
+            else -> withKey(vendor, values["key"].orEmpty())
+        }
+        return updated.withVoice(vendor, voice).selectIfReady(vendor)
+    }
+
+    fun select(vendor: TtsVendor): TtsSettings = copy(provider = vendor)
+
+    fun selectIfReady(vendor: TtsVendor): TtsSettings =
+        if (ready(vendor)) select(vendor) else this
+
+    fun cleared(vendor: TtsVendor): TtsSettings {
+        val rest = when (vendor) {
+            TtsVendor.Azure -> copy(azureKey = "", azureRegion = "")
+            else -> withKey(vendor, "")
+        }
+        if (provider != vendor) return rest
+        return rest.copy(provider = TtsVendor.entries.firstOrNull { it != vendor && rest.ready(it) })
+    }
+}
+
+/**
+ * 语音合成静态音色目录：按合成供应商分档，全部选用经接口核实可用的音色。
+ */
+object TtsVoiceCatalog {
+
+    fun voices(vendor: TtsVendor): List<VoiceOption> = when (vendor) {
+        TtsVendor.Qwen -> QWEN
+        TtsVendor.Doubao -> DOUBAO
+        TtsVendor.Gemini -> GEMINI
+        TtsVendor.OpenAi -> OPENAI
+        TtsVendor.Azure -> AZURE
+    }
+
+    fun defaultId(vendor: TtsVendor): String =
+        voices(vendor).firstOrNull { it.default }?.id ?: voices(vendor).first().id
+
+    fun isKnown(vendor: TtsVendor, id: String): Boolean = voices(vendor).any { it.id == id }
+
+    fun displayName(vendor: TtsVendor, id: String): String =
+        voices(vendor).firstOrNull { it.id == id }?.name ?: id
+
+    private const val QWEN_GROUP = "实时多语种"
+    private val QWEN: List<VoiceOption> = listOf(
+        VoiceOption("Cherry", "女声 · 中英双语，明亮自然", default = true, group = QWEN_GROUP),
+        VoiceOption("Serena", "女声 · 中英双语，温柔平稳", group = QWEN_GROUP),
+        VoiceOption("Ethan", "男声 · 中英双语，阳光沉稳", group = QWEN_GROUP),
+        VoiceOption("Chelsie", "女声 · 中英双语，轻快活泼", group = QWEN_GROUP),
+    )
+
+    private const val DOUBAO_GROUP = "Seed-TTS 2.0"
+    private val DOUBAO: List<VoiceOption> = listOf(
+        VoiceOption("zh_female_vv_uranus_bigtts", "女声 · 中英双语，日常对话", name = "vivi", default = true, group = DOUBAO_GROUP),
+        VoiceOption("zh_female_xiaohe_uranus_bigtts", "女声 · 温柔自然，长对话陪伴", name = "小何", group = DOUBAO_GROUP),
+        VoiceOption("zh_male_m191_uranus_bigtts", "男声 · 沉稳清晰，讲解叙事", name = "云舟", group = DOUBAO_GROUP),
+        VoiceOption("en_male_tim_uranus_bigtts", "英文男声 · 自然地道，英语对练", name = "Tim", group = DOUBAO_GROUP),
+    )
+
+    private const val GEMINI_GROUP = "预置音色"
+    private val GEMINI: List<VoiceOption> = listOf(
+        VoiceOption("Aoede", "轻快", default = true, group = GEMINI_GROUP),
+        VoiceOption("Zephyr", "明亮", group = GEMINI_GROUP),
+        VoiceOption("Puck", "活泼", group = GEMINI_GROUP),
+        VoiceOption("Charon", "稳重", group = GEMINI_GROUP),
+        VoiceOption("Kore", "坚定", group = GEMINI_GROUP),
+        VoiceOption("Fenrir", "激昂", group = GEMINI_GROUP),
+        VoiceOption("Leda", "年轻", group = GEMINI_GROUP),
+        VoiceOption("Orus", "坚定", group = GEMINI_GROUP),
+        VoiceOption("Callirrhoe", "随和", group = GEMINI_GROUP),
+        VoiceOption("Autonoe", "明亮", group = GEMINI_GROUP),
+        VoiceOption("Enceladus", "气声", group = GEMINI_GROUP),
+        VoiceOption("Iapetus", "清晰", group = GEMINI_GROUP),
+        VoiceOption("Umbriel", "随和", group = GEMINI_GROUP),
+        VoiceOption("Algieba", "顺滑", group = GEMINI_GROUP),
+        VoiceOption("Despina", "顺滑", group = GEMINI_GROUP),
+        VoiceOption("Erinome", "清晰", group = GEMINI_GROUP),
+        VoiceOption("Algenib", "沙哑", group = GEMINI_GROUP),
+        VoiceOption("Rasalgethi", "信息型", group = GEMINI_GROUP),
+        VoiceOption("Laomedeia", "活泼", group = GEMINI_GROUP),
+        VoiceOption("Achernar", "柔和", group = GEMINI_GROUP),
+        VoiceOption("Alnilam", "坚定", group = GEMINI_GROUP),
+        VoiceOption("Schedar", "平稳", group = GEMINI_GROUP),
+        VoiceOption("Gacrux", "成熟", group = GEMINI_GROUP),
+        VoiceOption("Pulcherrima", "外向", group = GEMINI_GROUP),
+        VoiceOption("Achird", "友好", group = GEMINI_GROUP),
+        VoiceOption("Zubenelgenubi", "随性", group = GEMINI_GROUP),
+        VoiceOption("Vindemiatrix", "温柔", group = GEMINI_GROUP),
+        VoiceOption("Sadachbia", "生动", group = GEMINI_GROUP),
+        VoiceOption("Sadaltager", "博学", group = GEMINI_GROUP),
+        VoiceOption("Sulafat", "温暖", group = GEMINI_GROUP),
+    )
+
+    private const val OPENAI_GROUP = "内置音色"
+    private val OPENAI: List<VoiceOption> = listOf(
+        VoiceOption("alloy", "中性", default = true, group = OPENAI_GROUP),
+        VoiceOption("ash", "沉稳", group = OPENAI_GROUP),
+        VoiceOption("ballad", "叙事", group = OPENAI_GROUP),
+        VoiceOption("coral", "明亮", group = OPENAI_GROUP),
+        VoiceOption("echo", "低沉", group = OPENAI_GROUP),
+        VoiceOption("sage", "温和", group = OPENAI_GROUP),
+        VoiceOption("shimmer", "轻软", group = OPENAI_GROUP),
+        VoiceOption("verse", "亲切", group = OPENAI_GROUP),
+        VoiceOption("marin", "自然", group = OPENAI_GROUP),
+        VoiceOption("cedar", "厚实", group = OPENAI_GROUP),
+    )
+
+    private const val AZURE_GROUP = "多语种神经音色"
+    private val AZURE: List<VoiceOption> = listOf(
+        VoiceOption("en-US-AvaMultilingualNeural", "美式女声 · 中英混说自然", name = "Ava", default = true, group = AZURE_GROUP),
+        VoiceOption("en-US-AndrewMultilingualNeural", "美式男声 · 温暖自然", name = "Andrew", group = AZURE_GROUP),
+        VoiceOption("en-US-EmmaMultilingualNeural", "美式女声 · 明快清晰", name = "Emma", group = AZURE_GROUP),
+        VoiceOption("en-US-BrianMultilingualNeural", "美式男声 · 沉稳亲切", name = "Brian", group = AZURE_GROUP),
+    )
+}

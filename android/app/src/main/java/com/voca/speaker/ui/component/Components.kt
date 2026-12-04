@@ -511,7 +511,13 @@ fun EchoTurn(
 }
 
 @Composable
-fun UserBubble(turn: Turn, onOpenReview: () -> Unit, onRetryAnalysis: () -> Unit) {
+fun UserBubble(
+    turn: Turn,
+    onOpenReview: () -> Unit,
+    onRetryAnalysis: () -> Unit,
+    replyFailed: Boolean = false,
+    onRetryReply: () -> Unit = {},
+) {
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.End,
@@ -541,6 +547,32 @@ fun UserBubble(turn: Turn, onOpenReview: () -> Unit, onRetryAnalysis: () -> Unit
                     .align(Alignment.BottomEnd)
                     .offset(x = BadgeTouchOut, y = BadgeTouchDrop),
             )
+        }
+        if (replyFailed) {
+            Spacer(Modifier.height(18.dp))
+            Pressable(
+                shape = RoundedCornerShape(Radius.pill),
+                resting = Palette.clayTint,
+                contentDescription = "重试回复",
+                onClick = onRetryReply,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(
+                        imageVector = FluentIcons.Sync,
+                        contentDescription = null,
+                        modifier = Modifier.size(13.dp),
+                        tint = Palette.clayDeep,
+                    )
+                    Text(
+                        text = "重试回复",
+                        style = Type.caption.copy(color = Palette.clayDeep),
+                    )
+                }
+            }
         }
     }
 }

@@ -1,6 +1,6 @@
 package com.voca.speaker.data.assessor
 
-import com.voca.speaker.data.realtime.ProviderFault
+import com.voca.speaker.data.ProviderFault
 import com.voca.speaker.domain.PhonemeIssue
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient

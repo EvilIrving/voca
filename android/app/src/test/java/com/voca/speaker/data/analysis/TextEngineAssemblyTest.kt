@@ -1,7 +1,7 @@
 package com.voca.speaker.data.analysis
 
 import kotlinx.coroutines.runBlocking
-import com.voca.speaker.data.realtime.ProviderFault
+import com.voca.speaker.data.ProviderFault
 import com.voca.speaker.domain.analysisOf
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject

@@ -1,16 +1,25 @@
 package com.voca.speaker.data.analysis
 
 import android.util.Log
-import com.voca.speaker.data.realtime.ProviderFault
+import com.voca.speaker.data.ProviderFault
+import com.voca.speaker.data.speech.useCancellable
 import com.voca.speaker.domain.AnalysisCredentials
 import com.voca.speaker.domain.AnalysisSettings
 import com.voca.speaker.domain.AuthKind
 import com.voca.speaker.domain.MemoryMaxChars
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
@@ -29,6 +38,15 @@ internal const val CharsPerToken = 2
 
 /** 一份分析报告加三条词卡不到一千 token，译文与取名更短，四千已绦绦有余。 */
 private const val AnalysisMaxOutput = 4_096
+
+/** 口语回复固定两到四句话，上限 512 token 足够覆盖完整回应又防止长篇大论。 */
+private const val DialogueMaxOutput = 512
+
+/** 多轮对话最多保留最近 24 条消息（12 个来回），超出窗口时按字符预算继续裁。 */
+private const val DialogueMaxMessages = 24
+private const val DialogueFallbackChars = 12_000
+
+private val SseJson = Json { ignoreUnknownKeys = true; isLenient = true }
 
 /**
  * 文本引擎的两类任务：结构化分析允许按用户开关开启思考并要求 JSON；
@@ -149,11 +167,26 @@ internal fun TextEngineConfig.request(prompt: String, task: TextTask): Request? 
             putJsonObject("response_format") { put("type", "json_object") }
         }
         if (task.allowsThinking && thinking && modelMeta?.thinking != false) {
-            putJsonObject("thinking") { put("type", "enabled") }
-            modelMeta?.effort?.let { put("reasoning_effort", it) }
+            when (provider.thinkingOff) {
+                ThinkingOffMode.EnableThinkingFalse -> put("enable_thinking", true)
+                ThinkingOffMode.ThinkingDisabled, ThinkingOffMode.None -> {
+                    putJsonObject("thinking") { put("type", "enabled") }
+                    modelMeta?.effort?.let { put("reasoning_effort", it) }
+                }
+            }
+        } else {
+            putThinkingOff(provider.thinkingOff)
         }
     }
     return builder(url).post(body.toString().toRequestBody(JsonMedia)).build()
+}
+
+private fun JsonObjectBuilder.putThinkingOff(mode: ThinkingOffMode) {
+    when (mode) {
+        ThinkingOffMode.None -> Unit
+        ThinkingOffMode.ThinkingDisabled -> putJsonObject("thinking") { put("type", "disabled") }
+        ThinkingOffMode.EnableThinkingFalse -> put("enable_thinking", false)
+    }
 }
 
 /** 输出上限只认清单里的 maxOutput，没同步到就不带，交给服务端默认值。 */
@@ -168,6 +201,89 @@ internal fun TextEngineConfig.promptWithinContext(prompt: String): String {
     val context = modelMeta?.context?.takeIf { it > 0 } ?: return prompt
     val budget = (context - maxOutputTokens).coerceAtLeast(context / 2) * CharsPerToken
     return if (prompt.length <= budget) prompt else prompt.take(budget)
+}
+
+/**
+ * 口语对话流式请求：纯文本自然交流，强制关闭思考与 JSON 模式，stream = true。
+ * 历史消息按上下文预算从最新往前裁剪，保证长会话响应稳定且不超窗口。
+ */
+internal fun TextEngineConfig.dialogueRequest(
+    systemPrompt: String,
+    history: List<DialogueMessage>,
+): Request? {
+    val url = signed(chatUrl) ?: return null
+    val kept = historyWithinContext(systemPrompt, history)
+    val body = buildJsonObject {
+        put("model", model)
+        putJsonArray("messages") {
+            if (systemPrompt.isNotBlank()) {
+                add(buildJsonObject {
+                    put("role", "system")
+                    put("content", systemPrompt)
+                })
+            }
+            kept.forEach { message ->
+                add(buildJsonObject {
+                    put("role", message.role)
+                    put("content", message.content)
+                })
+            }
+        }
+        put("temperature", 0.7)
+        put("stream", true)
+        putThinkingOff(provider.thinkingOff)
+        val cap = modelMeta?.maxOutput?.takeIf { it > 0 }?.coerceAtMost(DialogueMaxOutput) ?: DialogueMaxOutput
+        put("max_tokens", cap)
+    }
+    return builder(url)
+        .header("Accept", "text/event-stream")
+        .post(body.toString().toRequestBody(JsonMedia))
+        .build()
+}
+
+internal fun TextEngineConfig.historyWithinContext(
+    systemPrompt: String,
+    history: List<DialogueMessage>,
+): List<DialogueMessage> {
+    val valid = history.filter { it.content.isNotBlank() }.takeLast(DialogueMaxMessages)
+    if (valid.isEmpty()) return emptyList()
+    val totalCharsBudget = modelMeta?.context?.takeIf { it > 0 }?.let { context ->
+        (context - DialogueMaxOutput).coerceAtLeast(context / 2) * CharsPerToken
+    } ?: DialogueFallbackChars
+    var remaining = (totalCharsBudget - systemPrompt.length).coerceAtLeast(1_024)
+    val kept = mutableListOf<DialogueMessage>()
+    for (message in valid.asReversed()) {
+        if (kept.isNotEmpty() && message.content.length > remaining) break
+        kept.add(0, message)
+        remaining -= message.content.length
+    }
+    return kept
+}
+
+internal sealed interface SseLine {
+    data class Delta(val text: String) : SseLine
+    data class Error(val raw: String) : SseLine
+    data object Done : SseLine
+    data object Skip : SseLine
+}
+
+/** 解析单行 OpenAI 兼容 SSE 帧：安全向下转型规避 JsonNull 崩流，并识别流内 error 帧。 */
+internal fun parseSseLine(rawLine: String): SseLine {
+    val line = rawLine.trim()
+    if (!line.startsWith("data:")) return SseLine.Skip
+    val payload = line.removePrefix("data:").trim()
+    if (payload.isEmpty()) return SseLine.Skip
+    if (payload == "[DONE]") return SseLine.Done
+    val root = runCatching { SseJson.parseToJsonElement(payload) }.getOrNull() as? JsonObject
+        ?: return SseLine.Skip
+    val error = root["error"]
+    if (error != null && error !is kotlinx.serialization.json.JsonNull) {
+        return SseLine.Error(payload)
+    }
+    val choice = (root["choices"] as? JsonArray)?.firstOrNull() as? JsonObject ?: return SseLine.Skip
+    val deltaObj = choice["delta"] as? JsonObject ?: return SseLine.Skip
+    val delta = (deltaObj["content"] as? JsonPrimitive)?.contentOrNull
+    return if (delta.isNullOrEmpty()) SseLine.Skip else SseLine.Delta(delta)
 }
 
 /** 清单请求：带该供应商自己的密钥取 GET /models，没有密钥时拼不出签过名的地址。 */
@@ -204,6 +320,67 @@ class OpenAiCompatibleEngine(
     private val config: TextEngineConfig,
     private val client: OkHttpClient = defaultEngineClient,
 ) : TurnAnalyzer {
+
+    override suspend fun streamReply(
+        systemPrompt: String,
+        history: List<DialogueMessage>,
+        onDelta: suspend (String) -> Unit,
+    ): DialogueOutcome = withContext(Dispatchers.IO) {
+        if (!config.ready) return@withContext DialogueOutcome.Failed("请先在设置中配置对话与分析模型")
+        if (history.isEmpty()) return@withContext DialogueOutcome.Failed("对话内容为空")
+        val request = config.dialogueRequest(systemPrompt, history)
+            ?: return@withContext DialogueOutcome.Failed(ProviderFault.Config)
+        try {
+            client.newCall(request).useCancellable { response ->
+                if (!response.isSuccessful) {
+                    val body = response.body.string()
+                    Log.w(TAG, "${config.provider.id} stream ${response.code}: ${body.take(240)}")
+                    return@useCancellable DialogueOutcome.Failed("对话模型：${textFault(response.code, body)}")
+                }
+                val contentType = response.header("Content-Type").orEmpty()
+                if (!contentType.contains("event-stream", ignoreCase = true) &&
+                    contentType.contains("application/json", ignoreCase = true)
+                ) {
+                    val full = replyText(response.body.string())?.trim().orEmpty()
+                    if (full.isEmpty()) return@useCancellable DialogueOutcome.Failed("对话模型返回为空，请重试")
+                    onDelta(full)
+                    return@useCancellable DialogueOutcome.Done(full)
+                }
+                val source = response.body.source()
+                val full = StringBuilder()
+                while (true) {
+                    coroutineContext.ensureActive()
+                    val line = source.readUtf8Line() ?: break
+                    when (val parsed = parseSseLine(line)) {
+                        is SseLine.Delta -> {
+                            full.append(parsed.text)
+                            onDelta(parsed.text)
+                        }
+                        is SseLine.Error -> {
+                            Log.w(TAG, "${config.provider.id} sse error: ${parsed.raw.take(240)}")
+                            return@useCancellable DialogueOutcome.Failed("对话模型：${textFault(0, parsed.raw)}")
+                        }
+                        SseLine.Done -> break
+                        SseLine.Skip -> Unit
+                    }
+                }
+                val text = full.toString().trim()
+                if (text.isEmpty()) {
+                    DialogueOutcome.Failed("对话模型返回为空，请重试")
+                } else {
+                    DialogueOutcome.Done(text)
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            Log.w(TAG, "${config.provider.id} stream io: ${e.message}")
+            DialogueOutcome.Failed("未连通，请检查网络")
+        } catch (e: Exception) {
+            Log.w(TAG, "${config.provider.id} stream err: ${e.message}")
+            DialogueOutcome.Failed("对话服务异常，请稍后重试")
+        }
+    }
 
     override suspend fun analyze(text: String, turnId: String, context: String?): TurnAnalysis? =
         (analyzeOutcome(text, turnId, context) as? AnalysisOutcome.Done)?.analysis

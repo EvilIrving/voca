@@ -322,7 +322,8 @@ fun VoiceInputBar(
         val after = reduction.state
         gesture = after
         if (after.phase == VoicePhase.Paused && before.phase != VoicePhase.Paused) holdChanged.value(true)
-        if (before.phase == VoicePhase.Paused && after.phase != VoicePhase.Paused) holdChanged.value(false)
+        // 只有从暂停态切回锁定态才恢复采集；点发送或取消回到 Idle 时不重开麦克风。
+        if (before.phase == VoicePhase.Paused && after.phase == VoicePhase.Locked) holdChanged.value(false)
         reduction.effects.forEach { effect ->
             when (effect) {
                 VoiceEffect.StartRecording -> {

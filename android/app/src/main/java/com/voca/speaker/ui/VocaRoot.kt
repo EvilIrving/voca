@@ -53,7 +53,6 @@ import com.voca.speaker.domain.VocabFilter
 import com.voca.speaker.domain.vocabPage
 import com.voca.speaker.ui.chat.ChatScreen
 import com.voca.speaker.ui.chat.ChatViewModel
-import com.voca.speaker.ui.chat.Connection
 import com.voca.speaker.ui.review.ReviewSheet
 import com.voca.speaker.ui.session.DrawerScaffold
 import com.voca.speaker.ui.session.SessionDrawer
@@ -75,6 +74,7 @@ fun VocaRoot(vm: ChatViewModel = viewModel()) {
     val levels = vm.levels
     val levelFrame by vm.levelFrame.collectAsStateWithLifecycle()
     val elapsedMs by vm.elapsedMs.collectAsStateWithLifecycle()
+    val voicePreview by vm.voicePreview.collectAsStateWithLifecycle()
 
     val vocab by vm.vocab.collectAsStateWithLifecycle()
     // 角标与生词页读同一份分档结果，跨零点也不会与列表打架。
@@ -187,6 +187,11 @@ fun VocaRoot(vm: ChatViewModel = viewModel()) {
                 },
                 onRecordArmed = vm::onRecordArmed,
                 onRecordPressEnd = vm::onRecordPressEnd,
+                preview = voicePreview,
+                onRecordHold = vm::onRecordHold,
+                onPreviewToggle = vm::togglePreviewPlayback,
+                onStopResponding = vm::stopResponding,
+                onRetryReply = vm::retryReply,
                 onSendText = vm::sendText,
                 onSaveTurn = { id, saved -> vm.setSaved(id, saved) },
                 onPlayTurn = vm::playTurn,
