@@ -35,7 +35,7 @@ android {
         buildConfigField("String", "DEV_QWEN_API_KEY", "\"\"")
         buildConfigField("String", "DEV_QWEN_TEXT_MODEL", "\"${secret("QWEN_TEXT_MODEL").ifBlank { "qwen3.8-flash" }}\"")
         buildConfigField("String", "DEV_DEEPSEEK_API_KEY", "\"\"")
-        buildConfigField("String", "DEV_DEEPSEEK_TEXT_MODEL", "\"${secret("DEEPSEEK_TEXT_MODEL").ifBlank { "deepseek-chat" }}\"")
+        buildConfigField("String", "DEV_DEEPSEEK_TEXT_MODEL", "\"${secret("DEEPSEEK_TEXT_MODEL").ifBlank { "deepseek-flash" }}\"")
         buildConfigField("String", "DEV_XFYUN_APP_ID", "\"\"")
         buildConfigField("String", "DEV_XFYUN_API_KEY", "\"\"")
         buildConfigField("String", "DEV_XFYUN_API_SECRET", "\"\"")
