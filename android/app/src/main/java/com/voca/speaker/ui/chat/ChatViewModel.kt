@@ -738,7 +738,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private fun launchAnalysis(turnId: String, text: String) {
         val pcm = turnUplinks.get(turnId)
         val context = previousAssistantText(flow.turns, turnId)
-        val assessor = assessorOf(settingsStore.settings.value.assessor)
+        val assessor = assessorFor(settingsStore.settings.value)
         viewModelScope.launch {
             when (val result = evaluateTurn(analyzer(), assessor, turnId, text, context, pcm, AssessorLocale)) {
                 is TurnReviewOutcome.Failed -> {
