@@ -114,6 +114,7 @@ object Type {
     val captionInk3 = caption.copy(color = Palette.ink3)
     val captionInk4 = caption.copy(color = Palette.ink4)
     val captionClay = caption.copy(color = Palette.clayDeep)
+    val captionDanger = caption.copy(color = Palette.danger)
     val uiInk = ui.copy(color = Palette.ink)
     val uiInk3 = ui.copy(color = Palette.ink3)
     val uiInk4 = ui.copy(color = Palette.ink4)

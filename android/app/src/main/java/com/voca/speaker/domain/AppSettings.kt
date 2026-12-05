@@ -173,4 +173,5 @@ data class AppSettings(
     val analysis: AnalysisSettings = AnalysisSettings(),
     val assessor: AssessorSettings = AssessorSettings(),
     val prompt: String = "",
+    val hosted: HostedSettings = HostedSettings(),
 )

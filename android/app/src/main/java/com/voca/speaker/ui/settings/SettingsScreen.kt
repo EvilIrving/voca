@@ -79,6 +79,8 @@ import com.voca.speaker.domain.AssessorProvider
 import com.voca.speaker.domain.AssessorSettings
 import com.voca.speaker.domain.AuthKind
 import com.voca.speaker.domain.CheckInWeeks
+import com.voca.speaker.domain.HostedSettings
+import com.voca.speaker.domain.HostedVoiceCatalog
 import com.voca.speaker.domain.ProviderGroup
 import com.voca.speaker.domain.ProviderLine
 import com.voca.speaker.domain.TtsSettings
@@ -121,8 +123,20 @@ private val CardInset = 14.dp
 /** 摊开的是哪一行：组 + 组内标识。同组只会摊一家，收起时为空。 */
 private data class OpenLine(val group: ProviderGroup, val key: String)
 
+/** 托管服务卡片动作集合：保持 SettingsScreen 参数紧凑，不把八个回调平铺在签名里。 */
+data class HostedActions(
+    val onSendOtp: (baseUrl: String, email: String) -> Unit = { _, _ -> },
+    val onVerifyOtp: (baseUrl: String, email: String, code: String) -> Unit = { _, _, _ -> },
+    val onRefresh: () -> Unit = {},
+    val onRedeem: (code: String) -> Unit = {},
+    val onToggleEnabled: (Boolean) -> Unit = {},
+    val onSelectVoice: (String) -> Unit = {},
+    val onLogout: () -> Unit = {},
+    val onDeleteAccount: () -> Unit = {},
+)
+
 /**
- * 设置页。三组各一张卡：收着只留生效那 1 行，点开在卡内铺开同组全部几家，
+ * 设置页。顶部托管服务卡与下方四组自带密钥各占一张卡：收着只留生效那 1 行，点开在卡内铺开同组全部几家，
  * 谁被选中谁生效。已配置那家摊开只剩可挑的那一项与行尾清除，没配过的就地铺凭据与保存，
  * 边填边算草稿，按下保存才落盘。底下是打卡热力图、系统提示词与全局记忆。
  */
@@ -139,8 +153,12 @@ fun SettingsScreen(
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
     onUpdateMemory: (String) -> Unit,
     onLoadModels: (String) -> Unit,
+    hostedBusy: Boolean = false,
+    hostedActions: HostedActions = HostedActions(),
 ) {
     var open by remember { mutableStateOf<OpenLine?>(null) }
+    var hostedOpen by remember { mutableStateOf(false) }
+    var confirmingDeleteHosted by remember { mutableStateOf(false) }
     var editingPrompt by remember { mutableStateOf(false) }
     var editingMemory by remember { mutableStateOf(false) }
 
@@ -183,6 +201,7 @@ fun SettingsScreen(
     // 点一行：同一行再点收起，换行则摊开这一家。已配置那家顺手设为生效那家，单选点跟着走；
     // 没配过的不改生效那家，填完保存才切过去。
     fun openRow(line: ProviderLine) {
+        hostedOpen = false
         if (open == OpenLine(line.group, line.key)) {
             open = null
             return
@@ -221,6 +240,20 @@ fun SettingsScreen(
                 .padding(horizontal = Spacing.screen),
             verticalArrangement = Arrangement.spacedBy(Spacing.cardInner),
         ) {
+            Group("托管服务") {
+                HostedCard(
+                    hosted = settings.hosted,
+                    open = hostedOpen,
+                    busy = hostedBusy,
+                    onToggleOpen = {
+                        val next = !hostedOpen
+                        hostedOpen = next
+                        if (next) open = null
+                    },
+                    actions = hostedActions,
+                    onRequestDelete = { confirmingDeleteHosted = true },
+                )
+            }
             Group("语音识别") {
                 ProviderCard(
                     lines = providers.filter { it.group == ProviderGroup.Asr },
@@ -286,6 +319,315 @@ fun SettingsScreen(
             onSave = onUpdateMemory,
             onDismiss = { editingMemory = false },
         )
+    }
+
+    if (confirmingDeleteHosted && settings.hosted.signedIn) {
+        DeleteHostedAccountDialog(
+            email = settings.hosted.email,
+            onConfirm = hostedActions.onDeleteAccount,
+            onDismiss = { confirmingDeleteHosted = false },
+        )
+    }
+}
+
+internal fun hostedSummaryLine(hosted: HostedSettings): String = when {
+    !hosted.signedIn -> "未登录"
+    hosted.estimatedMinutes > 0 ->
+        "${hosted.email} · ${hosted.credits} Credits · 约 ${hosted.estimatedMinutes} 分钟"
+    else -> "${hosted.email} · ${hosted.credits} Credits"
+}
+
+/** 托管服务卡片：收起占单行，展开按未登录/已登录分态，不写解释性副标题。 */
+@Composable
+private fun HostedCard(
+    hosted: HostedSettings,
+    open: Boolean,
+    busy: Boolean,
+    onToggleOpen: () -> Unit,
+    actions: HostedActions,
+    onRequestDelete: () -> Unit,
+) {
+    SettingsCard {
+        Pressable(modifier = Modifier.fillMaxWidth(), onClick = onToggleOpen) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(ConfigRowHeight)
+                    .padding(horizontal = CardInset),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Radio(on = hosted.ready)
+                Spacer(Modifier.width(Spacing.block))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "Voca 托管服务",
+                        style = if (hosted.ready || open) Type.uiStrong else Type.uiStrongInk3,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = hostedSummaryLine(hosted),
+                        style = if (open) Type.clockClay else Type.clockInk4,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.width(Spacing.block))
+                if (hosted.ready) {
+                    Box(Modifier.size(5.dp).background(Palette.clay, CircleShape))
+                    Spacer(Modifier.width(5.dp))
+                }
+                Text(
+                    text = when {
+                        hosted.ready -> "已启用"
+                        hosted.signedIn -> "已登录"
+                        else -> "未登录"
+                    },
+                    style = if (hosted.signedIn) Type.captionInk2 else Type.captionInk4,
+                )
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    imageVector = if (open) FluentIcons.ChevUp else FluentIcons.ChevDown,
+                    contentDescription = null,
+                    modifier = Modifier.size(12.dp),
+                    tint = if (open) Palette.clayDeep else Palette.ink4,
+                )
+            }
+        }
+        if (open) {
+            if (!hosted.signedIn) {
+                HostedSignInForm(hosted, busy, actions)
+            } else {
+                HostedSignedInDetail(hosted, busy, actions, onRequestDelete)
+            }
+        }
+    }
+}
+
+@Composable
+private fun HostedSignInForm(
+    hosted: HostedSettings,
+    busy: Boolean,
+    actions: HostedActions,
+) {
+    var baseUrl by remember(hosted.baseUrl) { mutableStateOf(hosted.baseUrl) }
+    var email by remember(hosted.email) { mutableStateOf(hosted.email) }
+    var code by remember { mutableStateOf("") }
+    FormBody {
+        EditField("服务地址", baseUrl) { baseUrl = it }
+        EditField("邮箱", email) { email = it }
+        EditField("验证码", code) { code = it }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Pressable(
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(Radius.pill),
+                resting = Palette.tint,
+                enabled = !busy,
+                onClick = { actions.onSendOtp(baseUrl, email) },
+            ) {
+                Box(Modifier.fillMaxWidth().height(OptionRowHeight), contentAlignment = Alignment.Center) {
+                    Text("发送验证码", style = Type.uiStrongInk2)
+                }
+            }
+            Pressable(
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(Radius.pill),
+                resting = Palette.clay,
+                enabled = !busy,
+                onClick = { actions.onVerifyOtp(baseUrl, email, code) },
+            ) {
+                Box(Modifier.fillMaxWidth().height(OptionRowHeight), contentAlignment = Alignment.Center) {
+                    Text("登录", style = Type.uiStrongOnDark)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HostedSignedInDetail(
+    hosted: HostedSettings,
+    busy: Boolean,
+    actions: HostedActions,
+    onRequestDelete: () -> Unit,
+) {
+    var redeemCode by remember { mutableStateOf("") }
+    var previousCredits by remember { mutableStateOf(hosted.credits) }
+    // Credits 增加说明兑换已入账，此时清空输入框；扣减或兑换失败保留原码便于修改。
+    LaunchedEffect(hosted.credits) {
+        if (hosted.credits > previousCredits) {
+            redeemCode = ""
+        }
+        previousCredits = hosted.credits
+    }
+    PickerRow(
+        label = "音色",
+        value = HostedVoiceCatalog.displayName(hosted.resolvedVoice),
+        spec = hostedVoiceMenu(hosted.resolvedVoice),
+        onPick = actions.onSelectVoice,
+    )
+    FormBody {
+        Pressable(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(Radius.pill),
+            resting = if (hosted.enabled) Palette.tint else Palette.clay,
+            enabled = !busy,
+            onClick = { actions.onToggleEnabled(!hosted.enabled) },
+        ) {
+            Box(Modifier.fillMaxWidth().height(OptionRowHeight), contentAlignment = Alignment.Center) {
+                Text(
+                    text = if (hosted.enabled) "切回自带密钥" else "启用托管",
+                    style = if (hosted.enabled) Type.uiStrongInk2 else Type.uiStrongOnDark,
+                )
+            }
+        }
+        Column {
+            Text("兑换码", style = Type.captionInk3)
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    color = Palette.tint,
+                    shape = RoundedCornerShape(Radius.control),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    BasicTextField(
+                        value = redeemCode,
+                        onValueChange = { redeemCode = it },
+                        singleLine = true,
+                        textStyle = Type.uiInk,
+                        cursorBrush = SolidColor(Palette.clay),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = OptionRowHeight)
+                            .padding(horizontal = Spacing.block, vertical = 12.dp),
+                    )
+                }
+                Pressable(
+                    shape = RoundedCornerShape(Radius.control),
+                    resting = Palette.clayTint,
+                    enabled = !busy,
+                    onClick = { actions.onRedeem(redeemCode.trim()) },
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .height(OptionRowHeight)
+                            .padding(horizontal = 16.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("兑换", style = Type.uiStrongClay)
+                    }
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Pressable(
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(Radius.pill),
+                resting = Palette.tint,
+                enabled = !busy,
+                onClick = actions.onRefresh,
+            ) {
+                Box(Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.Center) {
+                    Text("刷新", style = Type.captionInk2)
+                }
+            }
+            Pressable(
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(Radius.pill),
+                resting = Palette.tint,
+                enabled = !busy,
+                onClick = actions.onLogout,
+            ) {
+                Box(Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.Center) {
+                    Text("退出", style = Type.captionInk2)
+                }
+            }
+            Pressable(
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(Radius.pill),
+                resting = Palette.tint,
+                enabled = !busy,
+                onClick = onRequestDelete,
+            ) {
+                Box(Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.Center) {
+                    Text("删除账号", style = Type.captionDanger)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeleteHostedAccountDialog(
+    email: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.screen),
+            contentAlignment = Alignment.Center,
+        ) {
+            Surface(
+                color = Palette.card,
+                shape = RoundedCornerShape(Radius.sheet),
+                modifier = Modifier
+                    .widthIn(max = 300.dp)
+                    .fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(Spacing.screen)) {
+                    Text("删除托管账号", style = Type.display)
+                    if (email.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(email, style = Type.clockInk4, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Pressable(
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(Radius.pill),
+                            resting = Palette.tint,
+                            onClick = onDismiss,
+                        ) {
+                            Box(Modifier.fillMaxWidth().height(42.dp), contentAlignment = Alignment.Center) {
+                                Text("取消", style = Type.uiStrongInk2)
+                            }
+                        }
+                        Pressable(
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(Radius.pill),
+                            resting = Palette.danger,
+                            onClick = {
+                                onDismiss()
+                                onConfirm()
+                            },
+                        ) {
+                            Box(Modifier.fillMaxWidth().height(42.dp), contentAlignment = Alignment.Center) {
+                                Text("删除", style = Type.uiStrongOnDark)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -57,6 +57,7 @@ import com.voca.speaker.ui.review.ReviewSheet
 import com.voca.speaker.ui.session.DrawerScaffold
 import com.voca.speaker.ui.session.SessionDrawer
 import com.voca.speaker.ui.session.rememberDrawerState
+import com.voca.speaker.ui.settings.HostedActions
 import com.voca.speaker.ui.settings.SettingsScreen
 import com.voca.speaker.ui.theme.Palette
 import com.voca.speaker.ui.theme.Radius
@@ -85,6 +86,19 @@ fun VocaRoot(vm: ChatViewModel = viewModel()) {
     val sessions by vm.sessions.collectAsStateWithLifecycle()
     val checkIn by vm.checkIn.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val hostedBusy by vm.hostedBusy.collectAsStateWithLifecycle()
+    val hostedActions = remember(vm) {
+        HostedActions(
+            onSendOtp = vm::sendHostedOtp,
+            onVerifyOtp = vm::verifyHostedOtp,
+            onRefresh = { vm.refreshHostedAccount() },
+            onRedeem = vm::redeemHostedCode,
+            onToggleEnabled = vm::toggleHostedEnabled,
+            onSelectVoice = vm::selectHostedVoice,
+            onLogout = vm::logoutHosted,
+            onDeleteAccount = vm::deleteHostedAccount,
+        )
+    }
     val providers by vm.providers.collectAsStateWithLifecycle()
     val textProviders by vm.textProviders.collectAsStateWithLifecycle()
     val memory by vm.memoryText.collectAsStateWithLifecycle()
@@ -108,8 +122,11 @@ fun VocaRoot(vm: ChatViewModel = viewModel()) {
     }
 
     LaunchedEffect(panel) {
-        // 设置页里的打卡热力图读收段记录，和抽屉用的是同一份加载。
-        if (panel == Panel.Settings) vm.loadSessions()
+        // 设置页里的打卡热力图读收段记录，和抽屉用的是同一份加载；已登录托管账号顺带同步一次额度。
+        if (panel == Panel.Settings) {
+            vm.loadSessions()
+            if (settings.hosted.signedIn) vm.refreshHostedAccount(silent = true)
+        }
     }
 
     // 授权弹窗会吃掉当前这次按压，手指抬起事件不会回来。授权后只提示，等下一次真实按压再收音。
@@ -254,6 +271,8 @@ fun VocaRoot(vm: ChatViewModel = viewModel()) {
                 onUpdate = vm::updateSettings,
                 onUpdateMemory = vm::updateMemory,
                 onLoadModels = vm::loadModels,
+                hostedBusy = hostedBusy,
+                hostedActions = hostedActions,
             )
         }
 

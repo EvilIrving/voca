@@ -31,7 +31,14 @@ import com.voca.speaker.data.analysis.TextProviderCatalog
 import com.voca.speaker.data.analysis.TurnAnalyzer
 import com.voca.speaker.data.analysis.TurnAnalyzerFactory
 import com.voca.speaker.data.analysis.authSpec
+import com.voca.speaker.data.assessor.SpeechAssessor
 import com.voca.speaker.data.assessor.assessorOf
+import com.voca.speaker.data.hosted.HostedAccountClient
+import com.voca.speaker.data.hosted.HostedResult
+import com.voca.speaker.data.hosted.HostedSpeechAssessor
+import com.voca.speaker.data.hosted.HostedSpeechSynthesizer
+import com.voca.speaker.data.hosted.HostedSpeechTranscriber
+import com.voca.speaker.data.hosted.hostedTurnAnalyzer
 import com.voca.speaker.data.db.MIGRATION_1_2
 import com.voca.speaker.data.db.MIGRATION_2_3
 import com.voca.speaker.data.db.MIGRATION_3_4
@@ -44,7 +51,9 @@ import com.voca.speaker.data.db.VocaDatabase
 import com.voca.speaker.data.settings.SettingsProjection
 import com.voca.speaker.data.settings.SettingsStore
 import com.voca.speaker.data.speech.RecordedAudio
+import com.voca.speaker.data.speech.SpeechSynthesizer
 import com.voca.speaker.data.speech.SpeechSynthesizerFactory
+import com.voca.speaker.data.speech.SpeechTranscriber
 import com.voca.speaker.data.speech.SpeechTranscriberFactory
 import com.voca.speaker.data.speech.StreamingTtsSession
 import com.voca.speaker.data.speech.TranscribeOutcome
@@ -54,6 +63,7 @@ import com.voca.speaker.domain.AnalysisSettings
 import com.voca.speaker.domain.AppSettings
 import com.voca.speaker.domain.CaptureFailure
 import com.voca.speaker.domain.CheckInWeeks
+import com.voca.speaker.domain.HostedVoiceCatalog
 import com.voca.speaker.domain.ProviderLine
 import com.voca.speaker.domain.Review
 import com.voca.speaker.domain.Speaker
@@ -119,6 +129,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val clipPlayer = ClipPlayer()
     private val player = AudioPlayer(application)
     private val settingsStore = SettingsStore(application)
+    private val hostedClient = HostedAccountClient()
     private val store = SessionStore(application)
     private val turnAudio = TurnAudioStore(application)
 
@@ -136,11 +147,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** 朗读入口统一走语音合成接口，供评测改写、生词卡与气泡重播共用。 */
-    private val tts by lazy { Tts(player) { settingsStore.settings.value } }
+    private val tts by lazy { Tts(player, { settingsStore.settings.value }, ::onHostedCredits) }
 
     val settings: StateFlow<AppSettings> = settingsStore.settings
     val defaultPrompt: String get() = settingsStore.defaultPrompt
     val defaultMemory: String get() = SeedContent.DefaultMemory
+
+    private val _hostedBusy = MutableStateFlow(false)
+    val hostedBusy: StateFlow<Boolean> = _hostedBusy.asStateFlow()
 
     private val _state = MutableStateFlow(ChatState(turns = emptyList()))
     val state: StateFlow<ChatState> = _state.asStateFlow()
@@ -470,7 +484,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             dispatch(TurnEvent.TranscribeFailed(userTurnId, NoSpeech))
             return
         }
-        val transcriber = SpeechTranscriberFactory.create(settingsStore.settings.value.asr)
+        val transcriber = transcriberOf(settingsStore.settings.value)
         if (transcriber == null) {
             dispatch(TurnEvent.TranscribeFailed(userTurnId, FillAsrKey))
             return
@@ -523,14 +537,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         ttsStreamingTurnId = null
 
         val currentSettings = settingsStore.settings.value
-        if (!currentSettings.analysis.active.ready) {
+        if (!currentSettings.hosted.ready && !currentSettings.analysis.active.ready) {
             dispatch(TurnEvent.ReplyFailed(userTurnId, echoTurnId, FillTextKey))
             return
         }
 
         val systemPrompt = systemPromptOf(plan.prompt, memory.text.value)
         val history = dialogueHistoryUpTo(flow.turns, userTurnId)
-        val synthesizer = SpeechSynthesizerFactory.create(currentSettings.tts)
+        val synthesizer = synthesizerOf(currentSettings)
         stopPlaybackNow()
         val myGen = ++replyGen
 
@@ -759,7 +773,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     /** 按下麦克风立即本地开录，无需等待网络长连接握手。 */
     fun onRecordPressStart(): Boolean {
         ledger.touch()
-        if (!settingsStore.settings.value.asr.ready) {
+        val current = settingsStore.settings.value
+        if (!current.hosted.ready && !current.asr.ready) {
             showNotice(FillAsrKey)
             return false
         }
@@ -901,7 +916,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     /** 文字发送：直接落用户气泡并并行触发回复与分析。 */
     fun sendText(text: String) {
         if (text.isBlank()) return
-        if (!settingsStore.settings.value.analysis.active.ready) {
+        val current = settingsStore.settings.value
+        if (!current.hosted.ready && !current.analysis.active.ready) {
             showNotice(FillTextKey)
             return
         }
@@ -920,7 +936,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 回复失败时单点重发该轮文本回复与语音合成，保留已转写文字。 */
     fun retryReply(userTurnId: String) {
-        if (!settingsStore.settings.value.analysis.active.ready) {
+        val current = settingsStore.settings.value
+        if (!current.hosted.ready && !current.analysis.active.ready) {
             showNotice(FillTextKey)
             return
         }
@@ -1186,6 +1203,257 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun sendHostedOtp(baseUrl: String, email: String) {
+        if (_hostedBusy.value) return
+        val cleanUrl = baseUrl.trim().trimEnd('/')
+        val cleanEmail = email.trim()
+        if (cleanUrl.isBlank()) {
+            showNotice("请填写服务地址")
+            return
+        }
+        if (cleanEmail.isBlank()) {
+            showNotice("请输入邮箱地址")
+            return
+        }
+        settingsStore.update { it.copy(hosted = it.hosted.copy(baseUrl = cleanUrl, email = cleanEmail)) }
+        viewModelScope.launch {
+            _hostedBusy.value = true
+            try {
+                when (val res = hostedClient.sendEmailOtp(cleanUrl, cleanEmail)) {
+                    is HostedResult.Ok -> {
+                        val dev = res.value.devCode
+                        showNotice(if (dev != null) "验证码已发送，开发码 $dev" else "验证码已发送，请查收邮件")
+                    }
+                    is HostedResult.Failed -> showNotice(res.notice)
+                }
+            } finally {
+                _hostedBusy.value = false
+            }
+        }
+    }
+
+    fun verifyHostedOtp(baseUrl: String, email: String, code: String) {
+        if (_hostedBusy.value) return
+        val cleanUrl = baseUrl.trim().trimEnd('/')
+        val cleanEmail = email.trim()
+        val cleanCode = code.trim()
+        if (cleanUrl.isBlank()) {
+            showNotice("请填写服务地址")
+            return
+        }
+        if (cleanEmail.isBlank() || cleanCode.isBlank()) {
+            showNotice("请输入邮箱与验证码")
+            return
+        }
+        viewModelScope.launch {
+            _hostedBusy.value = true
+            try {
+                when (val res = hostedClient.verifyEmailOtp(cleanUrl, cleanEmail, cleanCode)) {
+                    is HostedResult.Ok -> {
+                        val reply = res.value
+                        settingsStore.update { current ->
+                            current.copy(
+                                hosted = current.hosted.copy(
+                                    enabled = true,
+                                    baseUrl = cleanUrl,
+                                    sessionToken = reply.token,
+                                    email = reply.account.email.ifBlank { cleanEmail },
+                                    credits = reply.account.credits,
+                                ),
+                            )
+                        }
+                        showNotice(
+                            if (reply.isNew) "已登录，赠送 ${reply.account.credits} Credits" else "已登录托管服务",
+                        )
+                    }
+                    is HostedResult.Failed -> showNotice(res.notice)
+                }
+            } finally {
+                _hostedBusy.value = false
+            }
+        }
+    }
+
+    fun refreshHostedAccount(silent: Boolean = false) {
+        val hosted = settingsStore.settings.value.hosted
+        if (!hosted.signedIn) return
+        if (!silent && _hostedBusy.value) return
+        val tokenSnapshot = hosted.sessionToken
+        viewModelScope.launch {
+            if (!silent) _hostedBusy.value = true
+            try {
+                when (val res = hostedClient.fetchAccount(hosted.normalizedBaseUrl, tokenSnapshot)) {
+                    is HostedResult.Ok -> {
+                        val account = res.value.account
+                        settingsStore.update { current ->
+                            if (current.hosted.sessionToken != tokenSnapshot) return@update current
+                            current.copy(
+                                hosted = current.hosted.copy(
+                                    email = account.email.ifBlank { current.hosted.email },
+                                    credits = account.credits,
+                                ),
+                            )
+                        }
+                        if (!silent) showNotice("额度已更新")
+                    }
+                    is HostedResult.Failed -> {
+                        if (res.httpStatus == 401 && settingsStore.settings.value.hosted.sessionToken == tokenSnapshot) {
+                            clearHostedSession()
+                            showNotice(res.notice)
+                        } else if (!silent) {
+                            showNotice(res.notice)
+                        }
+                    }
+                }
+            } finally {
+                if (!silent) _hostedBusy.value = false
+            }
+        }
+    }
+
+    fun redeemHostedCode(code: String) {
+        if (_hostedBusy.value) return
+        val cleanCode = code.trim()
+        if (cleanCode.isBlank()) {
+            showNotice("请输入兑换码")
+            return
+        }
+        val hosted = settingsStore.settings.value.hosted
+        if (!hosted.signedIn) {
+            showNotice("请先登录托管账号")
+            return
+        }
+        val tokenSnapshot = hosted.sessionToken
+        viewModelScope.launch {
+            _hostedBusy.value = true
+            try {
+                when (val res = hostedClient.redeemCode(hosted.normalizedBaseUrl, tokenSnapshot, cleanCode)) {
+                    is HostedResult.Ok -> {
+                        val reply = res.value
+                        settingsStore.update { current ->
+                            if (current.hosted.sessionToken != tokenSnapshot) return@update current
+                            current.copy(hosted = current.hosted.copy(credits = reply.credits))
+                        }
+                        showNotice("已兑换 ${reply.creditedCredits} Credits")
+                    }
+                    is HostedResult.Failed -> {
+                        if (res.httpStatus == 401 && settingsStore.settings.value.hosted.sessionToken == tokenSnapshot) {
+                            clearHostedSession()
+                        }
+                        showNotice(res.notice)
+                    }
+                }
+            } finally {
+                _hostedBusy.value = false
+            }
+        }
+    }
+
+    fun toggleHostedEnabled(enabled: Boolean) {
+        val hosted = settingsStore.settings.value.hosted
+        if (enabled && !hosted.signedIn) {
+            showNotice("请先登录托管账号")
+            return
+        }
+        settingsStore.update { it.copy(hosted = it.hosted.copy(enabled = enabled)) }
+        showNotice(if (enabled) "已启用托管服务" else "已切回自带密钥")
+    }
+
+    fun selectHostedVoice(voice: String) {
+        if (!HostedVoiceCatalog.isKnown(voice)) return
+        settingsStore.update { it.copy(hosted = it.hosted.copy(voice = voice)) }
+    }
+
+    fun logoutHosted() {
+        val hosted = settingsStore.settings.value.hosted
+        clearHostedSession()
+        showNotice("已退出托管账号")
+        if (hosted.signedIn) {
+            viewModelScope.launch {
+                runCatching { hostedClient.logout(hosted.normalizedBaseUrl, hosted.sessionToken) }
+            }
+        }
+    }
+
+    fun deleteHostedAccount() {
+        if (_hostedBusy.value) return
+        val hosted = settingsStore.settings.value.hosted
+        if (!hosted.signedIn) return
+        val tokenSnapshot = hosted.sessionToken
+        viewModelScope.launch {
+            _hostedBusy.value = true
+            try {
+                when (val res = hostedClient.deleteAccount(hosted.normalizedBaseUrl, tokenSnapshot)) {
+                    is HostedResult.Ok -> {
+                        clearHostedSession()
+                        showNotice("托管账号已删除")
+                    }
+                    is HostedResult.Failed -> {
+                        if (res.httpStatus == 401 && settingsStore.settings.value.hosted.sessionToken == tokenSnapshot) {
+                            clearHostedSession()
+                        }
+                        showNotice(res.notice)
+                    }
+                }
+            } finally {
+                _hostedBusy.value = false
+            }
+        }
+    }
+
+    private fun clearHostedSession() {
+        settingsStore.update { current ->
+            current.copy(
+                hosted = current.hosted.copy(
+                    enabled = false,
+                    sessionToken = "",
+                    email = "",
+                    credits = 0L,
+                ),
+            )
+        }
+    }
+
+    private fun onHostedCredits(credits: Long) {
+        val normalized = credits.coerceAtLeast(0L)
+        viewModelScope.launch {
+            val current = settingsStore.settings.value.hosted
+            if (!current.signedIn || current.credits == normalized) return@launch
+            settingsStore.update { it.copy(hosted = it.hosted.copy(credits = normalized)) }
+        }
+    }
+
+    private fun transcriberOf(current: AppSettings): SpeechTranscriber? = if (current.hosted.ready) {
+        HostedSpeechTranscriber(
+            baseUrl = current.hosted.normalizedBaseUrl,
+            token = current.hosted.sessionToken,
+            onCredits = ::onHostedCredits,
+        )
+    } else {
+        SpeechTranscriberFactory.create(current.asr)
+    }
+
+    private fun synthesizerOf(current: AppSettings): SpeechSynthesizer? = if (current.hosted.ready) {
+        HostedSpeechSynthesizer(
+            baseUrl = current.hosted.normalizedBaseUrl,
+            token = current.hosted.sessionToken,
+            voice = current.hosted.resolvedVoice,
+            onCredits = ::onHostedCredits,
+        )
+    } else {
+        SpeechSynthesizerFactory.create(current.tts)
+    }
+
+    private fun assessorFor(current: AppSettings): SpeechAssessor? = if (current.hosted.ready) {
+        HostedSpeechAssessor(
+            baseUrl = current.hosted.normalizedBaseUrl,
+            token = current.hosted.sessionToken,
+            onCredits = ::onHostedCredits,
+        )
+    } else {
+        assessorOf(current.assessor)
+    }
+
     private fun refreshProviders() {
         _providers.value = SettingsProjection.providerLines(settingsStore.settings.value)
     }
@@ -1314,7 +1582,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun analyzer(): TurnAnalyzer {
-        val analysis = settingsStore.settings.value.analysis
+        val current = settingsStore.settings.value
+        if (current.hosted.ready) {
+            return hostedTurnAnalyzer(current.hosted, onCredits = ::onHostedCredits)
+        }
+        val analysis = current.analysis
         return TurnAnalyzerFactory.of(analysis, metaOf(analysis))
     }
 
@@ -1324,11 +1596,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun nameOfSession(id: String, fallback: List<Turn>): String? {
-        val settings = settingsStore.settings.value.analysis
-        if (settings.apiKey.isBlank()) return null
+        val current = settingsStore.settings.value
+        if (!current.hosted.ready && current.analysis.apiKey.isBlank()) return null
         val turns = runCatching { store.transcript(id) }.getOrDefault(emptyList()).ifEmpty { fallback }
         val transcript = transcriptOf(turns) ?: return null
-        val name = TurnAnalyzerFactory.of(settings, metaOf(settings)).name(transcript) ?: return null
+        val name = analyzer().name(transcript) ?: return null
         runCatching { store.rename(id, name, manual = false) }
         return name
     }

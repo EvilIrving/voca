@@ -36,6 +36,7 @@ import com.voca.speaker.data.analysis.TextProvider
 import com.voca.speaker.domain.AnalysisCredentials
 import com.voca.speaker.domain.AppSettings
 import com.voca.speaker.domain.AuthKind
+import com.voca.speaker.domain.HostedVoiceCatalog
 import com.voca.speaker.domain.TtsSettings
 import com.voca.speaker.domain.TtsVendor
 import com.voca.speaker.domain.TtsVoiceCatalog
@@ -67,6 +68,13 @@ data class MenuSpec(val options: List<MenuOption>, val selected: String)
 /** 音色下拉：清单来自对应合成供应商的静态目录，名字作行名、风格词作副行。 */
 fun voiceMenu(vendor: TtsVendor, selected: String): MenuSpec = MenuSpec(
     options = TtsVoiceCatalog.voices(vendor).map {
+        MenuOption(id = it.id, label = it.name, note = it.style, group = it.group)
+    },
+    selected = selected,
+)
+
+fun hostedVoiceMenu(selected: String): MenuSpec = MenuSpec(
+    options = HostedVoiceCatalog.voices.map {
         MenuOption(id = it.id, label = it.name, note = it.style, group = it.group)
     },
     selected = selected,

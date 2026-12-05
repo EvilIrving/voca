@@ -15,6 +15,8 @@ import com.voca.speaker.domain.AsrVendor
 import com.voca.speaker.domain.AssessorProvider
 import com.voca.speaker.domain.AssessorSettings
 import com.voca.speaker.domain.AuthKind
+import com.voca.speaker.domain.HostedSettings
+import com.voca.speaker.domain.HostedVoiceCatalog
 import com.voca.speaker.domain.TtsSettings
 import com.voca.speaker.domain.TtsVendor
 import com.voca.speaker.domain.TtsVoiceCatalog
@@ -111,6 +113,7 @@ class SettingsStore(context: Context) {
                     BuildConfig.DEV_XFYUN_API_SECRET,
                 ),
             prompt = defaultPrompt,
+            hosted = HostedSettings(baseUrl = BuildConfig.VOCA_HOSTED_URL.trim()),
         )
     }
 
@@ -127,9 +130,14 @@ class SettingsStore(context: Context) {
             analysis = readAnalysis(prefs),
             assessor = readAssessor(prefs),
             prompt = readPrompt(prefs, defaultPrompt),
+            hosted = readHosted(prefs, BuildConfig.VOCA_HOSTED_URL),
         )
         val merged = if (BuildConfig.DEBUG) mergeDevDefaults(loaded) else settleProviders(loaded)
-        if (merged != loaded || !prefs.contains(KEY_ASR_INITIALIZED) || !prefs.contains(KEY_TTS_INITIALIZED)) {
+        if (merged != loaded ||
+            !prefs.contains(KEY_ASR_INITIALIZED) ||
+            !prefs.contains(KEY_TTS_INITIALIZED) ||
+            prefs.contains(LEGACY_HOSTED_BALANCE_MICRO)
+        ) {
             write(merged)
         }
         return merged
@@ -265,6 +273,7 @@ class SettingsStore(context: Context) {
             .putAnalysis(settings.analysis)
             .putAssessor(settings.assessor)
             .putString(KEY_PROMPT, settings.prompt)
+            .putHosted(settings.hosted)
             .apply()
     }
 
@@ -510,3 +519,41 @@ internal fun readPrompt(prefs: SharedPreferences, fallback: String): String {
         else -> stored
     }
 }
+
+private const val KEY_HOSTED_ENABLED = "hosted_enabled"
+private const val KEY_HOSTED_BASE_URL = "hosted_base_url"
+private const val KEY_HOSTED_TOKEN = "hosted_token"
+private const val KEY_HOSTED_EMAIL = "hosted_email"
+private const val KEY_HOSTED_VOICE = "hosted_voice"
+private const val KEY_HOSTED_CREDITS = "hosted_credits"
+private const val LEGACY_HOSTED_BALANCE_MICRO = "hosted_balance_micro"
+private const val LEGACY_MICRO_PER_CREDIT = 6_400L
+
+internal fun readHosted(prefs: SharedPreferences, defaultBaseUrl: String = ""): HostedSettings {
+    val storedUrl = prefs.getString(KEY_HOSTED_BASE_URL, "").orEmpty().trim()
+    val voice = prefs.getString(KEY_HOSTED_VOICE, "").orEmpty()
+        .takeIf(HostedVoiceCatalog::isKnown) ?: HostedVoiceCatalog.DefaultId
+    val credits = when {
+        prefs.contains(KEY_HOSTED_CREDITS) -> prefs.getLong(KEY_HOSTED_CREDITS, 0L)
+        prefs.contains(LEGACY_HOSTED_BALANCE_MICRO) ->
+            prefs.getLong(LEGACY_HOSTED_BALANCE_MICRO, 0L) / LEGACY_MICRO_PER_CREDIT
+        else -> 0L
+    }.coerceAtLeast(0L)
+    return HostedSettings(
+        enabled = prefs.getBoolean(KEY_HOSTED_ENABLED, false),
+        baseUrl = storedUrl.ifBlank { defaultBaseUrl.trim() },
+        sessionToken = prefs.getString(KEY_HOSTED_TOKEN, "").orEmpty(),
+        email = prefs.getString(KEY_HOSTED_EMAIL, "").orEmpty(),
+        voice = voice,
+        credits = credits,
+    )
+}
+
+internal fun SharedPreferences.Editor.putHosted(hosted: HostedSettings): SharedPreferences.Editor =
+    putBoolean(KEY_HOSTED_ENABLED, hosted.enabled)
+        .putString(KEY_HOSTED_BASE_URL, hosted.normalizedBaseUrl)
+        .putString(KEY_HOSTED_TOKEN, hosted.sessionToken.trim())
+        .putString(KEY_HOSTED_EMAIL, hosted.email.trim())
+        .putString(KEY_HOSTED_VOICE, hosted.resolvedVoice)
+        .putLong(KEY_HOSTED_CREDITS, hosted.credits.coerceAtLeast(0L))
+        .remove(LEGACY_HOSTED_BALANCE_MICRO)
