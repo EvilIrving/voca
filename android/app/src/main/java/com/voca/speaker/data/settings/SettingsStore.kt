@@ -604,7 +604,7 @@ internal fun readHosted(prefs: SharedPreferences, defaultBaseUrl: String = ""): 
     }.coerceAtLeast(0L)
     return HostedSettings(
         enabled = prefs.getBoolean(KEY_HOSTED_ENABLED, false),
-        baseUrl = storedUrl.ifBlank { defaultBaseUrl.trim() },
+        baseUrl = defaultBaseUrl.trim().ifBlank { storedUrl },
         sessionToken = prefs.getString(KEY_HOSTED_TOKEN, "").orEmpty(),
         email = prefs.getString(KEY_HOSTED_EMAIL, "").orEmpty(),
         voice = voice,

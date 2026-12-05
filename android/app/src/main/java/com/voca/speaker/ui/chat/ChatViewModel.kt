@@ -9,6 +9,7 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.room.Room
+import com.voca.speaker.BuildConfig
 import com.voca.speaker.audio.AudioPlayer
 import com.voca.speaker.audio.ClipPlayer
 import com.voca.speaker.audio.Pcm
@@ -1237,12 +1238,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun sendHostedOtp(baseUrl: String, email: String) {
+    fun sendHostedOtp(email: String) {
         if (_hostedBusy.value) return
-        val cleanUrl = baseUrl.trim().trimEnd('/')
+        val cleanUrl = settingsStore.settings.value.hosted.normalizedBaseUrl
+            .ifBlank { BuildConfig.VOCA_HOSTED_URL.trim().trimEnd('/') }
         val cleanEmail = email.trim()
         if (cleanUrl.isBlank()) {
-            showNotice("请填写服务地址")
+            showNotice("托管服务暂不可用，请稍后重试")
             return
         }
         if (cleanEmail.isBlank()) {
@@ -1266,13 +1268,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun verifyHostedOtp(baseUrl: String, email: String, code: String) {
+    fun verifyHostedOtp(email: String, code: String) {
         if (_hostedBusy.value) return
-        val cleanUrl = baseUrl.trim().trimEnd('/')
+        val cleanUrl = settingsStore.settings.value.hosted.normalizedBaseUrl
+            .ifBlank { BuildConfig.VOCA_HOSTED_URL.trim().trimEnd('/') }
         val cleanEmail = email.trim()
         val cleanCode = code.trim()
         if (cleanUrl.isBlank()) {
-            showNotice("请填写服务地址")
+            showNotice("托管服务暂不可用，请稍后重试")
             return
         }
         if (cleanEmail.isBlank() || cleanCode.isBlank()) {

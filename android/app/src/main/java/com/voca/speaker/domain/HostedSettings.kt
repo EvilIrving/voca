@@ -30,24 +30,25 @@ data class HostedSettings(
         get() = voice.takeIf(HostedVoiceCatalog::isKnown) ?: HostedVoiceCatalog.DefaultId
 
     companion object {
-        const val CreditsPerTurn = 10L
+        const val CreditsPerTurn = 25L
 
         fun estimateTurns(credits: Long): Long = (credits / CreditsPerTurn).coerceAtLeast(0L)
 
-        fun estimateMinutes(credits: Long): Long = (credits * 9L / 100L).coerceAtLeast(0L)
+        fun estimateMinutes(credits: Long): Long = (credits * 36L / 1_000L).coerceAtLeast(0L)
     }
 }
 
-/** 托管语音合成音色目录：与千问实时双语音色保持一致。 */
+/** 托管语音合成音色目录：与国内默认豆包 Seed-TTS 3.0 音色保持一致。 */
 object HostedVoiceCatalog {
-    const val DefaultId = "Cherry"
-    private const val Group = "实时多语种"
+    const val DefaultId = "multi_female_lisa_v3_uranus_bigtts"
+    private const val Group = "Seed-TTS 3.0"
 
     val voices: List<VoiceOption> = listOf(
-        VoiceOption("Cherry", "女声 · 中英双语，明亮自然", default = true, group = Group),
-        VoiceOption("Serena", "女声 · 中英双语，温柔平稳", group = Group),
-        VoiceOption("Ethan", "男声 · 中英双语，阳光沉稳", group = Group),
-        VoiceOption("Chelsie", "女声 · 中英双语，轻快活泼", group = Group),
+        VoiceOption("multi_female_lisa_v3_uranus_bigtts", "美式女声 · 陪聊口语，自然地道", name = "Lisa", default = true, group = Group),
+        VoiceOption("multi_male_tim_v3_uranus_bigtts", "美式男声 · 陪聊口语，自然地道", name = "Tim", group = Group),
+        VoiceOption("multi_female_stokie_v3_uranus_bigtts", "英式女声 · 陪聊口语，清晰纯正", name = "Stokie", group = Group),
+        VoiceOption("multi_female_xiaohe_taiwan_v3_uranus_bigtts", "女声 · 中英双语，温柔陪伴", name = "小何", group = Group),
+        VoiceOption("multi_male_m191_v3_uranus_bigtts", "男声 · 中英双语，沉稳清晰", name = "云舟", group = Group),
     )
 
     fun isKnown(id: String): Boolean = voices.any { it.id == id }

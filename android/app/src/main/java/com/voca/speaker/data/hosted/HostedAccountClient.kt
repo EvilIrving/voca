@@ -101,7 +101,7 @@ class HostedAccountClient(
 
     suspend fun sendEmailOtp(baseUrl: String, email: String): HostedResult<SendOtpReply> {
         val url = HostedHttp.endpoint(baseUrl, "/v1/auth/email/send")
-            ?: return HostedResult.Failed("invalid_url", "请填写有效的服务地址")
+            ?: return HostedResult.Failed("invalid_url", "托管服务暂不可用，请稍后重试")
         val body = buildJsonObject { put("email", email.trim()) }.toString()
         val request = Request.Builder()
             .url(url)
@@ -117,7 +117,7 @@ class HostedAccountClient(
 
     suspend fun verifyEmailOtp(baseUrl: String, email: String, code: String): HostedResult<AuthReply> {
         val url = HostedHttp.endpoint(baseUrl, "/v1/auth/email/verify")
-            ?: return HostedResult.Failed("invalid_url", "请填写有效的服务地址")
+            ?: return HostedResult.Failed("invalid_url", "托管服务暂不可用，请稍后重试")
         val body = buildJsonObject {
             put("email", email.trim())
             put("code", code.trim())
@@ -141,7 +141,7 @@ class HostedAccountClient(
 
     suspend fun fetchAccount(baseUrl: String, token: String): HostedResult<AccountSnapshot> {
         val url = HostedHttp.endpoint(baseUrl, "/v1/account/me")
-            ?: return HostedResult.Failed("invalid_url", "请填写有效的服务地址")
+            ?: return HostedResult.Failed("invalid_url", "托管服务暂不可用，请稍后重试")
         val request = Request.Builder()
             .url(url)
             .header("Authorization", "Bearer ${token.trim()}")
@@ -157,7 +157,7 @@ class HostedAccountClient(
 
     suspend fun redeemCode(baseUrl: String, token: String, code: String): HostedResult<RedeemReply> {
         val url = HostedHttp.endpoint(baseUrl, "/v1/account/redeem")
-            ?: return HostedResult.Failed("invalid_url", "请填写有效的服务地址")
+            ?: return HostedResult.Failed("invalid_url", "托管服务暂不可用，请稍后重试")
         val body = buildJsonObject { put("code", code.trim()) }.toString()
         val request = Request.Builder()
             .url(url)
@@ -180,7 +180,7 @@ class HostedAccountClient(
 
     suspend fun logout(baseUrl: String, token: String): HostedResult<Unit> {
         val url = HostedHttp.endpoint(baseUrl, "/v1/auth/logout")
-            ?: return HostedResult.Failed("invalid_url", "请填写有效的服务地址")
+            ?: return HostedResult.Failed("invalid_url", "托管服务暂不可用，请稍后重试")
         val request = Request.Builder()
             .url(url)
             .header("Authorization", "Bearer ${token.trim()}")
@@ -191,7 +191,7 @@ class HostedAccountClient(
 
     suspend fun deleteAccount(baseUrl: String, token: String): HostedResult<Unit> {
         val url = HostedHttp.endpoint(baseUrl, "/v1/account")
-            ?: return HostedResult.Failed("invalid_url", "请填写有效的服务地址")
+            ?: return HostedResult.Failed("invalid_url", "托管服务暂不可用，请稍后重试")
         val request = Request.Builder()
             .url(url)
             .header("Authorization", "Bearer ${token.trim()}")
@@ -285,7 +285,7 @@ internal fun classifyAccountFault(status: Int, code: String): String = when {
     code == "quota_exhausted" || status == 402 -> "额度已用完，请充值"
     code == "rate_limited" || status == 429 -> "请求过于频繁，请稍后重试"
     code == "unauthorized" || status == 401 -> "登录状态已失效，请重新登录"
-    status == 404 -> "请检查服务地址"
+    status == 404 -> "托管服务暂不可用，请稍后重试"
     status == 409 -> "该兑换码已领取"
     status == 400 -> "请检查输入内容"
     else -> "托管服务异常，请稍后重试"

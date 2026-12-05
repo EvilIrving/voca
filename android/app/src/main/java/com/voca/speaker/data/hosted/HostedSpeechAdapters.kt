@@ -72,7 +72,7 @@ class HostedSpeechTranscriber(
     override suspend fun transcribe(audio: RecordedAudio): TranscribeOutcome = withContext(Dispatchers.IO) {
         if (audio.isEmpty) return@withContext TranscribeOutcome.Empty
         val url = HostedHttp.endpoint(baseUrl, "/v1/speech/transcribe")
-            ?: return@withContext TranscribeOutcome.Failed("语音识别：请检查托管服务地址")
+            ?: return@withContext TranscribeOutcome.Failed("语音识别：托管服务暂不可用")
         val useOgg = audio.hasOgg
         val mediaType = if (useOgg) OggMediaType else WavMediaType
         val payload = if (useOgg) audio.oggOpus!! else Pcm.wavBytes(audio.pcm16k)
@@ -137,7 +137,7 @@ internal class HostedSpeechSynthesizer(
         registerCall: (Call?) -> Unit,
     ): TtsResult = withContext(Dispatchers.IO) {
         val url = HostedHttp.endpoint(baseUrl, "/v1/speech/synthesize")
-            ?: return@withContext TtsResult.Failed("语音合成：请检查托管服务地址")
+            ?: return@withContext TtsResult.Failed("语音合成：托管服务暂不可用")
         val body = buildJsonObject {
             put("text", sentence)
             put("voice", voice.ifBlank { HostedVoiceCatalog.DefaultId })

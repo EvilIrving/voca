@@ -125,8 +125,8 @@ private data class OpenLine(val group: ProviderGroup, val key: String)
 
 /** 托管服务卡片动作集合：保持 SettingsScreen 参数紧凑，不把八个回调平铺在签名里。 */
 data class HostedActions(
-    val onSendOtp: (baseUrl: String, email: String) -> Unit = { _, _ -> },
-    val onVerifyOtp: (baseUrl: String, email: String, code: String) -> Unit = { _, _, _ -> },
+    val onSendOtp: (email: String) -> Unit = {},
+    val onVerifyOtp: (email: String, code: String) -> Unit = { _, _ -> },
     val onRefresh: () -> Unit = {},
     val onRedeem: (code: String) -> Unit = {},
     val onToggleEnabled: (Boolean) -> Unit = {},
@@ -410,11 +410,9 @@ private fun HostedSignInForm(
     busy: Boolean,
     actions: HostedActions,
 ) {
-    var baseUrl by remember(hosted.baseUrl) { mutableStateOf(hosted.baseUrl) }
     var email by remember(hosted.email) { mutableStateOf(hosted.email) }
     var code by remember { mutableStateOf("") }
     FormBody {
-        EditField("服务地址", baseUrl) { baseUrl = it }
         EditField("邮箱", email) { email = it }
         EditField("验证码", code) { code = it }
         Row(
@@ -426,7 +424,7 @@ private fun HostedSignInForm(
                 shape = RoundedCornerShape(Radius.pill),
                 resting = Palette.tint,
                 enabled = !busy,
-                onClick = { actions.onSendOtp(baseUrl, email) },
+                onClick = { actions.onSendOtp(email) },
             ) {
                 Box(Modifier.fillMaxWidth().height(OptionRowHeight), contentAlignment = Alignment.Center) {
                     Text("发送验证码", style = Type.uiStrongInk2)
@@ -437,7 +435,7 @@ private fun HostedSignInForm(
                 shape = RoundedCornerShape(Radius.pill),
                 resting = Palette.clay,
                 enabled = !busy,
-                onClick = { actions.onVerifyOtp(baseUrl, email, code) },
+                onClick = { actions.onVerifyOtp(email, code) },
             ) {
                 Box(Modifier.fillMaxWidth().height(OptionRowHeight), contentAlignment = Alignment.Center) {
                     Text("登录", style = Type.uiStrongOnDark)

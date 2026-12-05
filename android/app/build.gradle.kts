@@ -44,7 +44,7 @@ android {
         buildConfigField("String", "DEV_TENCENT_SECRET_KEY", "\"\"")
         buildConfigField("String", "DEV_AZURE_SPEECH_KEY", "\"\"")
         buildConfigField("String", "DEV_AZURE_SPEECH_REGION", "\"${secret("AZURE_SPEECH_REGION")}\"")
-        buildConfigField("String", "VOCA_HOSTED_URL", "\"${secret("VOCA_HOSTED_URL")}\"")
+        buildConfigField("String", "VOCA_HOSTED_URL", "\"${secret("VOCA_HOSTED_URL").ifBlank { "https://voca-api.onecat.work" }}\"")
 
         // 只留真机在用的 arm64：onnxruntime 一套原生库就三十多兆，四套指令集全打进去
         // 光这一项就占一百四十多兆，安装包凭空大一倍。

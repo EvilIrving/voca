@@ -58,7 +58,7 @@ class HostedAdaptersTest {
         assertEquals(0L, empty.credits)
         assertEquals(0L, empty.estimatedTurns)
         assertEquals(0L, empty.estimatedMinutes)
-        assertEquals("Cherry", empty.resolvedVoice)
+        assertEquals("multi_female_lisa_v3_uranus_bigtts", empty.resolvedVoice)
         assertEquals("未登录", hostedSummaryLine(empty))
 
         val signedOutToggle = HostedSettings(
@@ -75,21 +75,21 @@ class HostedAdaptersTest {
             baseUrl = "https://api.voca.example/",
             sessionToken = "voca_tok_123",
             email = "user@example.com",
-            voice = "Ethan",
+            voice = "multi_male_tim_v3_uranus_bigtts",
             credits = 1_000L,
         )
         assertTrue(signedInPaused.signedIn)
         assertFalse(signedInPaused.ready)
         assertEquals(1_000L, signedInPaused.credits)
-        assertEquals(100L, signedInPaused.estimatedTurns)
-        assertEquals(90L, signedInPaused.estimatedMinutes)
-        assertEquals("Ethan", signedInPaused.resolvedVoice)
-        assertEquals("user@example.com · 1000 Credits · 约 90 分钟", hostedSummaryLine(signedInPaused))
+        assertEquals(40L, signedInPaused.estimatedTurns)
+        assertEquals(36L, signedInPaused.estimatedMinutes)
+        assertEquals("multi_male_tim_v3_uranus_bigtts", signedInPaused.resolvedVoice)
+        assertEquals("user@example.com · 1000 Credits · 约 36 分钟", hostedSummaryLine(signedInPaused))
 
-        val lowCredits = signedInPaused.copy(credits = 10L)
+        val lowCredits = signedInPaused.copy(credits = 25L)
         assertEquals(1L, lowCredits.estimatedTurns)
         assertEquals(0L, lowCredits.estimatedMinutes)
-        assertEquals("user@example.com · 10 Credits", hostedSummaryLine(lowCredits))
+        assertEquals("user@example.com · 25 Credits", hostedSummaryLine(lowCredits))
 
         val active = signedInPaused.copy(enabled = true, voice = "UnknownVoice", credits = -100L)
         assertTrue(active.ready)
@@ -104,7 +104,7 @@ class HostedAdaptersTest {
         assertFalse(seeded.enabled)
         assertEquals("https://hosted.voca.test", seeded.baseUrl)
         assertEquals("", seeded.sessionToken)
-        assertEquals("Cherry", seeded.voice)
+        assertEquals("multi_female_lisa_v3_uranus_bigtts", seeded.voice)
         assertEquals(0L, seeded.credits)
 
         // 旧版仅存在 hosted_balance_micro 时按 6_400 微元 = 1 Credit 迁移。
@@ -113,19 +113,20 @@ class HostedAdaptersTest {
             .putString("hosted_base_url", "https://legacy.voca.test/")
             .putString("hosted_token", "voca_tok_legacy")
             .putString("hosted_email", "legacy@example.com")
-            .putString("hosted_voice", "Serena")
+            .putString("hosted_voice", "multi_female_xiaohe_taiwan_v3_uranus_bigtts")
             .putLong("hosted_balance_micro", 6_400_000L)
             .commit()
 
         val migrated = readHosted(prefs, defaultBaseUrl = "https://hosted.voca.test")
         assertTrue(migrated.enabled)
-        assertEquals("https://legacy.voca.test/", migrated.baseUrl)
+        // 内置托管地址始终优先生效，避免旧缓存地址困住无法手动编辑地址的客户端。
+        assertEquals("https://hosted.voca.test", migrated.baseUrl)
         assertEquals("voca_tok_legacy", migrated.sessionToken)
         assertEquals("legacy@example.com", migrated.email)
-        assertEquals("Serena", migrated.voice)
+        assertEquals("multi_female_xiaohe_taiwan_v3_uranus_bigtts", migrated.voice)
         assertEquals(1_000L, migrated.credits)
-        assertEquals(100L, migrated.estimatedTurns)
-        assertEquals(90L, migrated.estimatedMinutes)
+        assertEquals(40L, migrated.estimatedTurns)
+        assertEquals(36L, migrated.estimatedMinutes)
 
         // 写回后落地 hosted_credits 并清理旧键 hosted_balance_micro。
         prefs.edit().putHosted(migrated).commit()
@@ -137,20 +138,20 @@ class HostedAdaptersTest {
             baseUrl = "https://custom.voca.test/",
             sessionToken = "voca_tok_abc",
             email = "alice@example.com",
-            voice = "Ethan",
+            voice = "multi_male_tim_v3_uranus_bigtts",
             credits = 1_080L,
         )
         prefs.edit().putHosted(saved).commit()
 
-        val loaded = readHosted(prefs, defaultBaseUrl = "https://hosted.voca.test")
+        val loaded = readHosted(prefs)
         assertTrue(loaded.enabled)
         assertEquals("https://custom.voca.test", loaded.baseUrl)
         assertEquals("voca_tok_abc", loaded.sessionToken)
         assertEquals("alice@example.com", loaded.email)
-        assertEquals("Ethan", loaded.voice)
+        assertEquals("multi_male_tim_v3_uranus_bigtts", loaded.voice)
         assertEquals(1_080L, loaded.credits)
-        assertEquals(108L, loaded.estimatedTurns)
-        assertEquals(97L, loaded.estimatedMinutes)
+        assertEquals(43L, loaded.estimatedTurns)
+        assertEquals(38L, loaded.estimatedMinutes)
 
         // 负值旧键迁移时归零。
         prefs.edit().clear().putLong("hosted_balance_micro", -50_000L).commit()
@@ -176,13 +177,13 @@ class HostedAdaptersTest {
                 "POST /v1/auth/email/verify" -> respondJson(
                     ex,
                     200,
-                    """{"token":"voca_tok_live","expires_at":1893456000,"is_new":true,"account":{"id":"u_1","email":"u@test.com","credits":80,"estimated_turns":8,"estimated_minutes":7}}""",
+                    """{"token":"voca_tok_live","expires_at":1893456000,"is_new":true,"account":{"id":"u_1","email":"u@test.com","credits":80,"estimated_turns":3,"estimated_minutes":2}}""",
                 )
                 "GET /v1/account/me" -> if (meMode == "full") {
                     respondJson(
                         ex,
                         200,
-                        """{"account":{"id":"u_1","email":"u@test.com","credits":1000,"estimated_turns":100,"estimated_minutes":90},"voices":[{"id":"Cherry","name":"Cherry","style":"明亮"},{"id":"Ethan","name":"Ethan","style":"沉稳"}]}""",
+                        """{"account":{"id":"u_1","email":"u@test.com","credits":1000,"estimated_turns":40,"estimated_minutes":36},"voices":[{"id":"multi_female_lisa_v3_uranus_bigtts","name":"Lisa","style":"陪聊口语"},{"id":"multi_male_tim_v3_uranus_bigtts","name":"Tim","style":"陪聊口语"}]}""",
                     )
                 } else {
                     // 省略 estimated_turns / estimated_minutes 时由客户端按 credits 推算。
@@ -195,7 +196,7 @@ class HostedAdaptersTest {
                 "POST /v1/account/redeem" -> respondJson(
                     ex,
                     200,
-                    """{"credited_credits":1000,"credits":1080,"estimated_turns":108,"estimated_minutes":97}""",
+                    """{"credited_credits":1000,"credits":1080,"estimated_turns":43,"estimated_minutes":38}""",
                 )
                 "POST /v1/auth/logout" -> respondJson(ex, 200, """{"ok":true}""")
                 "DELETE /v1/account" -> respondJson(ex, 200, """{"deleted":true}""")
@@ -217,23 +218,23 @@ class HostedAdaptersTest {
             assertEquals("voca_tok_live", authReply.token)
             assertTrue(authReply.isNew)
             assertEquals(80L, authReply.account.credits)
-            assertEquals(8L, authReply.account.estimatedTurns)
-            assertEquals(7L, authReply.account.estimatedMinutes)
+            assertEquals(3L, authReply.account.estimatedTurns)
+            assertEquals(2L, authReply.account.estimatedMinutes)
 
             val me = client.fetchAccount(baseUrl, authReply.token)
             assertTrue(me is HostedResult.Ok)
             val snapshot = (me as HostedResult.Ok).value
             assertEquals("Bearer voca_tok_live", requests.last().auth)
             assertEquals(1_000L, snapshot.account.credits)
-            assertEquals(100L, snapshot.account.estimatedTurns)
-            assertEquals(90L, snapshot.account.estimatedMinutes)
+            assertEquals(40L, snapshot.account.estimatedTurns)
+            assertEquals(36L, snapshot.account.estimatedMinutes)
             assertEquals(2, snapshot.voices.size)
 
             meMode = "minimal"
             val derived = (client.fetchAccount(baseUrl, authReply.token) as HostedResult.Ok).value
             assertEquals(250L, derived.account.credits)
-            assertEquals(25L, derived.account.estimatedTurns)
-            assertEquals(22L, derived.account.estimatedMinutes)
+            assertEquals(10L, derived.account.estimatedTurns)
+            assertEquals(9L, derived.account.estimatedMinutes)
 
             val redeemed = client.redeemCode(baseUrl, authReply.token, "VOCA-TEST-1234")
             assertTrue(redeemed is HostedResult.Ok)
@@ -241,8 +242,8 @@ class HostedAdaptersTest {
             assertEquals("Bearer voca_tok_live", requests.last().auth)
             assertEquals(1_000L, redeemReply.creditedCredits)
             assertEquals(1_080L, redeemReply.credits)
-            assertEquals(108L, redeemReply.estimatedTurns)
-            assertEquals(97L, redeemReply.estimatedMinutes)
+            assertEquals(43L, redeemReply.estimatedTurns)
+            assertEquals(38L, redeemReply.estimatedMinutes)
 
             val out = client.logout(baseUrl, authReply.token)
             assertTrue(out is HostedResult.Ok)
