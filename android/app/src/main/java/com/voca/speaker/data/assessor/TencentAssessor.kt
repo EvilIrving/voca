@@ -12,7 +12,6 @@ import javax.crypto.spec.SecretKeySpec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
@@ -30,31 +29,41 @@ import okio.ByteString.Companion.toByteString
 
 /**
  * 腾讯云智聆口语评测（新版）。一条 WebSocket 就是一次评测，凭据是 AppID、SecretID、SecretKey 三件，
- * 签名走 HMAC-SHA1 塞在 query 里，不是云 API 的 TC3。音频按录音模式一次性送完，收尾发一条 end 文本帧。
+ * 签名走 HMAC-SHA1 塞在 query 里，不是云 API 的 TC3。录音识别模式（rec_mode=1）收到握手回执后
+ * 一次性发送整段音频，随后发一条 end 文本帧宣告结束，拆多帧会被服务端 4015 拒掉。
  * 自由说模式不要求原文本，所以这里不像讯飞那样必须先有原文：有原文按句子或段落评，没有就按自由说评。
  */
 class TencentAssessor(
     private val credentials: TencentCredentials,
+    private val openSocket: (String, WebSocketListener) -> WebSocket = { url, listener ->
+        sharedClient.newWebSocket(Request.Builder().url(url).build(), listener)
+    },
 ) : SpeechAssessor {
 
     override val requiresReferenceText = false
     override val maxAudioMillis = MAX_AUDIO_MILLIS
-
-    private val client = sharedClient
 
     override suspend fun assess(pcm16k: ByteArray, referenceText: String?, locale: String): AssessOutcome =
         withContext(Dispatchers.IO) {
             if (!credentials.isComplete) return@withContext AssessOutcome.Failed(AssessFailure.Key)
             val pcm = pcm16k.pcmSlice(MAX_AUDIO_MILLIS)
             if (pcm.isEmpty()) return@withContext AssessOutcome.Failed(AssessFailure.Audio)
+            val ready = CompletableDeferred<Unit>()
             val outcome = CompletableDeferred<AssessOutcome>()
             val params = tencentParams(referenceText)
             val url = tencentUrl(credentials, params)
             val wantsIpa = params["ref_text"]?.startsWith(TENCENT_IPA_PREFIX) == true
-            val socket = client.newWebSocket(Request.Builder().url(url).build(), listenerOf(outcome, wantsIpa))
+            val socket = openSocket(url, listenerOf(ready, outcome, wantsIpa))
             try {
-                sendAudio(socket, pcm)
-                socket.send(TENCENT_END_FRAME)
+                val started = withTimeoutOrNull(HANDSHAKE_TIMEOUT_MS) {
+                    ready.await()
+                    true
+                }
+                if (outcome.isCompleted) return@withContext outcome.await()
+                if (started != true) return@withContext AssessOutcome.Failed(AssessFailure.Offline)
+                if (!socket.send(pcm.toByteString()) || !socket.send(TENCENT_END_FRAME)) {
+                    return@withContext if (outcome.isCompleted) outcome.await() else AssessOutcome.Failed(AssessFailure.Offline)
+                }
                 withTimeoutOrNull(SESSION_TIMEOUT_MS) { outcome.await() }
                     ?: AssessOutcome.Failed(AssessFailure.Service)
             } catch (e: CancellationException) {
@@ -67,42 +76,47 @@ class TencentAssessor(
             }
         }
 
-    /**
-     * 录音模式一次连接只评一段，音频切成 1280 字节的帧连续送完，最后单独一条文本帧宣告结束。
-     * 发送节奏按错误码 4000 给的宽限走：一秒内最多送三秒音频，所以 40 毫秒的帧留 13 毫秒间隔，
-     * 既不触发超速判定，又比边说边评的实时速率快三倍。
-     */
-    private suspend fun sendAudio(socket: WebSocket, pcm: ByteArray) {
-        var offset = 0
-        while (offset < pcm.size) {
-            val end = minOf(offset + FRAME_BYTES, pcm.size)
-            socket.send(pcm.copyOfRange(offset, end).toByteString())
-            offset = end
-            if (offset < pcm.size) delay(FRAME_INTERVAL_MS)
-        }
-    }
+    private fun listenerOf(
+        ready: CompletableDeferred<Unit>,
+        outcome: CompletableDeferred<AssessOutcome>,
+        wantsIpa: Boolean,
+    ) = object : WebSocketListener() {
+        @Volatile private var lastScored: AssessResult? = null
 
-    private fun listenerOf(outcome: CompletableDeferred<AssessOutcome>, wantsIpa: Boolean) = object : WebSocketListener() {
         override fun onMessage(webSocket: WebSocket, text: String) {
             val body = jsonOf(text)
             val code = body?.int("code")
-            when {
-                code != null && code != 0 -> {
-                    Log.w(TAG, "soe $code ${body.string("message").orEmpty().take(120)}")
-                    outcome.complete(AssessOutcome.Failed(tencentFailure(code)))
+            if (code != null && code != 0) {
+                Log.w(TAG, "soe $code ${body.string("message").orEmpty().take(120)}")
+                outcome.complete(AssessOutcome.Failed(tencentFailure(code)))
+                ready.complete(Unit)
+                return
+            }
+            if (code == 0) ready.complete(Unit)
+            val parsed = parseTencentResult(text, wantsIpa)
+            if (parsed != null && (parsed.total != null || parsed.accuracy != null)) {
+                lastScored = parsed
+            }
+            if (body?.int("final") == 1) {
+                val finalOutcome = lastScored?.let(AssessOutcome::Scored) ?: run {
+                    Log.w(TAG, "soe final without score: ${text.take(200)}")
+                    AssessOutcome.Failed(AssessFailure.Service)
                 }
-                body?.int("final") == 1 || body?.obj("result") != null ->
-                    outcome.complete(tencentOutcome(text, wantsIpa))
+                outcome.complete(finalOutcome)
             }
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
             Log.w(TAG, "socket failure: ${t.message} ${response?.code}")
             outcome.complete(AssessOutcome.Failed(AssessFailure.Offline))
+            ready.complete(Unit)
         }
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-            outcome.complete(AssessOutcome.Failed(AssessFailure.Offline))
+            val fallback = lastScored?.let(AssessOutcome::Scored)
+                ?: AssessOutcome.Failed(AssessFailure.Offline)
+            outcome.complete(fallback)
+            ready.complete(Unit)
         }
     }
 
@@ -116,21 +130,20 @@ class TencentAssessor(
 
         /** 录音模式单条连接只收 60 秒，超出的尾部在适配器里先截掉。 */
         const val MAX_AUDIO_MILLIS = 60 * 1000
-        const val FRAME_INTERVAL_MS = 13L
+        const val HANDSHAKE_TIMEOUT_MS = 15 * 1000L
         const val SESSION_TIMEOUT_MS = 2 * 60 * 1000L
     }
 }
 
 private const val TENCENT_HOST = "soe.cloud.tencent.com"
 private const val TENCENT_PATH = "/soe/api/"
-private const val FRAME_BYTES = 1280
 private const val TENCENT_END_FRAME = """{"type":"end"}"""
 
 /** 严苛度落在儿童 1.0 与考试 4.0 之间偏轻的一档，自用练习按成年人取中位偏轻，不按考试卡分。 */
 private const val SCORE_COEFF = 2.5
 
-/** 句子模式上限 30 词，段落模式 120 词，超出的部分服务端会整段拒掉。 */
-private const val SENTENCE_WORDS = 30
+/** 句子模式上限 20 词，超过 20 词切到段落模式（上限 120 词），超出的部分服务端会拒掉。 */
+private const val SENTENCE_WORDS = 20
 private const val PARAGRAPH_WORDS = 120
 
 /** 音素分低于这条线算读错，界面每个偏误词条只列一个音素。 */

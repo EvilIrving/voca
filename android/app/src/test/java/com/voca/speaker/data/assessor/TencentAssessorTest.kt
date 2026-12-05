@@ -1,5 +1,10 @@
 package com.voca.speaker.data.assessor
 
+import kotlinx.coroutines.runBlocking
+import okhttp3.Request
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okio.ByteString
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -15,10 +20,11 @@ class TencentAssessorTest {
     @Test
     fun `有原文按词数选句子或段落，没有原文走自由说`() {
         assertEquals("1", tencentParams("I want to eat an orange")["eval_mode"])
+        assertEquals("二十词仍在句子模式", "1", tencentParams((1..20).joinToString(" ") { "word" })["eval_mode"])
         assertEquals(
-            "超过三十词就转段落",
+            "超过二十词就转段落",
             "2",
-            tencentParams((1..31).joinToString(" ") { "word" })["eval_mode"],
+            tencentParams((1..21).joinToString(" ") { "word" })["eval_mode"],
         )
         assertEquals("3", tencentParams(null)["eval_mode"])
         assertEquals("3", tencentParams("   ")["eval_mode"])
@@ -32,8 +38,8 @@ class TencentAssessorTest {
         )
         assertEquals(
             "段落模式不支持这条指令，拼了反而出错",
-            (1..31).joinToString(" ") { "word" },
-            tencentParams((1..31).joinToString(" ") { "word" })["ref_text"],
+            (1..21).joinToString(" ") { "word" },
+            tencentParams((1..21).joinToString(" ") { "word" })["ref_text"],
         )
         assertNull("自由说不带参考文本", tencentParams(null)["ref_text"])
     }
@@ -137,6 +143,101 @@ class TencentAssessorTest {
 
         assertEquals(AssessOutcome.Failed(AssessFailure.Service), outcome)
         assertFalse(tencentOutcome(TENCENT_BODY) is AssessOutcome.Failed)
+    }
+
+    @Test
+    fun `录音识别模式等握手回执后只发一个整段二进制帧和一条结束帧`() = runBlocking {
+        val sentBinary = mutableListOf<ByteString>()
+        val sentText = mutableListOf<String>()
+        val pcm = ByteArray(100_000) { (it % 127).toByte() }
+        val assessor = TencentAssessor(
+            credentials = TencentCredentials(appId = "125922", secretId = "sid", secretKey = "skey"),
+        ) { url, listener ->
+            assertTrue("连接参数保持 rec_mode=1", url.contains("rec_mode=1"))
+            fakeWebSocket(
+                onSendBinary = { bytes ->
+                    sentBinary += bytes
+                    true
+                },
+                onSendText = { text ->
+                    sentText += text
+                    if (text == """{"type":"end"}""") {
+                        listener.onMessage(this, TENCENT_BODY)
+                    }
+                    true
+                },
+            ).also { ws ->
+                listener.onMessage(ws, """{"code":0,"message":"success","voice_id":"v1"}""")
+            }
+        }
+
+        val outcome = assessor.assess(pcm, "I want to eat an orange", "en-US")
+
+        assertEquals("录音识别模式整段音频必须合并在单个数据包里发出", 1, sentBinary.size)
+        assertEquals(pcm.size, sentBinary.single().size)
+        assertEquals(listOf("""{"type":"end"}"""), sentText)
+        assertTrue(outcome is AssessOutcome.Scored)
+        assertEquals(99.05, (outcome as AssessOutcome.Scored).result.total ?: Double.NaN, 0.01)
+    }
+
+    @Test
+    fun `握手鉴权失败立即返回密钥错误且不上传音频`() = runBlocking {
+        val sentBinary = mutableListOf<ByteString>()
+        val assessor = TencentAssessor(
+            credentials = TencentCredentials(appId = "100053103864", secretId = "sid", secretKey = "skey"),
+        ) { _, listener ->
+            fakeWebSocket(
+                onSendBinary = { bytes ->
+                    sentBinary += bytes
+                    true
+                },
+                onSendText = { true },
+            ).also { ws ->
+                listener.onMessage(ws, """{"code":4002,"message":"鉴权失败"}""")
+            }
+        }
+
+        val outcome = assessor.assess(ByteArray(3200), "hello", "en-US")
+
+        assertTrue("握手阶段已拒掉时不该上传音频", sentBinary.isEmpty())
+        assertEquals(AssessOutcome.Failed(AssessFailure.Key), outcome)
+    }
+
+    @Test
+    fun `分数落在中间帧且末帧无结果时依然保留得分`() = runBlocking {
+        val assessor = TencentAssessor(
+            credentials = TencentCredentials(appId = "125922", secretId = "sid", secretKey = "skey"),
+        ) { _, listener ->
+            fakeWebSocket(
+                onSendBinary = { true },
+                onSendText = { text ->
+                    if (text == """{"type":"end"}""") {
+                        listener.onMessage(this, TENCENT_BODY.replace(""""final": 1""", """"final": 0"""))
+                        listener.onMessage(this, """{"code":0,"final":1}""")
+                    }
+                    true
+                },
+            ).also { ws ->
+                listener.onMessage(ws, """{"code":0,"message":"success"}""")
+            }
+        }
+
+        val outcome = assessor.assess(ByteArray(3200), "I want to eat an orange", "en-US")
+
+        assertTrue(outcome is AssessOutcome.Scored)
+        assertEquals(99.05, (outcome as AssessOutcome.Scored).result.total ?: Double.NaN, 0.01)
+    }
+
+    private fun fakeWebSocket(
+        onSendBinary: WebSocket.(ByteString) -> Boolean,
+        onSendText: WebSocket.(String) -> Boolean,
+    ): WebSocket = object : WebSocket {
+        override fun request(): Request = Request.Builder().url("https://example.com").build()
+        override fun queueSize(): Long = 0L
+        override fun send(text: String): Boolean = onSendText(text)
+        override fun send(bytes: ByteString): Boolean = onSendBinary(bytes)
+        override fun close(code: Int, reason: String?): Boolean = true
+        override fun cancel() = Unit
     }
 
     private companion object {
