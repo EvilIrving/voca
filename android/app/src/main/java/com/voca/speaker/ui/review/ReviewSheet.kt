@@ -29,10 +29,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.voca.speaker.domain.DiffMark
+import com.voca.speaker.domain.DiffSpan
 import com.voca.speaker.domain.Register
 import com.voca.speaker.domain.Turn
+import com.voca.speaker.domain.diffSentence
 import com.voca.speaker.ui.component.FloatingPanel
 import com.voca.speaker.ui.component.VocaIconButton
 import com.voca.speaker.ui.component.Pressable
@@ -48,6 +57,16 @@ import com.voca.speaker.ui.theme.Type
 /** 抽屉外面那层遮罩：十八百分比的黑，压暗纸面但不吞掉下面的字。 */
 private val Scrim = Color(0x2E141413)
 
+/** 逐词差异的两套样式：原句改动词以警示红配删除线标出，改写句对应词以鼠尾草中粗标出，与上方语法分色呼应。 */
+private val OriginalChangedSpan = SpanStyle(
+    color = Palette.danger,
+    textDecoration = TextDecoration.LineThrough,
+)
+private val RewriteChangedSpan = SpanStyle(
+    color = Palette.olive,
+    fontWeight = FontWeight.Medium,
+)
+
 @Composable
 fun ReviewSheet(
     turn: Turn,
@@ -60,6 +79,19 @@ fun ReviewSheet(
     val review = turn.review ?: return
     var register by remember(turn.id) { mutableStateOf(Register.Idiomatic) }
     val rewrite = review.rewrites.firstOrNull { it.register == register } ?: review.rewrites.firstOrNull()
+    val diff = remember(review.original, rewrite?.text) {
+        rewrite?.text?.let { diffSentence(review.original, it) }
+    }
+    val originalText = remember(diff, review.original) {
+        if (diff != null && diff.hasDiff) diffAnnotated(diff.original, OriginalChangedSpan)
+        else AnnotatedString(review.original)
+    }
+    val rewriteText = remember(diff, rewrite?.text) {
+        val text = rewrite?.text.orEmpty()
+        if (diff != null && diff.hasDiff) diffAnnotated(diff.rewrite, RewriteChangedSpan)
+        else AnnotatedString(text)
+    }
+    val grammarNote = review.grammar.note.trim()
     // 高度由内容撑开，短的一轮就矮、按钮贴着底；长到屏高九成就停住，多的部分在抽屉里滚动。
     val maxSheetHeight = LocalConfiguration.current.screenHeightDp.dp * 0.9f
 
@@ -98,7 +130,7 @@ fun ReviewSheet(
                         PlayDot(onReplay)
                         Spacer(Modifier.width(Spacing.block))
                         Text(
-                            text = review.original,
+                            text = originalText,
                             style = Type.prose,
                             modifier = Modifier.weight(1f),
                         )
@@ -107,8 +139,21 @@ fun ReviewSheet(
                 Spacer(Modifier.height(20.dp))
                 ScoreRow(
                     pronunciation = review.pronunciation?.let { it.score to it.note },
-                    grammar = review.grammar.score to review.grammar.note,
+                    grammarScore = review.grammar.score,
                 )
+                if (grammarNote.isNotEmpty()) {
+                    // 语法讲解不限字数，离开半宽分数列放到通栏淡绿底卡上，保证长段落读起来不局促。
+                    Spacer(Modifier.height(14.dp))
+                    SoftCard(
+                        color = Palette.oliveTint,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = grammarNote,
+                            style = Type.promptProse,
+                        )
+                    }
+                }
 
                 review.pronunciation?.let { pronunciation ->
                     val issue = pronunciation.phonemes.firstOrNull()
@@ -138,7 +183,7 @@ fun ReviewSheet(
                     Spacer(Modifier.height(12.dp))
                     SoftCard(modifier = Modifier.fillMaxWidth()) {
                         Column {
-                            Text(rewrite.text, style = Type.prose)
+                            Text(rewriteText, style = Type.prose)
                             Spacer(Modifier.height(4.dp))
                             Text(rewrite.gloss, style = Type.caption)
                             Spacer(Modifier.height(10.dp))
@@ -201,7 +246,7 @@ private fun PlayDot(onClick: () -> Unit) {
 }
 
 @Composable
-private fun ScoreRow(pronunciation: Pair<Int, String>?, grammar: Pair<Int, String>) {
+private fun ScoreRow(pronunciation: Pair<Int, String>?, grammarScore: Int) {
     Row(modifier = Modifier.fillMaxWidth()) {
         if (pronunciation != null) {
             ScoreColumn(
@@ -214,8 +259,8 @@ private fun ScoreRow(pronunciation: Pair<Int, String>?, grammar: Pair<Int, Strin
         }
         ScoreColumn(
             label = "语法",
-            score = grammar.first,
-            note = grammar.second,
+            score = grammarScore,
+            note = "",
             color = Palette.olive,
             modifier = Modifier.weight(1f),
         )
@@ -238,10 +283,23 @@ private fun ScoreColumn(
             Spacer(Modifier.width(4.dp))
             Text("分", style = Type.caption, modifier = Modifier.padding(bottom = 5.dp))
         }
-        Spacer(Modifier.height(4.dp))
-        Text(note, style = Type.caption)
+        if (note.isNotBlank()) {
+            Spacer(Modifier.height(4.dp))
+            Text(note, style = Type.caption)
+        }
     }
 }
+
+private fun diffAnnotated(spans: List<DiffSpan>, changedStyle: SpanStyle): AnnotatedString =
+    buildAnnotatedString {
+        spans.forEach { span ->
+            if (span.mark == DiffMark.Changed) {
+                withStyle(changedStyle) { append(span.text) }
+            } else {
+                append(span.text)
+            }
+        }
+    }
 
 @Composable
 private fun RegisterTab(label: String, selected: Boolean, onClick: () -> Unit) {

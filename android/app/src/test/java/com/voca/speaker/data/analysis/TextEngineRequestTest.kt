@@ -227,11 +227,13 @@ class TextEngineRequestTest {
     }
 
     @Test
-    fun `分析提示词带上上一句助教语境并允许简单句空生词`() {
+    fun `分析提示词带上上一句助教语境、不限语法点评字数并允许简单句空生词`() {
         val prompt = analysisPrompt("Yes, I did.", context = "Did you finish the book?")
 
         assertTrue(prompt.contains("助教上一句：Did you finish the book?"))
         assertTrue(prompt.contains("学生原句：Yes, I did."))
+        assertTrue(prompt.contains("不限制字数"))
+        assertFalse(prompt.contains("不超过二十字"))
         assertTrue(prompt.contains("空数组"))
     }
 
