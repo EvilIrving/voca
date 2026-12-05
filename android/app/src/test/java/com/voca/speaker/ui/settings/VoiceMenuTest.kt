@@ -33,6 +33,13 @@ class VoiceMenuTest {
     }
 
     @Test
+    fun `腾讯云语音合成目录展示大模型音色中文名，底层编号不上屏`() {
+        val menu = voiceMenu(TtsVendor.Tencent, "402000")
+        assertEquals(listOf("云晓芙", "云小团", "云大围", "智小柔", "智小敏", "智斌", "爱小溪"), menu.options.map { it.label })
+        assertEquals("云晓芙", voiceName(TtsVendor.Tencent, "402000"))
+    }
+
+    @Test
     fun `目录外旧音色自动拉回默认`() {
         val stale = TtsSettings(voices = mapOf(TtsVendor.Gemini to "en-us-arlo"))
         assertEquals(TtsVoiceCatalog.defaultId(TtsVendor.Gemini), currentVoice(stale, TtsVendor.Gemini))

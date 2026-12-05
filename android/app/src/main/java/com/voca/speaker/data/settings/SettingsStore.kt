@@ -48,6 +48,9 @@ class SettingsStore(context: Context) {
         val asrBase = AsrSettings(
             qwenApiKey = BuildConfig.DEV_QWEN_API_KEY,
             doubaoApiKey = BuildConfig.DEV_DOUBAO_API_KEY,
+            tencentAppId = BuildConfig.DEV_TENCENT_APP_ID,
+            tencentSecretId = BuildConfig.DEV_TENCENT_SECRET_ID,
+            tencentSecretKey = BuildConfig.DEV_TENCENT_SECRET_KEY,
             geminiKey = BuildConfig.DEV_GEMINI_API_KEY,
             openAiKey = BuildConfig.DEV_OPENAI_API_KEY,
         )
@@ -56,6 +59,9 @@ class SettingsStore(context: Context) {
         val ttsBase = TtsSettings(
             qwenApiKey = BuildConfig.DEV_QWEN_API_KEY,
             doubaoApiKey = BuildConfig.DEV_DOUBAO_API_KEY,
+            tencentAppId = BuildConfig.DEV_TENCENT_APP_ID,
+            tencentSecretId = BuildConfig.DEV_TENCENT_SECRET_ID,
+            tencentSecretKey = BuildConfig.DEV_TENCENT_SECRET_KEY,
             geminiKey = BuildConfig.DEV_GEMINI_API_KEY,
             openAiKey = BuildConfig.DEV_OPENAI_API_KEY,
             azureKey = BuildConfig.DEV_AZURE_SPEECH_KEY,
@@ -136,6 +142,8 @@ class SettingsStore(context: Context) {
         if (merged != loaded ||
             !prefs.contains(KEY_ASR_INITIALIZED) ||
             !prefs.contains(KEY_TTS_INITIALIZED) ||
+            !prefs.contains(KEY_ASR_TENCENT_APP_ID) ||
+            !prefs.contains(KEY_TTS_TENCENT_APP_ID) ||
             prefs.contains(LEGACY_HOSTED_BALANCE_MICRO)
         ) {
             write(merged)
@@ -165,6 +173,17 @@ class SettingsStore(context: Context) {
         if (asr.doubaoApiKey.isBlank() && BuildConfig.DEV_DOUBAO_API_KEY.isNotBlank()) {
             asr = asr.withKey(AsrVendor.Doubao, BuildConfig.DEV_DOUBAO_API_KEY)
         }
+        if (!asr.ready(AsrVendor.Tencent) &&
+            BuildConfig.DEV_TENCENT_APP_ID.isNotBlank() &&
+            BuildConfig.DEV_TENCENT_SECRET_ID.isNotBlank() &&
+            BuildConfig.DEV_TENCENT_SECRET_KEY.isNotBlank()
+        ) {
+            asr = asr.withTencent(
+                BuildConfig.DEV_TENCENT_APP_ID,
+                BuildConfig.DEV_TENCENT_SECRET_ID,
+                BuildConfig.DEV_TENCENT_SECRET_KEY,
+            )
+        }
         if (asr.geminiKey.isBlank() && BuildConfig.DEV_GEMINI_API_KEY.isNotBlank()) {
             asr = asr.withKey(AsrVendor.Gemini, BuildConfig.DEV_GEMINI_API_KEY)
         }
@@ -181,6 +200,17 @@ class SettingsStore(context: Context) {
         }
         if (tts.doubaoApiKey.isBlank() && BuildConfig.DEV_DOUBAO_API_KEY.isNotBlank()) {
             tts = tts.withKey(TtsVendor.Doubao, BuildConfig.DEV_DOUBAO_API_KEY)
+        }
+        if (!tts.ready(TtsVendor.Tencent) &&
+            BuildConfig.DEV_TENCENT_APP_ID.isNotBlank() &&
+            BuildConfig.DEV_TENCENT_SECRET_ID.isNotBlank() &&
+            BuildConfig.DEV_TENCENT_SECRET_KEY.isNotBlank()
+        ) {
+            tts = tts.withTencent(
+                BuildConfig.DEV_TENCENT_APP_ID,
+                BuildConfig.DEV_TENCENT_SECRET_ID,
+                BuildConfig.DEV_TENCENT_SECRET_KEY,
+            )
         }
         if (tts.geminiKey.isBlank() && BuildConfig.DEV_GEMINI_API_KEY.isNotBlank()) {
             tts = tts.withKey(TtsVendor.Gemini, BuildConfig.DEV_GEMINI_API_KEY)
@@ -287,8 +317,8 @@ class SettingsStore(context: Context) {
         const val FILE_NAME = "voca_secure"
         const val KEY_SEEDED = "seeded"
 
-        val AsrDefaultOrder = listOf(AsrVendor.Qwen, AsrVendor.Doubao, AsrVendor.Gemini, AsrVendor.OpenAi)
-        val TtsDefaultOrder = listOf(TtsVendor.Qwen, TtsVendor.Doubao, TtsVendor.Gemini, TtsVendor.OpenAi, TtsVendor.Azure)
+        val AsrDefaultOrder = listOf(AsrVendor.Qwen, AsrVendor.Doubao, AsrVendor.Tencent, AsrVendor.Gemini, AsrVendor.OpenAi)
+        val TtsDefaultOrder = listOf(TtsVendor.Qwen, TtsVendor.Doubao, TtsVendor.Tencent, TtsVendor.Gemini, TtsVendor.OpenAi, TtsVendor.Azure)
         val TextDefaultOrder = listOf(
             TextProviderCatalog.deepseek.id,
             TextProviderCatalog.qwen.id,
@@ -303,6 +333,9 @@ private const val KEY_ASR_INITIALIZED = "asr_v1"
 private const val KEY_ASR_PROVIDER = "asr_provider"
 private const val KEY_ASR_QWEN_KEY = "asr_qwen_key"
 private const val KEY_ASR_DOUBAO_KEY = "asr_doubao_key"
+private const val KEY_ASR_TENCENT_APP_ID = "asr_tencent_app_id"
+private const val KEY_ASR_TENCENT_SECRET_ID = "asr_tencent_secret_id"
+private const val KEY_ASR_TENCENT_SECRET_KEY = "asr_tencent_secret_key"
 private const val KEY_ASR_GEMINI_KEY = "asr_gemini_key"
 private const val KEY_ASR_OPENAI_KEY = "asr_openai_key"
 
@@ -310,6 +343,9 @@ private const val KEY_TTS_INITIALIZED = "tts_v1"
 private const val KEY_TTS_PROVIDER = "tts_provider"
 private const val KEY_TTS_QWEN_KEY = "tts_qwen_key"
 private const val KEY_TTS_DOUBAO_KEY = "tts_doubao_key"
+private const val KEY_TTS_TENCENT_APP_ID = "tts_tencent_app_id"
+private const val KEY_TTS_TENCENT_SECRET_ID = "tts_tencent_secret_id"
+private const val KEY_TTS_TENCENT_SECRET_KEY = "tts_tencent_secret_key"
 private const val KEY_TTS_GEMINI_KEY = "tts_gemini_key"
 private const val KEY_TTS_OPENAI_KEY = "tts_openai_key"
 private const val KEY_TTS_AZURE_KEY = "tts_azure_key"
@@ -324,12 +360,19 @@ private const val LEGACY_LIVE_QWEN_KEY = "live_qwen_api_key"
 private fun ttsVoiceKey(vendor: TtsVendor): String = "tts.${vendor.key}.voice"
 
 internal fun readAsr(prefs: SharedPreferences): AsrSettings {
+    val hasTencent = prefs.contains(KEY_ASR_TENCENT_APP_ID)
+    val tencentAppId = prefs.getString(if (hasTencent) KEY_ASR_TENCENT_APP_ID else KEY_TENCENT_APP_ID, "").orEmpty()
+    val tencentSecretId = prefs.getString(if (hasTencent) KEY_ASR_TENCENT_SECRET_ID else KEY_TENCENT_SECRET_ID, "").orEmpty()
+    val tencentSecretKey = prefs.getString(if (hasTencent) KEY_ASR_TENCENT_SECRET_KEY else KEY_TENCENT_SECRET_KEY, "").orEmpty()
     if (prefs.contains(KEY_ASR_INITIALIZED)) {
         return AsrSettings(
             provider = prefs.getString(KEY_ASR_PROVIDER, null)
                 ?.let { name -> AsrVendor.entries.firstOrNull { it.name == name } },
             qwenApiKey = prefs.getString(KEY_ASR_QWEN_KEY, "").orEmpty(),
             doubaoApiKey = prefs.getString(KEY_ASR_DOUBAO_KEY, "").orEmpty(),
+            tencentAppId = tencentAppId,
+            tencentSecretId = tencentSecretId,
+            tencentSecretKey = tencentSecretKey,
             geminiKey = prefs.getString(KEY_ASR_GEMINI_KEY, "").orEmpty(),
             openAiKey = prefs.getString(KEY_ASR_OPENAI_KEY, "").orEmpty(),
         )
@@ -338,6 +381,9 @@ internal fun readAsr(prefs: SharedPreferences): AsrSettings {
         provider = null,
         qwenApiKey = prefs.getString(LEGACY_LIVE_QWEN_KEY, "").orEmpty(),
         doubaoApiKey = prefs.getString(LEGACY_LIVE_DOUBAO_KEY, "").orEmpty(),
+        tencentAppId = tencentAppId,
+        tencentSecretId = tencentSecretId,
+        tencentSecretKey = tencentSecretKey,
         geminiKey = prefs.getString(LEGACY_LIVE_GEMINI_KEY, "").orEmpty(),
         openAiKey = prefs.getString(LEGACY_LIVE_OPENAI_KEY, "").orEmpty(),
     )
@@ -348,10 +394,17 @@ internal fun SharedPreferences.Editor.putAsr(asr: AsrSettings): SharedPreference
         .putString(KEY_ASR_PROVIDER, asr.provider?.name)
         .putString(KEY_ASR_QWEN_KEY, asr.qwenApiKey)
         .putString(KEY_ASR_DOUBAO_KEY, asr.doubaoApiKey)
+        .putString(KEY_ASR_TENCENT_APP_ID, asr.tencentAppId)
+        .putString(KEY_ASR_TENCENT_SECRET_ID, asr.tencentSecretId)
+        .putString(KEY_ASR_TENCENT_SECRET_KEY, asr.tencentSecretKey)
         .putString(KEY_ASR_GEMINI_KEY, asr.geminiKey)
         .putString(KEY_ASR_OPENAI_KEY, asr.openAiKey)
 
 internal fun readTts(prefs: SharedPreferences): TtsSettings {
+    val hasTencent = prefs.contains(KEY_TTS_TENCENT_APP_ID)
+    val tencentAppId = prefs.getString(if (hasTencent) KEY_TTS_TENCENT_APP_ID else KEY_TENCENT_APP_ID, "").orEmpty()
+    val tencentSecretId = prefs.getString(if (hasTencent) KEY_TTS_TENCENT_SECRET_ID else KEY_TENCENT_SECRET_ID, "").orEmpty()
+    val tencentSecretKey = prefs.getString(if (hasTencent) KEY_TTS_TENCENT_SECRET_KEY else KEY_TENCENT_SECRET_KEY, "").orEmpty()
     if (prefs.contains(KEY_TTS_INITIALIZED)) {
         val voices = TtsVendor.entries.associateWith { vendor ->
             prefs.getString(ttsVoiceKey(vendor), "").orEmpty()
@@ -361,6 +414,9 @@ internal fun readTts(prefs: SharedPreferences): TtsSettings {
                 ?.let { name -> TtsVendor.entries.firstOrNull { it.name == name } },
             qwenApiKey = prefs.getString(KEY_TTS_QWEN_KEY, "").orEmpty(),
             doubaoApiKey = prefs.getString(KEY_TTS_DOUBAO_KEY, "").orEmpty(),
+            tencentAppId = tencentAppId,
+            tencentSecretId = tencentSecretId,
+            tencentSecretKey = tencentSecretKey,
             geminiKey = prefs.getString(KEY_TTS_GEMINI_KEY, "").orEmpty(),
             openAiKey = prefs.getString(KEY_TTS_OPENAI_KEY, "").orEmpty(),
             azureKey = prefs.getString(KEY_TTS_AZURE_KEY, "").orEmpty(),
@@ -378,6 +434,9 @@ internal fun readTts(prefs: SharedPreferences): TtsSettings {
         provider = null,
         qwenApiKey = prefs.getString(LEGACY_LIVE_QWEN_KEY, "").orEmpty(),
         doubaoApiKey = prefs.getString(LEGACY_LIVE_DOUBAO_KEY, "").orEmpty(),
+        tencentAppId = tencentAppId,
+        tencentSecretId = tencentSecretId,
+        tencentSecretKey = tencentSecretKey,
         geminiKey = prefs.getString(LEGACY_LIVE_GEMINI_KEY, "").orEmpty(),
         openAiKey = prefs.getString(LEGACY_LIVE_OPENAI_KEY, "").orEmpty(),
         azureKey = prefs.getString(KEY_AZURE_KEY, "").orEmpty(),
@@ -391,6 +450,9 @@ internal fun SharedPreferences.Editor.putTts(tts: TtsSettings): SharedPreference
     putString(KEY_TTS_PROVIDER, tts.provider?.name)
     putString(KEY_TTS_QWEN_KEY, tts.qwenApiKey)
     putString(KEY_TTS_DOUBAO_KEY, tts.doubaoApiKey)
+    putString(KEY_TTS_TENCENT_APP_ID, tts.tencentAppId)
+    putString(KEY_TTS_TENCENT_SECRET_ID, tts.tencentSecretId)
+    putString(KEY_TTS_TENCENT_SECRET_KEY, tts.tencentSecretKey)
     putString(KEY_TTS_GEMINI_KEY, tts.geminiKey)
     putString(KEY_TTS_OPENAI_KEY, tts.openAiKey)
     putString(KEY_TTS_AZURE_KEY, tts.azureKey)

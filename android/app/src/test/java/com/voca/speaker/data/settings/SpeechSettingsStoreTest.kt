@@ -75,6 +75,33 @@ class SpeechSettingsStoreTest {
     }
 
     @Test
+    fun `腾讯云语音识别与语音合成首次继承评测凭据，独立清除后不再回填`() {
+        prefs.edit()
+            .putBoolean("asr_v1", true)
+            .putBoolean("tts_v1", true)
+            .putString("tencent_app_id", "130001")
+            .putString("tencent_secret_id", "AKID_DEMO")
+            .putString("tencent_secret_key", "SECRET_DEMO")
+            .commit()
+
+        val inheritedAsr = readAsr(prefs)
+        assertEquals("130001", inheritedAsr.tencentAppId)
+        assertEquals("AKID_DEMO", inheritedAsr.tencentSecretId)
+        assertEquals("SECRET_DEMO", inheritedAsr.tencentSecretKey)
+
+        val inheritedTts = readTts(prefs)
+        assertEquals("130001", inheritedTts.tencentAppId)
+        assertEquals("AKID_DEMO", inheritedTts.tencentSecretId)
+        assertEquals("SECRET_DEMO", inheritedTts.tencentSecretKey)
+
+        prefs.edit().putAsr(inheritedAsr.cleared(AsrVendor.Tencent)).commit()
+        val afterClear = readAsr(prefs)
+        assertEquals("", afterClear.tencentAppId)
+        assertEquals("", afterClear.tencentSecretId)
+        assertEquals("", afterClear.tencentSecretKey)
+    }
+
+    @Test
     fun `旧版带书面反馈指令的出厂提示词自动升级，用户手改的提示词原样保留`() {
         prefs.edit().putString("prompt", SeedContent.LegacyPrompt).commit()
         assertEquals(SeedContent.DefaultPrompt, readPrompt(prefs, SeedContent.DefaultPrompt))

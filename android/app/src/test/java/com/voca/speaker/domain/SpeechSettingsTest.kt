@@ -57,5 +57,108 @@ class SpeechSettingsTest {
         }
         assertEquals("vivi", TtsVoiceCatalog.displayName(TtsVendor.Doubao, "zh_female_vv_uranus_bigtts"))
         assertEquals("小何", TtsVoiceCatalog.displayName(TtsVendor.Doubao, "zh_female_xiaohe_uranus_bigtts"))
+        assertEquals("402000", TtsVoiceCatalog.defaultId(TtsVendor.Tencent))
+        assertEquals("云晓芙", TtsVoiceCatalog.displayName(TtsVendor.Tencent, "402000"))
+        assertEquals("智斌", TtsVoiceCatalog.displayName(TtsVendor.Tencent, "501000"))
+        assertEquals("爱小溪", TtsVoiceCatalog.displayName(TtsVendor.Tencent, "601000"))
+    }
+
+    @Test
+    fun `语音识别与合成的供应商顺序与默认模型均为最新核实版本`() {
+        assertEquals(
+            listOf(AsrVendor.Qwen, AsrVendor.Doubao, AsrVendor.Tencent, AsrVendor.Gemini, AsrVendor.OpenAi),
+            AsrVendor.entries,
+        )
+        assertEquals("qwen3-asr-flash", AsrVendor.Qwen.defaultModel)
+        assertEquals("volc.bigasr.auc_turbo", AsrVendor.Doubao.defaultModel)
+        assertEquals("16k_zh_large", AsrVendor.Tencent.defaultModel)
+        assertEquals("gemini-3.5-transcribe", AsrVendor.Gemini.defaultModel)
+        assertEquals("gpt-4o-transcribe", AsrVendor.OpenAi.defaultModel)
+
+        assertEquals(
+            listOf(
+                TtsVendor.Qwen,
+                TtsVendor.Doubao,
+                TtsVendor.Tencent,
+                TtsVendor.Gemini,
+                TtsVendor.OpenAi,
+                TtsVendor.Azure,
+            ),
+            TtsVendor.entries,
+        )
+        assertEquals("qwen3-tts-flash-realtime", TtsVendor.Qwen.defaultModel)
+        assertEquals("seed-tts-2.0", TtsVendor.Doubao.defaultModel)
+        assertEquals("stream_wsv2", TtsVendor.Tencent.defaultModel)
+        assertEquals("gemini-3.8-flash-tts", TtsVendor.Gemini.defaultModel)
+        assertEquals("gpt-4o-mini-tts", TtsVendor.OpenAi.defaultModel)
+    }
+
+    @Test
+    fun `腾讯云语音识别三字段齐备才就绪且支持读写与清除回落`() {
+        val base = AsrSettings().saved(AsrVendor.Qwen, "sk-qwen")
+        assertEquals(
+            listOf(SpeechCredentialField.AppId, SpeechCredentialField.SecretId, SpeechCredentialField.SecretKey),
+            AsrVendor.Tencent.fields,
+        )
+
+        val partial = base.apply(
+            AsrVendor.Tencent,
+            mapOf("appId" to "1300000001", "secretId" to "AKID-test", "secretKey" to " "),
+        )
+        assertFalse(partial.ready(AsrVendor.Tencent))
+        assertEquals(AsrVendor.Qwen, partial.resolvedProvider)
+
+        val ready = partial.apply(
+            AsrVendor.Tencent,
+            mapOf("appId" to " 1300000001 ", "secretId" to " AKID-test ", "secretKey" to " secret-key "),
+        )
+        assertTrue(ready.ready(AsrVendor.Tencent))
+        assertEquals(AsrVendor.Tencent, ready.resolvedProvider)
+        assertEquals(
+            mapOf("appId" to "1300000001", "secretId" to "AKID-test", "secretKey" to "secret-key"),
+            ready.fieldsOf(AsrVendor.Tencent),
+        )
+
+        val cleared = ready.cleared(AsrVendor.Tencent)
+        assertFalse(cleared.ready(AsrVendor.Tencent))
+        assertEquals(AsrVendor.Qwen, cleared.resolvedProvider)
+        assertEquals("", cleared.tencentAppId)
+        assertEquals("", cleared.tencentSecretId)
+        assertEquals("", cleared.tencentSecretKey)
+    }
+
+    @Test
+    fun `腾讯云语音合成三字段齐备才就绪并独立保存音色`() {
+        val base = TtsSettings().apply(TtsVendor.Qwen, mapOf("key" to "sk-qwen"), "Cherry")
+        assertEquals(
+            listOf(SpeechCredentialField.AppId, SpeechCredentialField.SecretId, SpeechCredentialField.SecretKey),
+            TtsVendor.Tencent.fields,
+        )
+
+        val partial = base.apply(
+            TtsVendor.Tencent,
+            mapOf("appId" to "1300000001", "secretId" to "", "secretKey" to "secret-key"),
+            "501000",
+        )
+        assertFalse(partial.ready(TtsVendor.Tencent))
+        assertEquals(TtsVendor.Qwen, partial.resolvedProvider)
+
+        val ready = partial.apply(
+            TtsVendor.Tencent,
+            mapOf("appId" to " 1300000001 ", "secretId" to " AKID-tts ", "secretKey" to " sec-tts "),
+            "501000",
+        )
+        assertTrue(ready.ready(TtsVendor.Tencent))
+        assertEquals(TtsVendor.Tencent, ready.resolvedProvider)
+        assertEquals("501000", ready.voice)
+        assertEquals(
+            mapOf("appId" to "1300000001", "secretId" to "AKID-tts", "secretKey" to "sec-tts"),
+            ready.fieldsOf(TtsVendor.Tencent),
+        )
+
+        val cleared = ready.cleared(TtsVendor.Tencent)
+        assertFalse(cleared.ready(TtsVendor.Tencent))
+        assertEquals(TtsVendor.Qwen, cleared.resolvedProvider)
+        assertEquals("Cherry", cleared.voice)
     }
 }

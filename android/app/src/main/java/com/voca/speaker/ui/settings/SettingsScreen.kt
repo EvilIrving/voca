@@ -796,7 +796,7 @@ private fun Radio(on: Boolean) {
     }
 }
 
-/** 语音识别展开详情：未配置时填写 API Key，已配置时无额外表单。 */
+/** 语音识别展开详情：未配置时按各供应商声明的凭据字段就地铺表单，已配置时无额外表单。 */
 @Composable
 private fun AsrDetail(
     vendor: AsrVendor,
@@ -804,11 +804,15 @@ private fun AsrDetail(
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
 ) {
     if (asr.ready(vendor)) return
-    val stored = asr.keyOf(vendor)
-    var key by remember(vendor, stored) { mutableStateOf(stored) }
+    val fields = vendor.fields
+    val drafts = rememberDrafts(remember(vendor, asr) { vendor.readFields(asr) })
     FormBody {
-        EditField("API Key", key, secret = true) { key = it }
-        SaveButton { onUpdate { it.copy(asr = it.asr.saved(vendor, key)) } }
+        fields.forEach { field ->
+            EditField(field.label, drafts[field.key].orEmpty(), secret = field.secret) {
+                drafts[field.key] = it
+            }
+        }
+        SaveButton { onUpdate { it.copy(asr = it.asr.apply(vendor, drafts)) } }
     }
 }
 

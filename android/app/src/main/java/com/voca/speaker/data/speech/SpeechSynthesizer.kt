@@ -38,6 +38,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import okio.ByteString
 
 /** 语音合成结果：正常播完，或归类后的单句错误。 */
 sealed interface TtsResult {
@@ -78,6 +79,13 @@ object SpeechSynthesizerFactory {
         return when (vendor) {
             TtsVendor.Qwen -> QwenRealtimeTts(settings.qwenApiKey, voice, client)
             TtsVendor.Doubao -> DoubaoSeedTts(settings.doubaoApiKey, voice, client)
+            TtsVendor.Tencent -> TencentRealtimeTts(
+                appId = settings.tencentAppId,
+                secretId = settings.tencentSecretId,
+                secretKey = settings.tencentSecretKey,
+                voiceType = voice,
+                client = client,
+            )
             TtsVendor.Gemini -> GeminiRestTts(settings.geminiKey, voice, client)
             TtsVendor.OpenAi -> OpenAiRestTts(settings.openAiKey, voice, client)
             TtsVendor.Azure -> AzureRestTts(settings.azureKey, settings.azureRegion, voice, client)
@@ -551,12 +559,314 @@ internal class DoubaoSeedTts(
 }
 
 /**
- * Gemini TTS（gemini-2.5-flash-preview-tts）：按句返回裸 24kHz PCM16。
+ * 腾讯云双向流式语音合成（stream_wsv2）：全双工 WebSocket 边收文本增量边吐 24kHz PCM 二进制帧。
+ */
+internal class TencentRealtimeTts(
+    private val appId: String,
+    private val secretId: String,
+    private val secretKey: String,
+    private val voiceType: String,
+    private val client: OkHttpClient,
+    private val openSocket: (String, WebSocketListener) -> WebSocket = { url, listener ->
+        client.newWebSocket(Request.Builder().url(url).build(), listener)
+    },
+) : SpeechSynthesizer {
+
+    override fun openStream(onAudio: (ByteArray) -> Unit): StreamingTtsSession =
+        Session(appId, secretId, secretKey, voiceType, openSocket, onAudio)
+
+    override suspend fun synthesize(text: String, onAudio: (ByteArray) -> Unit): TtsResult {
+        val cleaned = SpeechSanitizer.cleanSentence(text)
+        if (cleaned.isEmpty()) return TtsResult.Done
+        val session = openStream(onAudio)
+        return try {
+            session.pushText(cleaned)
+            session.finish()
+        } catch (e: CancellationException) {
+            session.cancel()
+            throw e
+        }
+    }
+
+    private class Session(
+        appId: String,
+        secretId: String,
+        secretKey: String,
+        voiceType: String,
+        openSocket: (String, WebSocketListener) -> WebSocket,
+        onAudio: (ByteArray) -> Unit,
+    ) : StreamingTtsSession {
+
+        private val sessionId = UUID.randomUUID().toString()
+        private val lock = Any()
+        private val pending = mutableListOf<String>()
+        private val done = CompletableDeferred<TtsResult>()
+        private val aligner = PcmByteAligner(onAudio)
+        private var ready = false
+        private var finishQueued = false
+        private var sentAny = false
+        private var closed = false
+        private val cancelled = AtomicBoolean(false)
+
+        private val ws: WebSocket = openSocket(
+            tencentTtsUrl(appId, secretId, secretKey, voiceType, sessionId),
+            object : WebSocketListener() {
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    handleText(webSocket, text)
+                }
+
+                override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                    if (cancelled.get()) return
+                    val pcm = bytes.toByteArray()
+                    if (pcm.isNotEmpty() && !cancelled.get()) aligner.offer(pcm)
+                }
+
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    webSocket.close(1000, null)
+                    finishOnClose(code, reason)
+                }
+
+                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                    finishOnClose(code, reason)
+                }
+
+                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    if (cancelled.get()) {
+                        done.complete(TtsResult.Done)
+                        return
+                    }
+                    synchronized(lock) { closed = true }
+                    val code = response?.code ?: 0
+                    val body = runCatching { response?.body?.string() }.getOrNull()
+                    Log.w(TAG, "tencent tts fail code=$code err=${t.message}")
+                    val notice = if (code > 0) ttsFaultNotice(code, body, t.message) else "语音合成未连通，请检查网络"
+                    done.complete(TtsResult.Failed(notice))
+                }
+            },
+        )
+
+        override suspend fun pushText(delta: String) {
+            val cleaned = SpeechSanitizer.cleanDelta(delta)
+            if (cleaned.isEmpty() || cancelled.get() || done.isCompleted) return
+            synchronized(lock) {
+                if (closed || finishQueued) return
+                if (!ready) {
+                    pending += cleaned
+                } else {
+                    // 首段尚无实词时跳过纯空白增量，避免空文本触发服务端参数错误。
+                    if (!sentAny && cleaned.isBlank()) return
+                    sentAny = true
+                    ws.send(tencentSynthesisFrame(sessionId, cleaned))
+                }
+            }
+        }
+
+        override suspend fun finish(): TtsResult {
+            if (cancelled.get()) return TtsResult.Done
+            val shouldShortCircuit: Boolean
+            synchronized(lock) {
+                finishQueued = true
+                if (!closed && ready) {
+                    if (sentAny) {
+                        ws.send(tencentCompleteFrame(sessionId))
+                        shouldShortCircuit = false
+                    } else {
+                        closed = true
+                        shouldShortCircuit = true
+                    }
+                } else {
+                    shouldShortCircuit = false
+                }
+            }
+            if (shouldShortCircuit) {
+                ws.close(1000, "empty")
+                done.complete(TtsResult.Done)
+                return TtsResult.Done
+            }
+            return try {
+                val outcome = withTimeoutOrNull(FINISH_TIMEOUT_MS) { done.await() }
+                if (outcome == null) {
+                    synchronized(lock) { closed = true }
+                    ws.cancel()
+                    TtsResult.Failed("语音合成超时，请稍后重试")
+                } else {
+                    outcome
+                }
+            } catch (e: CancellationException) {
+                cancel()
+                throw e
+            }
+        }
+
+        override fun cancel() {
+            if (!cancelled.compareAndSet(false, true)) return
+            synchronized(lock) {
+                closed = true
+                pending.clear()
+            }
+            ws.cancel()
+            done.complete(TtsResult.Done)
+        }
+
+        private fun handleText(webSocket: WebSocket, raw: String) {
+            if (cancelled.get()) return
+            val obj = runCatching { TtsJson.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return
+            val code = obj["code"]?.jsonPrimitive?.intOrNull
+            if (code != null && code != 0) {
+                val msg = obj["message"]?.jsonPrimitive?.contentOrNull
+                Log.w(TAG, "tencent tts code=$code msg=$msg")
+                synchronized(lock) { closed = true }
+                webSocket.close(1000, "error")
+                done.complete(TtsResult.Failed(faultNotice(code, msg)))
+                return
+            }
+            if (obj["ready"]?.jsonPrimitive?.intOrNull == 1) {
+                var closeEmpty = false
+                synchronized(lock) {
+                    if (closed) return
+                    ready = true
+                    if (pending.isNotEmpty()) {
+                        val combined = pending.joinToString("")
+                        pending.clear()
+                        if (combined.isNotBlank()) {
+                            sentAny = true
+                            webSocket.send(tencentSynthesisFrame(sessionId, combined))
+                        }
+                    }
+                    if (finishQueued) {
+                        if (sentAny) {
+                            webSocket.send(tencentCompleteFrame(sessionId))
+                        } else {
+                            closed = true
+                            closeEmpty = true
+                        }
+                    }
+                }
+                if (closeEmpty) {
+                    webSocket.close(1000, "empty")
+                    done.complete(TtsResult.Done)
+                    return
+                }
+            }
+            if (obj["final"]?.jsonPrimitive?.intOrNull == 1) {
+                synchronized(lock) { closed = true }
+                webSocket.close(1000, "done")
+                done.complete(TtsResult.Done)
+            }
+        }
+
+        private fun finishOnClose(code: Int, reason: String) {
+            if (done.isCompleted) return
+            val wasReady = synchronized(lock) {
+                closed = true
+                ready
+            }
+            when {
+                cancelled.get() -> done.complete(TtsResult.Done)
+                !wasReady -> {
+                    Log.w(TAG, "tencent tts closed before ready $code: $reason")
+                    val notice = if (code != 1000) ttsFaultNotice(code, reason) else "语音合成连接中断，请重试"
+                    done.complete(TtsResult.Failed(notice))
+                }
+                code == 1000 -> done.complete(TtsResult.Done)
+                else -> {
+                    Log.w(TAG, "tencent tts closed $code: $reason")
+                    done.complete(TtsResult.Failed(ttsFaultNotice(code, reason)))
+                }
+            }
+        }
+    }
+
+    internal companion object {
+        private const val TAG = "TencentTts"
+        const val HOST = "tts.cloud.tencent.com"
+        const val PATH = "/stream_wsv2"
+        const val ACTION = "TextToStreamAudioWSv2"
+        private const val FINISH_TIMEOUT_MS = 20_000L
+
+        fun faultNotice(code: Int, message: String?): String = when (code) {
+            4001, 4002, 4003 -> "语音合成：${ProviderFault.Key}"
+            4004, 4005 -> "语音合成：${ProviderFault.Quota}"
+            4006 -> "语音合成：${ProviderFault.Busy}"
+            else -> ttsFaultNotice(0, "$code", message)
+        }
+    }
+}
+
+internal fun tencentTtsParams(
+    appId: String,
+    secretId: String,
+    voiceType: String,
+    sessionId: String,
+    nowSeconds: Long,
+): Map<String, String> = mapOf(
+    "Action" to TencentRealtimeTts.ACTION,
+    "AppId" to appId.trim(),
+    "Codec" to "pcm",
+    "Expired" to (nowSeconds + 3600L).toString(),
+    "SampleRate" to Pcm.DOWNLINK_RATE.toString(),
+    "SecretId" to secretId.trim(),
+    "SessionId" to sessionId,
+    "Timestamp" to nowSeconds.toString(),
+    "VoiceType" to voiceType.trim(),
+)
+
+internal fun tencentTtsSignOrigin(params: Map<String, String>): String {
+    val sortedQuery = params.entries
+        .sortedBy { it.key }
+        .filter { it.key != "Signature" }
+        .joinToString("&") { "${it.key}=${it.value}" }
+    return "GET${TencentRealtimeTts.HOST}${TencentRealtimeTts.PATH}?$sortedQuery"
+}
+
+internal fun tencentTtsSignOrigin(
+    appId: String,
+    secretId: String,
+    voiceType: String,
+    sessionId: String,
+    nowSeconds: Long,
+): String = tencentTtsSignOrigin(tencentTtsParams(appId, secretId, voiceType, sessionId, nowSeconds))
+
+internal fun tencentTtsUrl(
+    appId: String,
+    secretId: String,
+    secretKey: String,
+    voiceType: String,
+    sessionId: String = UUID.randomUUID().toString(),
+    nowSeconds: Long = System.currentTimeMillis() / 1000L,
+): String {
+    val params = tencentTtsParams(appId, secretId, voiceType, sessionId, nowSeconds)
+    val signature = tencentHmacSha1(secretKey.trim(), tencentTtsSignOrigin(params))
+    val encodedQuery = params.entries
+        .sortedBy { it.key }
+        .joinToString("&") { "${it.key}=${encodeTencentQueryValue(it.value)}" }
+    return "wss://${TencentRealtimeTts.HOST}${TencentRealtimeTts.PATH}?$encodedQuery&Signature=${encodeTencentQueryValue(signature)}"
+}
+
+internal fun tencentSynthesisFrame(
+    sessionId: String,
+    data: String,
+    messageId: String = UUID.randomUUID().toString(),
+): String = buildJsonObject {
+    put("session_id", sessionId)
+    put("message_id", messageId)
+    put("action", "ACTION_SYNTHESIS")
+    put("data", data)
+}.toString()
+
+internal fun tencentCompleteFrame(sessionId: String): String = buildJsonObject {
+    put("session_id", sessionId)
+    put("action", "ACTION_COMPLETE")
+}.toString()
+
+/**
+ * Gemini TTS（gemini-3.8-flash-tts）：按句返回 WAV 或裸 24kHz PCM16，统一剥离容器头后送播。
  */
 internal class GeminiRestTts(
     private val apiKey: String,
     private val voice: String,
     private val client: OkHttpClient,
+    private val model: String = TtsVendor.Gemini.defaultModel,
 ) : SentencePipelinedTts() {
 
     override suspend fun synthesizeSentence(
@@ -564,7 +874,7 @@ internal class GeminiRestTts(
         onAudio: (ByteArray) -> Unit,
         registerCall: (Call?) -> Unit,
     ): TtsResult = withContext(Dispatchers.IO) {
-        val request = buildRequest(apiKey, voice, sentence)
+        val request = buildRequest(apiKey, voice, sentence, model)
         val call = client.newCall(request)
         registerCall(call)
         try {
@@ -596,10 +906,11 @@ internal class GeminiRestTts(
 
     internal companion object {
         private const val TAG = "GeminiTts"
-        const val ENDPOINT =
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent"
+        const val ENDPOINT_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
+        val MODEL: String = TtsVendor.Gemini.defaultModel
+        val ENDPOINT: String = "$ENDPOINT_BASE/$MODEL:generateContent"
 
-        fun buildRequest(apiKey: String, voice: String, text: String): Request {
+        fun buildRequest(apiKey: String, voice: String, text: String, model: String = MODEL): Request {
             val body = buildJsonObject {
                 putJsonArray("contents") {
                     add(buildJsonObject {
@@ -618,7 +929,7 @@ internal class GeminiRestTts(
                 }
             }.toString()
             return Request.Builder()
-                .url("$ENDPOINT?key=${apiKey.trim()}")
+                .url("$ENDPOINT_BASE/$model:generateContent?key=${apiKey.trim()}")
                 .header("Content-Type", "application/json")
                 .post(body.toRequestBody(TtsJsonMedia))
                 .build()
@@ -630,12 +941,22 @@ internal class GeminiRestTts(
                 ?.get("content")?.jsonObject
                 ?.get("parts")?.jsonArray ?: return null
             for (part in parts) {
-                val data = part.jsonObject["inlineData"]?.jsonObject?.get("data")?.jsonPrimitive?.contentOrNull
+                val data = runCatching {
+                    part.jsonObject["inlineData"]?.jsonObject?.get("data")?.jsonPrimitive?.contentOrNull
+                }.getOrNull()
                 if (!data.isNullOrBlank()) {
-                    return runCatching { Pcm.decodeBase64(data) }.getOrNull()
+                    val decoded = runCatching { Pcm.decodeBase64(data) }.getOrNull() ?: return null
+                    return unwrapPcm(decoded)
                 }
             }
             return null
+        }
+
+        // gemini-3.8-flash-tts 返回标准 audio/wav，剥离 RIFF 头后按 16 位采样对齐，防止爆音与错位。
+        internal fun unwrapPcm(decoded: ByteArray): ByteArray {
+            val pcm = Pcm.extractWavPcm(decoded) ?: decoded
+            val even = pcm.size and 1.inv()
+            return if (even == pcm.size) pcm else pcm.copyOf(even)
         }
     }
 }

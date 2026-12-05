@@ -5,7 +5,16 @@ data class SpeechCredentialField(
     val key: String,
     val label: String,
     val secret: Boolean = false,
-)
+) {
+    companion object {
+        val ApiKey = SpeechCredentialField("key", "API Key", secret = true)
+        val AzureKey = SpeechCredentialField("key", "密钥", secret = true)
+        val AzureRegion = SpeechCredentialField("region", "区域")
+        val AppId = SpeechCredentialField("appId", "AppID", secret = false)
+        val SecretId = SpeechCredentialField("secretId", "SecretID", secret = false)
+        val SecretKey = SpeechCredentialField("secretKey", "SecretKey", secret = true)
+    }
+}
 
 /** 一条合成音色：id 原样传给接口，name 与 style 供设置页下拉展示，group 用于分族。 */
 data class VoiceOption(
@@ -20,42 +29,94 @@ data class VoiceOption(
 enum class AsrVendor(val label: String, val defaultModel: String) {
     Qwen("千问语音识别", "qwen3-asr-flash"),
     Doubao("豆包语音识别", "volc.bigasr.auc_turbo"),
-    Gemini("Gemini 语音识别", "gemini-3.5-transcribe-live"),
-    OpenAi("OpenAI 语音识别", "gpt-4o-mini-transcribe");
+    Tencent("腾讯云语音识别", "16k_zh_large"),
+    Gemini("Gemini 语音识别", "gemini-3.5-transcribe"),
+    OpenAi("OpenAI 语音识别", "gpt-4o-transcribe");
 
     val key: String get() = name.lowercase()
+
+    val fields: List<SpeechCredentialField>
+        get() = when (this) {
+            Tencent -> listOf(
+                SpeechCredentialField.AppId,
+                SpeechCredentialField.SecretId,
+                SpeechCredentialField.SecretKey,
+            )
+            else -> listOf(SpeechCredentialField.ApiKey)
+        }
+
+    fun readFields(settings: AsrSettings): Map<String, String> = when (this) {
+        Tencent -> mapOf(
+            "appId" to settings.tencentAppId,
+            "secretId" to settings.tencentSecretId,
+            "secretKey" to settings.tencentSecretKey,
+        )
+        else -> mapOf("key" to settings.keyOf(this))
+    }
 }
 
-/** 语音识别设置：四家凭据各自独立，选谁谁生效。 */
+/** 语音识别设置：各家凭据独立存放，选谁谁生效。 */
 data class AsrSettings(
     val provider: AsrVendor? = null,
     val qwenApiKey: String = "",
     val doubaoApiKey: String = "",
+    val tencentAppId: String = "",
+    val tencentSecretId: String = "",
+    val tencentSecretKey: String = "",
     val geminiKey: String = "",
     val openAiKey: String = "",
 ) {
     fun keyOf(vendor: AsrVendor): String = when (vendor) {
         AsrVendor.Qwen -> qwenApiKey
         AsrVendor.Doubao -> doubaoApiKey
+        AsrVendor.Tencent -> tencentSecretKey
         AsrVendor.Gemini -> geminiKey
         AsrVendor.OpenAi -> openAiKey
     }
 
-    fun ready(vendor: AsrVendor): Boolean = keyOf(vendor).isNotBlank()
+    fun fieldsOf(vendor: AsrVendor): Map<String, String> = vendor.readFields(this)
+
+    fun ready(vendor: AsrVendor): Boolean = when (vendor) {
+        AsrVendor.Tencent ->
+            tencentAppId.isNotBlank() && tencentSecretId.isNotBlank() && tencentSecretKey.isNotBlank()
+        else -> keyOf(vendor).isNotBlank()
+    }
 
     val ready: Boolean get() = provider?.let(::ready) == true
+
+    val resolvedProvider: AsrVendor? get() = provider?.takeIf(::ready)
 
     val activeKey: String get() = provider?.let(::keyOf).orEmpty()
 
     fun withKey(vendor: AsrVendor, key: String): AsrSettings = when (vendor) {
         AsrVendor.Qwen -> copy(qwenApiKey = key.trim())
         AsrVendor.Doubao -> copy(doubaoApiKey = key.trim())
+        AsrVendor.Tencent -> copy(tencentSecretKey = key.trim())
         AsrVendor.Gemini -> copy(geminiKey = key.trim())
         AsrVendor.OpenAi -> copy(openAiKey = key.trim())
     }
 
+    fun withTencent(appId: String, secretId: String, secretKey: String): AsrSettings =
+        copy(
+            tencentAppId = appId.trim(),
+            tencentSecretId = secretId.trim(),
+            tencentSecretKey = secretKey.trim(),
+        )
+
     fun saved(vendor: AsrVendor, key: String): AsrSettings =
         withKey(vendor, key).selectIfReady(vendor)
+
+    fun apply(vendor: AsrVendor, values: Map<String, String>): AsrSettings {
+        val updated = when (vendor) {
+            AsrVendor.Tencent -> withTencent(
+                appId = values["appId"].orEmpty(),
+                secretId = values["secretId"].orEmpty(),
+                secretKey = values["secretKey"].orEmpty(),
+            )
+            else -> withKey(vendor, values["key"].orEmpty())
+        }
+        return updated.selectIfReady(vendor)
+    }
 
     fun select(vendor: AsrVendor): AsrSettings = copy(provider = vendor)
 
@@ -63,7 +124,10 @@ data class AsrSettings(
         if (ready(vendor)) select(vendor) else this
 
     fun cleared(vendor: AsrVendor): AsrSettings {
-        val rest = withKey(vendor, "")
+        val rest = when (vendor) {
+            AsrVendor.Tencent -> copy(tencentAppId = "", tencentSecretId = "", tencentSecretKey = "")
+            else -> withKey(vendor, "")
+        }
         if (provider != vendor) return rest
         return rest.copy(provider = AsrVendor.entries.firstOrNull { it != vendor && rest.ready(it) })
     }
@@ -73,7 +137,8 @@ data class AsrSettings(
 enum class TtsVendor(val label: String, val defaultModel: String) {
     Qwen("千问语音合成", "qwen3-tts-flash-realtime"),
     Doubao("豆包语音合成", "seed-tts-2.0"),
-    Gemini("Gemini 语音合成", "gemini-2.5-flash-preview-tts"),
+    Tencent("腾讯云语音合成", "stream_wsv2"),
+    Gemini("Gemini 语音合成", "gemini-3.8-flash-tts"),
     OpenAi("OpenAI 语音合成", "gpt-4o-mini-tts"),
     Azure("微软 Azure 语音合成", "en-US-AvaMultilingualNeural");
 
@@ -81,24 +146,37 @@ enum class TtsVendor(val label: String, val defaultModel: String) {
 
     val fields: List<SpeechCredentialField>
         get() = when (this) {
-            Azure -> listOf(
-                SpeechCredentialField("key", "密钥", secret = true),
-                SpeechCredentialField("region", "区域"),
+            Tencent -> listOf(
+                SpeechCredentialField.AppId,
+                SpeechCredentialField.SecretId,
+                SpeechCredentialField.SecretKey,
             )
-            else -> listOf(SpeechCredentialField("key", "API Key", secret = true))
+            Azure -> listOf(
+                SpeechCredentialField.AzureKey,
+                SpeechCredentialField.AzureRegion,
+            )
+            else -> listOf(SpeechCredentialField.ApiKey)
         }
 
     fun readFields(settings: TtsSettings): Map<String, String> = when (this) {
+        Tencent -> mapOf(
+            "appId" to settings.tencentAppId,
+            "secretId" to settings.tencentSecretId,
+            "secretKey" to settings.tencentSecretKey,
+        )
         Azure -> mapOf("key" to settings.azureKey, "region" to settings.azureRegion)
         else -> mapOf("key" to settings.keyOf(this))
     }
 }
 
-/** 语音合成设置：五家凭据与音色各自独立，选谁谁生效。 */
+/** 语音合成设置：各家凭据与音色独立存放，选谁谁生效。 */
 data class TtsSettings(
     val provider: TtsVendor? = null,
     val qwenApiKey: String = "",
     val doubaoApiKey: String = "",
+    val tencentAppId: String = "",
+    val tencentSecretId: String = "",
+    val tencentSecretKey: String = "",
     val geminiKey: String = "",
     val openAiKey: String = "",
     val azureKey: String = "",
@@ -108,17 +186,24 @@ data class TtsSettings(
     fun keyOf(vendor: TtsVendor): String = when (vendor) {
         TtsVendor.Qwen -> qwenApiKey
         TtsVendor.Doubao -> doubaoApiKey
+        TtsVendor.Tencent -> tencentSecretKey
         TtsVendor.Gemini -> geminiKey
         TtsVendor.OpenAi -> openAiKey
         TtsVendor.Azure -> azureKey
     }
 
+    fun fieldsOf(vendor: TtsVendor): Map<String, String> = vendor.readFields(this)
+
     fun ready(vendor: TtsVendor): Boolean = when (vendor) {
+        TtsVendor.Tencent ->
+            tencentAppId.isNotBlank() && tencentSecretId.isNotBlank() && tencentSecretKey.isNotBlank()
         TtsVendor.Azure -> azureKey.isNotBlank() && azureRegion.isNotBlank()
         else -> keyOf(vendor).isNotBlank()
     }
 
     val ready: Boolean get() = provider?.let(::ready) == true
+
+    val resolvedProvider: TtsVendor? get() = provider?.takeIf(::ready)
 
     fun voiceOf(vendor: TtsVendor): String =
         voices[vendor]?.takeIf { TtsVoiceCatalog.isKnown(vendor, it) }
@@ -129,10 +214,18 @@ data class TtsSettings(
     fun withKey(vendor: TtsVendor, key: String): TtsSettings = when (vendor) {
         TtsVendor.Qwen -> copy(qwenApiKey = key.trim())
         TtsVendor.Doubao -> copy(doubaoApiKey = key.trim())
+        TtsVendor.Tencent -> copy(tencentSecretKey = key.trim())
         TtsVendor.Gemini -> copy(geminiKey = key.trim())
         TtsVendor.OpenAi -> copy(openAiKey = key.trim())
         TtsVendor.Azure -> copy(azureKey = key.trim())
     }
+
+    fun withTencent(appId: String, secretId: String, secretKey: String): TtsSettings =
+        copy(
+            tencentAppId = appId.trim(),
+            tencentSecretId = secretId.trim(),
+            tencentSecretKey = secretKey.trim(),
+        )
 
     fun withAzure(key: String, region: String): TtsSettings =
         copy(azureKey = key.trim(), azureRegion = region.trim())
@@ -140,8 +233,17 @@ data class TtsSettings(
     fun withVoice(vendor: TtsVendor, voice: String): TtsSettings =
         copy(voices = voices + (vendor to voice))
 
-    fun apply(vendor: TtsVendor, values: Map<String, String>, voice: String): TtsSettings {
+    fun apply(
+        vendor: TtsVendor,
+        values: Map<String, String>,
+        voice: String = voiceOf(vendor),
+    ): TtsSettings {
         val updated = when (vendor) {
+            TtsVendor.Tencent -> withTencent(
+                appId = values["appId"].orEmpty(),
+                secretId = values["secretId"].orEmpty(),
+                secretKey = values["secretKey"].orEmpty(),
+            )
             TtsVendor.Azure -> withAzure(values["key"].orEmpty(), values["region"].orEmpty())
             else -> withKey(vendor, values["key"].orEmpty())
         }
@@ -155,6 +257,7 @@ data class TtsSettings(
 
     fun cleared(vendor: TtsVendor): TtsSettings {
         val rest = when (vendor) {
+            TtsVendor.Tencent -> copy(tencentAppId = "", tencentSecretId = "", tencentSecretKey = "")
             TtsVendor.Azure -> copy(azureKey = "", azureRegion = "")
             else -> withKey(vendor, "")
         }
@@ -171,6 +274,7 @@ object TtsVoiceCatalog {
     fun voices(vendor: TtsVendor): List<VoiceOption> = when (vendor) {
         TtsVendor.Qwen -> QWEN
         TtsVendor.Doubao -> DOUBAO
+        TtsVendor.Tencent -> TENCENT
         TtsVendor.Gemini -> GEMINI
         TtsVendor.OpenAi -> OPENAI
         TtsVendor.Azure -> AZURE
@@ -198,6 +302,19 @@ object TtsVoiceCatalog {
         VoiceOption("zh_female_xiaohe_uranus_bigtts", "女声 · 温柔自然，长对话陪伴", name = "小何", group = DOUBAO_GROUP),
         VoiceOption("zh_male_m191_uranus_bigtts", "男声 · 沉稳清晰，讲解叙事", name = "云舟", group = DOUBAO_GROUP),
         VoiceOption("en_male_tim_uranus_bigtts", "英文男声 · 自然地道，英语对练", name = "Tim", group = DOUBAO_GROUP),
+    )
+
+    private const val TENCENT_V2_GROUP = "超自然大模型 2.0"
+    private const val TENCENT_V1_GROUP = "超自然大模型"
+    private const val TENCENT_LLM_GROUP = "大模型音色"
+    private val TENCENT: List<VoiceOption> = listOf(
+        VoiceOption("402000", "聊天女声 · 中英双语，自然口语", name = "云晓芙", default = true, group = TENCENT_V2_GROUP),
+        VoiceOption("402001", "温柔女声 · 中英双语，甜美陪伴", name = "云小团", group = TENCENT_V2_GROUP),
+        VoiceOption("402002", "磁性男声 · 中英双语，沉稳交流", name = "云大围", group = TENCENT_V2_GROUP),
+        VoiceOption("502001", "聊天女声 · 中英双语，柔和日常", name = "智小柔", group = TENCENT_V1_GROUP),
+        VoiceOption("502003", "聊天女声 · 中英双语，清晰明快", name = "智小敏", group = TENCENT_V1_GROUP),
+        VoiceOption("501000", "阅读男声 · 中英双语，沉稳讲解", name = "智斌", group = TENCENT_LLM_GROUP),
+        VoiceOption("601000", "多情感女声 · 中英双语", name = "爱小溪", group = TENCENT_LLM_GROUP),
     )
 
     private const val GEMINI_GROUP = "预置音色"

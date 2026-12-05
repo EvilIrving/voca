@@ -86,10 +86,109 @@ object Pcm {
         return out
     }
 
+    /**
+     * 剥离 RIFF/WAVE 容器头并归一化为播放链路需要的 16 位单声道 PCM；
+     * 供应商常在 fmt 与 data 之间夹带 LIST/fact 子块，必须逐块扫描而不能写死 44 字节偏移。
+     */
+    fun extractWavPcm(bytes: ByteArray): ByteArray? {
+        if (bytes.size < WAV_HEADER_BYTES) return null
+        if (!matchAscii(bytes, 0, "RIFF") || !matchAscii(bytes, 8, "WAVE")) return null
+
+        var hasFmt = false
+        var audioFormat = -1
+        var channels = -1
+        var sampleRate = -1
+        var bitsPerSample = -1
+        var dataStart = -1
+        var dataLen = -1
+
+        var offset = 12
+        while (offset + 8 <= bytes.size) {
+            val chunkSize = readUIntLe(bytes, offset + 4)
+            val chunkStart = offset + 8
+            val available = (bytes.size - chunkStart).toLong()
+            when {
+                matchAscii(bytes, offset, "fmt ") -> {
+                    if (chunkSize < 16L || available < 16L) return null
+                    audioFormat = readUShortLe(bytes, chunkStart)
+                    channels = readUShortLe(bytes, chunkStart + 2)
+                    sampleRate = readUIntLe(bytes, chunkStart + 4).toInt()
+                    bitsPerSample = readUShortLe(bytes, chunkStart + 14)
+                    hasFmt = true
+                }
+                matchAscii(bytes, offset, "data") -> {
+                    dataStart = chunkStart
+                    dataLen = minOf(chunkSize, available).toInt()
+                }
+            }
+            val padded = chunkSize + (chunkSize and 1L)
+            if (padded > available) break
+            offset = (chunkStart + padded).toInt()
+        }
+
+        if (!hasFmt || dataStart < 0) return null
+        if (audioFormat != 1 || bitsPerSample != 16 || (channels != 1 && channels != 2) || sampleRate <= 0) {
+            return null
+        }
+        if (dataLen <= 0) return ByteArray(0)
+
+        val mono = if (channels == 2) {
+            val frameBytes = dataLen - (dataLen % 4)
+            if (frameBytes <= 0) return ByteArray(0)
+            downmixStereo16(bytes, dataStart, frameBytes)
+        } else {
+            val evenBytes = dataLen and 1.inv()
+            if (evenBytes <= 0) return ByteArray(0)
+            bytes.copyOfRange(dataStart, dataStart + evenBytes)
+        }
+        return if (sampleRate == UPLINK_RATE) uplinkBytesToDownlink(mono) else mono
+    }
+
     fun encodeBase64(bytes: ByteArray): String = Base64.getEncoder().encodeToString(bytes)
 
     /** 解码用 MIME 解码器，服务端把行宽折过也能吃下。 */
     fun decodeBase64(text: String): ByteArray = Base64.getMimeDecoder().decode(text)
+
+    private fun downmixStereo16(src: ByteArray, offset: Int, frameBytes: Int): ByteArray {
+        val frames = frameBytes / 4
+        val out = ByteArray(frames * 2)
+        for (i in 0 until frames) {
+            val base = offset + i * 4
+            val left = readShortLe(src, base).toInt()
+            val right = readShortLe(src, base + 2).toInt()
+            val avg = ((left + right) / 2).coerceIn(MIN_SAMPLE, MAX_SAMPLE)
+            writeShortLe(out, i * 2, avg)
+        }
+        return out
+    }
+
+    private fun matchAscii(src: ByteArray, offset: Int, text: String): Boolean {
+        if (offset + text.length > src.size) return false
+        for (i in text.indices) {
+            if (src[offset + i] != text[i].code.toByte()) return false
+        }
+        return true
+    }
+
+    private fun readShortLe(src: ByteArray, offset: Int): Short {
+        val low = src[offset].toInt() and 0xFF
+        val high = (src[offset + 1].toInt() and 0xFF) shl 8
+        return (low or high).toShort()
+    }
+
+    private fun readUShortLe(src: ByteArray, offset: Int): Int {
+        val low = src[offset].toInt() and 0xFF
+        val high = (src[offset + 1].toInt() and 0xFF) shl 8
+        return low or high
+    }
+
+    private fun readUIntLe(src: ByteArray, offset: Int): Long {
+        val b0 = src[offset].toLong() and 0xFFL
+        val b1 = (src[offset + 1].toLong() and 0xFFL) shl 8
+        val b2 = (src[offset + 2].toLong() and 0xFFL) shl 16
+        val b3 = (src[offset + 3].toLong() and 0xFFL) shl 24
+        return b0 or b1 or b2 or b3
+    }
 
     private fun writeAscii(dst: ByteArray, offset: Int, text: String) {
         for (i in text.indices) dst[offset + i] = text[i].code.toByte()

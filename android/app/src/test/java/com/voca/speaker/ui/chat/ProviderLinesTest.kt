@@ -26,12 +26,12 @@ import org.junit.Test
 class ProviderLinesTest {
 
     @Test
-    fun `语音识别四行，第二行是默认模型名`() {
+    fun `语音识别五行，第二行是默认模型名`() {
         val lines = group(AppSettings(), ProviderGroup.Asr)
 
-        assertEquals(listOf("qwen", "doubao", "gemini", "openai"), lines.map { it.key })
+        assertEquals(listOf("qwen", "doubao", "tencent", "gemini", "openai"), lines.map { it.key })
         assertEquals(
-            listOf("qwen3-asr-flash", "volc.bigasr.auc_turbo", "gemini-3.5-transcribe-live", "gpt-4o-mini-transcribe"),
+            listOf("qwen3-asr-flash", "volc.bigasr.auc_turbo", "16k_zh_large", "gemini-3.5-transcribe", "gpt-4o-transcribe"),
             lines.map { it.detail },
         )
         assertTrue(lines.none { it.configured })
@@ -39,15 +39,17 @@ class ProviderLinesTest {
     }
 
     @Test
-    fun `语音合成五行，第二行带当前音色展示名与模型名`() {
+    fun `语音合成六行，第二行带当前音色展示名与模型名`() {
         val tts = TtsSettings(qwenApiKey = "sk-qwen", doubaoApiKey = "db-key")
             .withVoice(TtsVendor.Doubao, "zh_female_xiaohe_uranus_bigtts")
             .select(TtsVendor.Doubao)
         val lines = group(AppSettings(tts = tts), ProviderGroup.Tts)
 
-        assertEquals(listOf("qwen", "doubao", "gemini", "openai", "azure"), lines.map { it.key })
+        assertEquals(listOf("qwen", "doubao", "tencent", "gemini", "openai", "azure"), lines.map { it.key })
         assertEquals(listOf("doubao"), lines.filter { it.active }.map { it.key })
         assertTrue(lines.first { it.key == "doubao" }.detail.startsWith("小何"))
+        assertTrue(lines.first { it.key == "gemini" }.detail.endsWith("gemini-3.8-flash-tts"))
+        assertTrue(lines.first { it.key == "tencent" }.detail.startsWith("云晓芙"))
         assertTrue(lines.first { it.key == "qwen" }.configured)
         assertFalse(lines.first { it.key == "gemini" }.configured)
     }

@@ -1,14 +1,25 @@
 package com.voca.speaker.data.speech
 
 import com.voca.speaker.audio.Pcm
+import com.voca.speaker.data.ProviderFault
+import com.voca.speaker.domain.TtsSettings
+import com.voca.speaker.domain.TtsVendor
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import okio.Buffer
+import okio.ByteString
+import okio.ByteString.Companion.toByteString
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -49,11 +60,194 @@ class SpeechSynthesizerWireTest {
     }
 
     @Test
-    fun `Gemini TTS 提取 inlineData 中的 24kHz PCM`() {
+    fun `Gemini 3_8 TTS 走最新模型端点并剥离 audio_wav 容器头同时兼容裸 PCM`() {
+        val req = GeminiRestTts.buildRequest("AIza-tts", "Aoede", "Hello!")
+        assertEquals(
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-tts:generateContent?key=AIza-tts",
+            req.url.toString(),
+        )
+
         val pcm = byteArrayOf(10, 20, 30, 40)
-        val b64 = Pcm.encodeBase64(pcm)
-        val raw = """{"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"audio/L16;codec=pcm;rate=24000","data":"$b64"}}]}}]}"""
-        assertArrayEquals(pcm, GeminiRestTts.extractPcm(raw))
+        val rawResp = """{"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"audio/L16;codec=pcm;rate=24000","data":"${Pcm.encodeBase64(pcm)}"}}]}}]}"""
+        assertArrayEquals(pcm, GeminiRestTts.extractPcm(rawResp))
+
+        val wav = Pcm.wavBytes(pcm, sampleRate = Pcm.DOWNLINK_RATE, channels = 1)
+        val wavResp = """{"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"audio/wav","data":"${Pcm.encodeBase64(wav)}"}}]}}]}"""
+        assertArrayEquals(pcm, GeminiRestTts.extractPcm(wavResp))
+
+        val emptyWav = Pcm.wavBytes(ByteArray(0), sampleRate = Pcm.DOWNLINK_RATE, channels = 1)
+        val emptyResp = """{"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"audio/wav","data":"${Pcm.encodeBase64(emptyWav)}"}}]}}]}"""
+        assertEquals(0, GeminiRestTts.extractPcm(emptyResp)!!.size)
+    }
+
+    @Test
+    fun `腾讯云双向流式 TTS 签名原串、连接地址与控制帧符合 stream_wsv2 规范`() {
+        val now = 1_700_000_000L
+        val sessionId = "sess-42"
+        val origin = tencentTtsSignOrigin(
+            appId = "1300000001",
+            secretId = "AKID-tts",
+            voiceType = "502003",
+            sessionId = sessionId,
+            nowSeconds = now,
+        )
+        assertEquals(
+            "GETtts.cloud.tencent.com/stream_wsv2?" +
+                "Action=TextToStreamAudioWSv2&AppId=1300000001&Codec=pcm&Expired=1700003600&" +
+                "SampleRate=24000&SecretId=AKID-tts&SessionId=sess-42&Timestamp=1700000000&VoiceType=502003",
+            origin,
+        )
+
+        val url = tencentTtsUrl(
+            appId = "1300000001",
+            secretId = "AKID-tts",
+            secretKey = "secret-tts",
+            voiceType = "502003",
+            sessionId = sessionId,
+            nowSeconds = now,
+        )
+        val expectedSig = encodeTencentQueryValue(tencentHmacSha1("secret-tts", origin))
+        assertEquals(
+            "wss://tts.cloud.tencent.com/stream_wsv2?" +
+                "Action=TextToStreamAudioWSv2&AppId=1300000001&Codec=pcm&Expired=1700003600&" +
+                "SampleRate=24000&SecretId=AKID-tts&SessionId=sess-42&Timestamp=1700000000&VoiceType=502003&" +
+                "Signature=$expectedSig",
+            url,
+        )
+        assertFalse(url.contains("+"))
+
+        val synth = json.parseToJsonElement(tencentSynthesisFrame(sessionId, "Hello!", "msg-1")).jsonObject
+        assertEquals(sessionId, synth["session_id"]!!.jsonPrimitive.content)
+        assertEquals("msg-1", synth["message_id"]!!.jsonPrimitive.content)
+        assertEquals("ACTION_SYNTHESIS", synth["action"]!!.jsonPrimitive.content)
+        assertEquals("Hello!", synth["data"]!!.jsonPrimitive.content)
+
+        val complete = json.parseToJsonElement(tencentCompleteFrame(sessionId)).jsonObject
+        assertEquals(sessionId, complete["session_id"]!!.jsonPrimitive.content)
+        assertEquals("ACTION_COMPLETE", complete["action"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `腾讯云流式 TTS 握手前缓冲文本、握手后直发、对齐二进制音频并按 final 收尾`() = runBlocking {
+        val sentFrames = mutableListOf<String>()
+        lateinit var capturedListener: WebSocketListener
+        lateinit var fakeSocket: WebSocket
+        var closedCode: Int? = null
+
+        val tts = TencentRealtimeTts(
+            appId = "1300000001",
+            secretId = "AKID-tts",
+            secretKey = "secret-tts",
+            voiceType = "502003",
+            client = OkHttpClient(),
+            openSocket = { _, listener ->
+                capturedListener = listener
+                fakeSocket = fakeWebSocket(
+                    onSendText = { frame ->
+                        sentFrames += frame
+                        val obj = json.parseToJsonElement(frame).jsonObject
+                        if (obj["action"]?.jsonPrimitive?.content == "ACTION_COMPLETE") {
+                            capturedListener.onMessage(this, """{"code":0,"final":1}""")
+                        }
+                        true
+                    },
+                    onClose = { code, _ ->
+                        closedCode = code
+                        true
+                    },
+                )
+                fakeSocket
+            },
+        )
+
+        val audioChunks = mutableListOf<ByteArray>()
+        val session = tts.openStream { audioChunks += it }
+        session.pushText("**Hello** ")
+        assertTrue("握手 ready 之前不应发送合成帧", sentFrames.isEmpty())
+
+        capturedListener.onMessage(fakeSocket, """{"code":0,"ready":1}""")
+        assertEquals(1, sentFrames.size)
+        val firstFrame = json.parseToJsonElement(sentFrames[0]).jsonObject
+        assertEquals("ACTION_SYNTHESIS", firstFrame["action"]!!.jsonPrimitive.content)
+        assertEquals("Hello ", firstFrame["data"]!!.jsonPrimitive.content)
+
+        session.pushText("world!")
+        assertEquals(2, sentFrames.size)
+        assertEquals("world!", json.parseToJsonElement(sentFrames[1]).jsonObject["data"]!!.jsonPrimitive.content)
+
+        capturedListener.onMessage(fakeSocket, byteArrayOf(1, 2, 3).toByteString())
+        capturedListener.onMessage(fakeSocket, byteArrayOf(4, 5, 6).toByteString())
+
+        val result = session.finish()
+        assertEquals(TtsResult.Done, result)
+        assertEquals(3, sentFrames.size)
+        assertEquals("ACTION_COMPLETE", json.parseToJsonElement(sentFrames[2]).jsonObject["action"]!!.jsonPrimitive.content)
+        assertEquals(1000, closedCode)
+        assertTrue(audioChunks.all { it.size % 2 == 0 })
+        assertArrayEquals(byteArrayOf(1, 2, 3, 4, 5, 6), audioChunks.fold(ByteArray(0)) { acc, b -> acc + b })
+    }
+
+    @Test
+    fun `腾讯云流式 TTS 握手报错或提前断连立即返回失败，cancel 立即中止`() = runBlocking {
+        lateinit var errListener: WebSocketListener
+        lateinit var errSocket: WebSocket
+        val errTts = TencentRealtimeTts(
+            appId = "1300000001",
+            secretId = "AKID",
+            secretKey = "SEC",
+            voiceType = "502003",
+            client = OkHttpClient(),
+            openSocket = { _, listener ->
+                errListener = listener
+                errSocket = fakeWebSocket()
+                errSocket
+            },
+        )
+        val errSession = errTts.openStream {}
+        errListener.onMessage(errSocket, """{"code":4002,"message":"auth failed"}""")
+        assertEquals(TtsResult.Failed("语音合成：${ProviderFault.Key}"), errSession.finish())
+
+        lateinit var closedListener: WebSocketListener
+        lateinit var closedSocket: WebSocket
+        val closedTts = TencentRealtimeTts(
+            appId = "1300000001",
+            secretId = "AKID",
+            secretKey = "SEC",
+            voiceType = "502003",
+            client = OkHttpClient(),
+            openSocket = { _, listener ->
+                closedListener = listener
+                closedSocket = fakeWebSocket()
+                closedSocket
+            },
+        )
+        val closedSession = closedTts.openStream {}
+        closedListener.onClosed(closedSocket, 1000, "premature")
+        assertTrue(closedSession.finish() is TtsResult.Failed)
+
+        var cancelled = false
+        val cancelTts = TencentRealtimeTts(
+            appId = "1300000001",
+            secretId = "AKID",
+            secretKey = "SEC",
+            voiceType = "502003",
+            client = OkHttpClient(),
+            openSocket = { _, _ -> fakeWebSocket(onCancel = { cancelled = true }) },
+        )
+        val cancelSession = cancelTts.openStream {}
+        cancelSession.cancel()
+        assertTrue(cancelled)
+        assertEquals(TtsResult.Done, cancelSession.finish())
+    }
+
+    @Test
+    fun `SpeechSynthesizerFactory 正确装配腾讯云语音合成`() {
+        val partial = TtsSettings(tencentAppId = "1300000001", tencentSecretId = "AKID")
+            .select(TtsVendor.Tencent)
+        assertNull(SpeechSynthesizerFactory.create(partial))
+
+        val ready = partial.withTencent("1300000001", "AKID", "SEC").select(TtsVendor.Tencent)
+        assertTrue(SpeechSynthesizerFactory.create(ready) is TencentRealtimeTts)
     }
 
     @Test
@@ -98,9 +292,22 @@ class SpeechSynthesizerWireTest {
         assertArrayEquals(byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12), flat)
     }
 
-    private fun bodyOf(request: okhttp3.Request): String {
+    private fun bodyOf(request: Request): String {
         val buffer = Buffer()
         request.body?.writeTo(buffer)
         return buffer.readUtf8()
+    }
+
+    private fun fakeWebSocket(
+        onSendText: WebSocket.(String) -> Boolean = { true },
+        onClose: (Int, String?) -> Boolean = { _, _ -> true },
+        onCancel: () -> Unit = {},
+    ): WebSocket = object : WebSocket {
+        override fun request(): Request = Request.Builder().url("https://example.com").build()
+        override fun queueSize(): Long = 0L
+        override fun send(text: String): Boolean = onSendText(text)
+        override fun send(bytes: ByteString): Boolean = true
+        override fun close(code: Int, reason: String?): Boolean = onClose(code, reason)
+        override fun cancel() = onCancel()
     }
 }
