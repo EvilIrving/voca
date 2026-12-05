@@ -26,21 +26,21 @@ class SettingsRowsTest {
     @Test
     fun `语音合成存一家切过去，别家凭据与音色原样留着`() {
         val withQwen = AppSettings().let {
-            it.copy(tts = it.tts.apply(TtsVendor.Qwen, mapOf("key" to " sk-qwen "), "Serena"))
+            it.copy(tts = it.tts.apply(TtsVendor.Qwen, mapOf("key" to " sk-qwen "), "longanlingxin_v3.1"))
         }
         assertEquals(TtsVendor.Qwen, withQwen.tts.provider)
         assertEquals("sk-qwen", withQwen.tts.qwenApiKey)
-        assertEquals("Serena", withQwen.tts.voice)
+        assertEquals("longanlingxin_v3.1", withQwen.tts.voice)
 
         val withDoubao = withQwen.let {
-            it.copy(tts = it.tts.apply(TtsVendor.Doubao, mapOf("key" to "db-key"), "zh_female_xiaohe_uranus_bigtts"))
+            it.copy(tts = it.tts.apply(TtsVendor.Doubao, mapOf("key" to "db-key"), "multi_female_xiaohe_taiwan_v3_uranus_bigtts"))
         }
         assertEquals(TtsVendor.Doubao, withDoubao.tts.provider)
         assertEquals("sk-qwen", withDoubao.tts.qwenApiKey)
-        assertEquals("zh_female_xiaohe_uranus_bigtts", withDoubao.tts.voice)
+        assertEquals("multi_female_xiaohe_taiwan_v3_uranus_bigtts", withDoubao.tts.voice)
 
         val back = withDoubao.let { it.copy(tts = it.tts.select(TtsVendor.Qwen)) }
-        assertEquals("Serena", back.tts.voice)
+        assertEquals("longanlingxin_v3.1", back.tts.voice)
     }
 
     @Test

@@ -29,23 +29,39 @@ class SpeechSettingsTest {
     }
 
     @Test
-    fun `语音合成按供应商隔离凭据与音色并支持 Azure 双字段`() {
-        val qwen = TtsSettings().apply(TtsVendor.Qwen, mapOf("key" to "sk-qwen"), "Serena")
+    fun `语音合成按供应商隔离凭据与音色，目录外旧音色自动回落默认项`() {
+        val qwen = TtsSettings().apply(TtsVendor.Qwen, mapOf("key" to "sk-qwen"), "longanlingxin_v3.1")
         assertEquals(TtsVendor.Qwen, qwen.provider)
-        assertEquals("Serena", qwen.voice)
+        assertEquals("longanlingxin_v3.1", qwen.voice)
 
-        val azurePartial = qwen.apply(TtsVendor.Azure, mapOf("key" to "az-key", "region" to ""), "en-US-AvaMultilingualNeural")
+        val azurePartial = qwen.apply(
+            TtsVendor.Azure,
+            mapOf("key" to "az-key", "region" to ""),
+            "en-US-Ava:DragonHDLatestNeural",
+        )
         assertEquals("Azure 缺少区域时不能抢占生效位", TtsVendor.Qwen, azurePartial.provider)
         assertFalse(azurePartial.ready(TtsVendor.Azure))
 
         val azureReady = azurePartial.apply(
             TtsVendor.Azure,
             mapOf("key" to "az-key", "region" to "eastasia"),
-            "en-US-AndrewMultilingualNeural",
+            "en-US-Andrew:DragonHDLatestNeural",
         )
         assertEquals(TtsVendor.Azure, azureReady.provider)
-        assertEquals("en-US-AndrewMultilingualNeural", azureReady.voice)
-        assertEquals("Serena", azureReady.voiceOf(TtsVendor.Qwen))
+        assertEquals("en-US-Andrew:DragonHDLatestNeural", azureReady.voice)
+        assertEquals("longanlingxin_v3.1", azureReady.voiceOf(TtsVendor.Qwen))
+
+        // 目录外旧音色直接回落到各家最新默认音色。
+        val stale = TtsSettings(
+            voices = mapOf(
+                TtsVendor.Qwen to "Serena",
+                TtsVendor.Doubao to "zh_female_vv_uranus_bigtts",
+                TtsVendor.Azure to "en-US-AndrewMultilingualNeural",
+            ),
+        )
+        assertEquals("longanhuan_v3.1", stale.voiceOf(TtsVendor.Qwen))
+        assertEquals("multi_female_lisa_v3_uranus_bigtts", stale.voiceOf(TtsVendor.Doubao))
+        assertEquals("en-US-Ava:DragonHDLatestNeural", stale.voiceOf(TtsVendor.Azure))
     }
 
     @Test
@@ -55,12 +71,11 @@ class SpeechSettingsTest {
             assertTrue("${vendor.name} 音色清单不能为空", voices.isNotEmpty())
             assertTrue(TtsVoiceCatalog.isKnown(vendor, TtsVoiceCatalog.defaultId(vendor)))
         }
-        assertEquals("vivi", TtsVoiceCatalog.displayName(TtsVendor.Doubao, "zh_female_vv_uranus_bigtts"))
-        assertEquals("小何", TtsVoiceCatalog.displayName(TtsVendor.Doubao, "zh_female_xiaohe_uranus_bigtts"))
+        assertEquals("Lisa", TtsVoiceCatalog.displayName(TtsVendor.Doubao, "multi_female_lisa_v3_uranus_bigtts"))
+        assertEquals("小何", TtsVoiceCatalog.displayName(TtsVendor.Doubao, "multi_female_xiaohe_taiwan_v3_uranus_bigtts"))
         assertEquals("402000", TtsVoiceCatalog.defaultId(TtsVendor.Tencent))
         assertEquals("云晓芙", TtsVoiceCatalog.displayName(TtsVendor.Tencent, "402000"))
-        assertEquals("智斌", TtsVoiceCatalog.displayName(TtsVendor.Tencent, "501000"))
-        assertEquals("爱小溪", TtsVoiceCatalog.displayName(TtsVendor.Tencent, "601000"))
+        assertEquals("云大围", TtsVoiceCatalog.displayName(TtsVendor.Tencent, "402002"))
     }
 
     @Test
@@ -69,11 +84,11 @@ class SpeechSettingsTest {
             listOf(AsrVendor.Qwen, AsrVendor.Doubao, AsrVendor.Tencent, AsrVendor.Gemini, AsrVendor.OpenAi),
             AsrVendor.entries,
         )
-        assertEquals("qwen3-asr-flash", AsrVendor.Qwen.defaultModel)
-        assertEquals("volc.bigasr.auc_turbo", AsrVendor.Doubao.defaultModel)
-        assertEquals("16k_zh_large", AsrVendor.Tencent.defaultModel)
+        assertEquals("qwen-audio-3.1-asr-flash", AsrVendor.Qwen.defaultModel)
+        assertEquals("volc.seedasr.auc", AsrVendor.Doubao.defaultModel)
+        assertEquals("Hy-ASR-3.0-preview", AsrVendor.Tencent.defaultModel)
         assertEquals("gemini-3.5-transcribe", AsrVendor.Gemini.defaultModel)
-        assertEquals("gpt-4o-transcribe", AsrVendor.OpenAi.defaultModel)
+        assertEquals("gpt-transcribe", AsrVendor.OpenAi.defaultModel)
 
         assertEquals(
             listOf(
@@ -86,11 +101,12 @@ class SpeechSettingsTest {
             ),
             TtsVendor.entries,
         )
-        assertEquals("qwen3-tts-flash-realtime", TtsVendor.Qwen.defaultModel)
-        assertEquals("seed-tts-2.0", TtsVendor.Doubao.defaultModel)
+        assertEquals("qwen-audio-3.1-tts-flash", TtsVendor.Qwen.defaultModel)
+        assertEquals("doubao-seed-tts-3.0", TtsVendor.Doubao.defaultModel)
         assertEquals("stream_wsv2", TtsVendor.Tencent.defaultModel)
         assertEquals("gemini-3.8-flash-tts", TtsVendor.Gemini.defaultModel)
-        assertEquals("gpt-4o-mini-tts", TtsVendor.OpenAi.defaultModel)
+        assertEquals("gpt-realtime-2.1-mini", TtsVendor.OpenAi.defaultModel)
+        assertEquals("en-US-Ava:DragonHDLatestNeural", TtsVendor.Azure.defaultModel)
     }
 
     @Test
@@ -129,7 +145,7 @@ class SpeechSettingsTest {
 
     @Test
     fun `腾讯云语音合成三字段齐备才就绪并独立保存音色`() {
-        val base = TtsSettings().apply(TtsVendor.Qwen, mapOf("key" to "sk-qwen"), "Cherry")
+        val base = TtsSettings().apply(TtsVendor.Qwen, mapOf("key" to "sk-qwen"), "longanhuan_v3.1")
         assertEquals(
             listOf(SpeechCredentialField.AppId, SpeechCredentialField.SecretId, SpeechCredentialField.SecretKey),
             TtsVendor.Tencent.fields,
@@ -138,7 +154,7 @@ class SpeechSettingsTest {
         val partial = base.apply(
             TtsVendor.Tencent,
             mapOf("appId" to "1300000001", "secretId" to "", "secretKey" to "secret-key"),
-            "501000",
+            "402002",
         )
         assertFalse(partial.ready(TtsVendor.Tencent))
         assertEquals(TtsVendor.Qwen, partial.resolvedProvider)
@@ -146,11 +162,11 @@ class SpeechSettingsTest {
         val ready = partial.apply(
             TtsVendor.Tencent,
             mapOf("appId" to " 1300000001 ", "secretId" to " AKID-tts ", "secretKey" to " sec-tts "),
-            "501000",
+            "402002",
         )
         assertTrue(ready.ready(TtsVendor.Tencent))
         assertEquals(TtsVendor.Tencent, ready.resolvedProvider)
-        assertEquals("501000", ready.voice)
+        assertEquals("402002", ready.voice)
         assertEquals(
             mapOf("appId" to "1300000001", "secretId" to "AKID-tts", "secretKey" to "sec-tts"),
             ready.fieldsOf(TtsVendor.Tencent),
@@ -159,6 +175,6 @@ class SpeechSettingsTest {
         val cleared = ready.cleared(TtsVendor.Tencent)
         assertFalse(cleared.ready(TtsVendor.Tencent))
         assertEquals(TtsVendor.Qwen, cleared.resolvedProvider)
-        assertEquals("Cherry", cleared.voice)
+        assertEquals("longanhuan_v3.1", cleared.voice)
     }
 }

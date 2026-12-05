@@ -33,8 +33,8 @@ class SpeechSettingsStoreTest {
     fun `语音识别与语音合成凭据与音色写入后原样读出`() {
         val asr = AsrSettings(qwenApiKey = "sk-qwen", doubaoApiKey = "db-key").select(AsrVendor.Doubao)
         val tts = TtsSettings(qwenApiKey = "sk-qwen", doubaoApiKey = "db-key")
-            .withVoice(TtsVendor.Qwen, "Ethan")
-            .withVoice(TtsVendor.Doubao, "zh_female_xiaohe_uranus_bigtts")
+            .withVoice(TtsVendor.Qwen, "xunanchuan_v3.1")
+            .withVoice(TtsVendor.Doubao, "multi_female_xiaohe_taiwan_v3_uranus_bigtts")
             .select(TtsVendor.Qwen)
 
         prefs.edit().putAsr(asr).putTts(tts).commit()
@@ -46,8 +46,8 @@ class SpeechSettingsStoreTest {
 
         val loadedTts = readTts(prefs)
         assertEquals(TtsVendor.Qwen, loadedTts.provider)
-        assertEquals("Ethan", loadedTts.voice)
-        assertEquals("zh_female_xiaohe_uranus_bigtts", loadedTts.voiceOf(TtsVendor.Doubao))
+        assertEquals("xunanchuan_v3.1", loadedTts.voice)
+        assertEquals("multi_female_xiaohe_taiwan_v3_uranus_bigtts", loadedTts.voiceOf(TtsVendor.Doubao))
     }
 
     @Test

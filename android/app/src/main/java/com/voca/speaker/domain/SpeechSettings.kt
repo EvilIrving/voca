@@ -27,11 +27,11 @@ data class VoiceOption(
 
 /** 语音识别供应商：松手后把整段录音转成文字。 */
 enum class AsrVendor(val label: String, val defaultModel: String) {
-    Qwen("千问语音识别", "qwen3-asr-flash"),
-    Doubao("豆包语音识别", "volc.bigasr.auc_turbo"),
-    Tencent("腾讯云语音识别", "16k_zh_large"),
+    Qwen("千问语音识别", "qwen-audio-3.1-asr-flash"),
+    Doubao("豆包语音识别", "volc.seedasr.auc"),
+    Tencent("腾讯云语音识别", "Hy-ASR-3.0-preview"),
     Gemini("Gemini 语音识别", "gemini-3.5-transcribe"),
-    OpenAi("OpenAI 语音识别", "gpt-4o-transcribe");
+    OpenAi("OpenAI 语音识别", "gpt-transcribe");
 
     val key: String get() = name.lowercase()
 
@@ -135,12 +135,12 @@ data class AsrSettings(
 
 /** 语音合成供应商：把回复文字实时合成 24kHz 音频并支持例句/改写朗读。 */
 enum class TtsVendor(val label: String, val defaultModel: String) {
-    Qwen("千问语音合成", "qwen3-tts-flash-realtime"),
-    Doubao("豆包语音合成", "seed-tts-2.0"),
+    Qwen("千问语音合成", "qwen-audio-3.1-tts-flash"),
+    Doubao("豆包语音合成", "doubao-seed-tts-3.0"),
     Tencent("腾讯云语音合成", "stream_wsv2"),
     Gemini("Gemini 语音合成", "gemini-3.8-flash-tts"),
-    OpenAi("OpenAI 语音合成", "gpt-4o-mini-tts"),
-    Azure("微软 Azure 语音合成", "en-US-AvaMultilingualNeural");
+    OpenAi("OpenAI 语音合成", "gpt-realtime-2.1-mini"),
+    Azure("微软 Azure 语音合成", "en-US-Ava:DragonHDLatestNeural");
 
     val key: String get() = name.lowercase()
 
@@ -206,8 +206,7 @@ data class TtsSettings(
     val resolvedProvider: TtsVendor? get() = provider?.takeIf(::ready)
 
     fun voiceOf(vendor: TtsVendor): String =
-        voices[vendor]?.takeIf { TtsVoiceCatalog.isKnown(vendor, it) }
-            ?: TtsVoiceCatalog.defaultId(vendor)
+        TtsVoiceCatalog.resolve(vendor, voices[vendor])
 
     val voice: String get() = provider?.let(::voiceOf).orEmpty()
 
@@ -285,36 +284,37 @@ object TtsVoiceCatalog {
 
     fun isKnown(vendor: TtsVendor, id: String): Boolean = voices(vendor).any { it.id == id }
 
+    /** 目录内音色原样保留，未命中时回落到该供应商默认音色。 */
+    fun resolve(vendor: TtsVendor, id: String?): String {
+        val raw = id?.trim().orEmpty()
+        return raw.takeIf { isKnown(vendor, it) } ?: defaultId(vendor)
+    }
+
     fun displayName(vendor: TtsVendor, id: String): String =
         voices(vendor).firstOrNull { it.id == id }?.name ?: id
 
-    private const val QWEN_GROUP = "实时多语种"
+    private const val QWEN_GROUP = "Qwen-Audio 3.1"
     private val QWEN: List<VoiceOption> = listOf(
-        VoiceOption("Cherry", "女声 · 中英双语，明亮自然", default = true, group = QWEN_GROUP),
-        VoiceOption("Serena", "女声 · 中英双语，温柔平稳", group = QWEN_GROUP),
-        VoiceOption("Ethan", "男声 · 中英双语，阳光沉稳", group = QWEN_GROUP),
-        VoiceOption("Chelsie", "女声 · 中英双语，轻快活泼", group = QWEN_GROUP),
+        VoiceOption("longanhuan_v3.1", "女声 · 中英双语，明亮自然", name = "龙安环", default = true, group = QWEN_GROUP),
+        VoiceOption("longanlingxin_v3.1", "女声 · 中英双语，温和亲切", name = "龙安灵心", group = QWEN_GROUP),
+        VoiceOption("xunanchuan_v3.1", "男声 · 中英双语，沉稳自然", name = "许南川", group = QWEN_GROUP),
+        VoiceOption("longanyang_v3.1", "男声 · 中英双语，阳光清爽", name = "龙安洋", group = QWEN_GROUP),
     )
 
-    private const val DOUBAO_GROUP = "Seed-TTS 2.0"
+    private const val DOUBAO_GROUP = "Seed-TTS 3.0"
     private val DOUBAO: List<VoiceOption> = listOf(
-        VoiceOption("zh_female_vv_uranus_bigtts", "女声 · 中英双语，日常对话", name = "vivi", default = true, group = DOUBAO_GROUP),
-        VoiceOption("zh_female_xiaohe_uranus_bigtts", "女声 · 温柔自然，长对话陪伴", name = "小何", group = DOUBAO_GROUP),
-        VoiceOption("zh_male_m191_uranus_bigtts", "男声 · 沉稳清晰，讲解叙事", name = "云舟", group = DOUBAO_GROUP),
-        VoiceOption("en_male_tim_uranus_bigtts", "英文男声 · 自然地道，英语对练", name = "Tim", group = DOUBAO_GROUP),
+        VoiceOption("multi_female_lisa_v3_uranus_bigtts", "美式女声 · 陪聊口语，自然地道", name = "Lisa", default = true, group = DOUBAO_GROUP),
+        VoiceOption("multi_male_tim_v3_uranus_bigtts", "美式男声 · 陪聊口语，自然地道", name = "Tim", group = DOUBAO_GROUP),
+        VoiceOption("multi_female_stokie_v3_uranus_bigtts", "英式女声 · 陪聊口语，清晰纯正", name = "Stokie", group = DOUBAO_GROUP),
+        VoiceOption("multi_female_xiaohe_taiwan_v3_uranus_bigtts", "女声 · 中英双语，温柔陪伴", name = "小何", group = DOUBAO_GROUP),
+        VoiceOption("multi_male_m191_v3_uranus_bigtts", "男声 · 中英双语，沉稳清晰", name = "云舟", group = DOUBAO_GROUP),
     )
 
     private const val TENCENT_V2_GROUP = "超自然大模型 2.0"
-    private const val TENCENT_V1_GROUP = "超自然大模型"
-    private const val TENCENT_LLM_GROUP = "大模型音色"
     private val TENCENT: List<VoiceOption> = listOf(
         VoiceOption("402000", "聊天女声 · 中英双语，自然口语", name = "云晓芙", default = true, group = TENCENT_V2_GROUP),
         VoiceOption("402001", "温柔女声 · 中英双语，甜美陪伴", name = "云小团", group = TENCENT_V2_GROUP),
         VoiceOption("402002", "磁性男声 · 中英双语，沉稳交流", name = "云大围", group = TENCENT_V2_GROUP),
-        VoiceOption("502001", "聊天女声 · 中英双语，柔和日常", name = "智小柔", group = TENCENT_V1_GROUP),
-        VoiceOption("502003", "聊天女声 · 中英双语，清晰明快", name = "智小敏", group = TENCENT_V1_GROUP),
-        VoiceOption("501000", "阅读男声 · 中英双语，沉稳讲解", name = "智斌", group = TENCENT_LLM_GROUP),
-        VoiceOption("601000", "多情感女声 · 中英双语", name = "爱小溪", group = TENCENT_LLM_GROUP),
     )
 
     private const val GEMINI_GROUP = "预置音色"
@@ -365,11 +365,11 @@ object TtsVoiceCatalog {
         VoiceOption("cedar", "厚实", group = OPENAI_GROUP),
     )
 
-    private const val AZURE_GROUP = "多语种神经音色"
+    private const val AZURE_GROUP = "DragonHD 高清神经音色"
     private val AZURE: List<VoiceOption> = listOf(
-        VoiceOption("en-US-AvaMultilingualNeural", "美式女声 · 中英混说自然", name = "Ava", default = true, group = AZURE_GROUP),
-        VoiceOption("en-US-AndrewMultilingualNeural", "美式男声 · 温暖自然", name = "Andrew", group = AZURE_GROUP),
-        VoiceOption("en-US-EmmaMultilingualNeural", "美式女声 · 明快清晰", name = "Emma", group = AZURE_GROUP),
-        VoiceOption("en-US-BrianMultilingualNeural", "美式男声 · 沉稳亲切", name = "Brian", group = AZURE_GROUP),
+        VoiceOption("en-US-Ava:DragonHDLatestNeural", "美式女声 · 大模型高清，自然情感", name = "Ava", default = true, group = AZURE_GROUP),
+        VoiceOption("en-US-Andrew:DragonHDLatestNeural", "美式男声 · 大模型高清，温暖自然", name = "Andrew", group = AZURE_GROUP),
+        VoiceOption("en-US-Emma:DragonHDLatestNeural", "美式女声 · 大模型高清，明快清晰", name = "Emma", group = AZURE_GROUP),
+        VoiceOption("en-US-Brian:DragonHDLatestNeural", "美式男声 · 大模型高清，沉稳亲切", name = "Brian", group = AZURE_GROUP),
     )
 }

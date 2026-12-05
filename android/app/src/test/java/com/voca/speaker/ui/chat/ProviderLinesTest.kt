@@ -31,7 +31,7 @@ class ProviderLinesTest {
 
         assertEquals(listOf("qwen", "doubao", "tencent", "gemini", "openai"), lines.map { it.key })
         assertEquals(
-            listOf("qwen3-asr-flash", "volc.bigasr.auc_turbo", "16k_zh_large", "gemini-3.5-transcribe", "gpt-4o-transcribe"),
+            listOf("qwen-audio-3.1-asr-flash", "volc.seedasr.auc", "Hy-ASR-3.0-preview", "gemini-3.5-transcribe", "gpt-transcribe"),
             lines.map { it.detail },
         )
         assertTrue(lines.none { it.configured })
@@ -41,7 +41,7 @@ class ProviderLinesTest {
     @Test
     fun `语音合成六行，第二行带当前音色展示名与模型名`() {
         val tts = TtsSettings(qwenApiKey = "sk-qwen", doubaoApiKey = "db-key")
-            .withVoice(TtsVendor.Doubao, "zh_female_xiaohe_uranus_bigtts")
+            .withVoice(TtsVendor.Doubao, "multi_female_xiaohe_taiwan_v3_uranus_bigtts")
             .select(TtsVendor.Doubao)
         val lines = group(AppSettings(tts = tts), ProviderGroup.Tts)
 

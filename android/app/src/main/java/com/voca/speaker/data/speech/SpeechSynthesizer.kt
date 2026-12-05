@@ -2,10 +2,12 @@ package com.voca.speaker.data.speech
 
 import android.util.Log
 import com.voca.speaker.audio.Pcm
+import com.voca.speaker.data.DiagLog
 import com.voca.speaker.data.ProviderFault
 import com.voca.speaker.domain.TtsSettings
 import com.voca.speaker.domain.TtsVendor
 import java.io.IOException
+import java.net.URLEncoder
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -78,7 +80,7 @@ object SpeechSynthesizerFactory {
         val voice = settings.voiceOf(vendor)
         return when (vendor) {
             TtsVendor.Qwen -> QwenRealtimeTts(settings.qwenApiKey, voice, client)
-            TtsVendor.Doubao -> DoubaoSeedTts(settings.doubaoApiKey, voice, client)
+            TtsVendor.Doubao -> DoubaoRealtimeTts(settings.doubaoApiKey, voice, client)
             TtsVendor.Tencent -> TencentRealtimeTts(
                 appId = settings.tencentAppId,
                 secretId = settings.tencentSecretId,
@@ -87,7 +89,7 @@ object SpeechSynthesizerFactory {
                 client = client,
             )
             TtsVendor.Gemini -> GeminiRestTts(settings.geminiKey, voice, client)
-            TtsVendor.OpenAi -> OpenAiRestTts(settings.openAiKey, voice, client)
+            TtsVendor.OpenAi -> OpenAiRealtimeTts(settings.openAiKey, voice, client)
             TtsVendor.Azure -> AzureRestTts(settings.azureKey, settings.azureRegion, voice, client)
         }
     }
@@ -138,16 +140,20 @@ internal class PcmByteAligner(private val sink: (ByteArray) -> Unit) {
 }
 
 /**
- * 千问 qwen3-tts-flash-realtime：全双工 WebSocket 流式合成，server_commit 模式边吐字边回 24kHz PCM。
+ * 千问 qwen-audio-3.1-tts-flash：百炼 inference 双向 WebSocket，
+ * 经 run-task / continue-task / finish-task 边送增量文本边收 24kHz 二进制 PCM 帧。
  */
 internal class QwenRealtimeTts(
     private val apiKey: String,
     private val voice: String,
     private val client: OkHttpClient,
+    private val openSocket: (Request, WebSocketListener) -> WebSocket = { request, listener ->
+        client.newWebSocket(request, listener)
+    },
 ) : SpeechSynthesizer {
 
     override fun openStream(onAudio: (ByteArray) -> Unit): StreamingTtsSession =
-        Session(apiKey, voice, client, onAudio)
+        Session(apiKey, voice, openSocket, onAudio)
 
     override suspend fun synthesize(text: String, onAudio: (ByteArray) -> Unit): TtsResult {
         val cleaned = SpeechSanitizer.cleanSentence(text)
@@ -165,10 +171,11 @@ internal class QwenRealtimeTts(
     private class Session(
         apiKey: String,
         private val voice: String,
-        client: OkHttpClient,
-        private val onAudio: (ByteArray) -> Unit,
+        openSocket: (Request, WebSocketListener) -> WebSocket,
+        onAudio: (ByteArray) -> Unit,
     ) : StreamingTtsSession {
 
+        private val taskId = UUID.randomUUID().toString().replace("-", "")
         private val lock = Any()
         private val pending = mutableListOf<String>()
         private val done = CompletableDeferred<TtsResult>()
@@ -179,18 +186,24 @@ internal class QwenRealtimeTts(
         private var closed = false
         private val cancelled = AtomicBoolean(false)
 
-        private val ws: WebSocket = client.newWebSocket(
+        private val ws: WebSocket = openSocket(
             Request.Builder()
                 .url(WS_ENDPOINT)
                 .header("Authorization", "Bearer ${apiKey.trim()}")
                 .build(),
             object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
-                    webSocket.send(sessionUpdateJson(voice))
+                    webSocket.send(runTaskJson(taskId, voice))
                 }
 
                 override fun onMessage(webSocket: WebSocket, text: String) {
                     handleEvent(webSocket, text)
+                }
+
+                override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                    if (cancelled.get()) return
+                    val pcm = bytes.toByteArray()
+                    if (pcm.isNotEmpty() && !cancelled.get()) aligner.offer(pcm)
                 }
 
                 override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
@@ -207,9 +220,11 @@ internal class QwenRealtimeTts(
                         done.complete(TtsResult.Done)
                         return
                     }
+                    synchronized(lock) { closed = true }
                     val code = response?.code ?: 0
                     val body = runCatching { response?.body?.string() }.getOrNull()
                     Log.w(TAG, "qwen tts fail code=$code err=${t.message}")
+                    DiagLog.log("TTS", "qwen fail code=$code err=${t.message.orEmpty().take(160)}")
                     val notice = if (code > 0) ttsFaultNotice(code, body, t.message) else "语音合成未连通，请检查网络"
                     done.complete(TtsResult.Failed(notice))
                 }
@@ -224,8 +239,9 @@ internal class QwenRealtimeTts(
                 if (!ready) {
                     pending += cleaned
                 } else {
+                    if (!sentAny && cleaned.isBlank()) return
                     sentAny = true
-                    ws.send(appendTextJson(cleaned))
+                    ws.send(continueTaskJson(taskId, cleaned))
                 }
             }
         }
@@ -235,9 +251,9 @@ internal class QwenRealtimeTts(
             val shouldShortCircuit: Boolean
             synchronized(lock) {
                 finishQueued = true
-                if (ready) {
+                if (!closed && ready) {
                     if (sentAny) {
-                        ws.send(finishJson())
+                        ws.send(finishTaskJson(taskId))
                         shouldShortCircuit = false
                     } else {
                         closed = true
@@ -252,17 +268,27 @@ internal class QwenRealtimeTts(
                 done.complete(TtsResult.Done)
                 return TtsResult.Done
             }
-            val outcome = withTimeoutOrNull(FINISH_TIMEOUT_MS) { done.await() }
-            if (outcome == null) {
-                ws.cancel()
-                return TtsResult.Failed("语音合成超时，请稍后重试")
+            return try {
+                val outcome = withTimeoutOrNull(FINISH_TIMEOUT_MS) { done.await() }
+                if (outcome == null) {
+                    synchronized(lock) { closed = true }
+                    ws.cancel()
+                    TtsResult.Failed("语音合成超时，请稍后重试")
+                } else {
+                    outcome
+                }
+            } catch (e: CancellationException) {
+                cancel()
+                throw e
             }
-            return outcome
         }
 
         override fun cancel() {
             if (!cancelled.compareAndSet(false, true)) return
-            synchronized(lock) { closed = true }
+            synchronized(lock) {
+                closed = true
+                pending.clear()
+            }
             ws.cancel()
             done.complete(TtsResult.Done)
         }
@@ -270,48 +296,47 @@ internal class QwenRealtimeTts(
         private fun handleEvent(webSocket: WebSocket, raw: String) {
             if (cancelled.get()) return
             val obj = runCatching { TtsJson.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return
-            when (obj["type"]?.jsonPrimitive?.contentOrNull) {
-                "session.updated" -> {
+            val header = obj["header"]?.jsonObject ?: return
+            when (header["event"]?.jsonPrimitive?.contentOrNull) {
+                "task-started" -> {
+                    var closeEmpty = false
                     synchronized(lock) {
+                        if (closed) return
                         ready = true
                         if (pending.isNotEmpty()) {
                             val combined = pending.joinToString("")
                             pending.clear()
                             if (combined.isNotBlank()) {
                                 sentAny = true
-                                webSocket.send(appendTextJson(combined))
+                                webSocket.send(continueTaskJson(taskId, combined))
                             }
                         }
                         if (finishQueued) {
                             if (sentAny) {
-                                webSocket.send(finishJson())
+                                webSocket.send(finishTaskJson(taskId))
                             } else {
                                 closed = true
-                                webSocket.close(1000, "empty")
-                                done.complete(TtsResult.Done)
+                                closeEmpty = true
                             }
                         }
                     }
+                    if (closeEmpty) {
+                        webSocket.close(1000, "empty")
+                        done.complete(TtsResult.Done)
+                    }
                 }
 
-                "response.audio.delta" -> {
-                    val b64 = obj["delta"]?.jsonPrimitive?.contentOrNull ?: return
-                    if (b64.isEmpty() || cancelled.get()) return
-                    val pcm = runCatching { Pcm.decodeBase64(b64) }.getOrNull() ?: return
-                    if (pcm.isNotEmpty() && !cancelled.get()) aligner.offer(pcm)
-                }
-
-                "session.finished" -> {
+                "task-finished" -> {
                     synchronized(lock) { closed = true }
                     webSocket.close(1000, "done")
                     done.complete(TtsResult.Done)
                 }
 
-                "error" -> {
-                    val err = obj["error"]?.jsonObject
-                    val code = err?.get("code")?.jsonPrimitive?.contentOrNull
-                    val msg = err?.get("message")?.jsonPrimitive?.contentOrNull
-                    Log.w(TAG, "qwen tts server error $code: $msg")
+                "task-failed" -> {
+                    val code = header["error_code"]?.jsonPrimitive?.contentOrNull
+                    val msg = header["error_message"]?.jsonPrimitive?.contentOrNull
+                    Log.w(TAG, "qwen tts task-failed $code: $msg")
+                    DiagLog.log("TTS", "qwen code=$code msg=${msg.orEmpty().take(160)}")
                     synchronized(lock) { closed = true }
                     webSocket.close(1000, "error")
                     done.complete(TtsResult.Failed(ttsFaultNotice(0, code, msg)))
@@ -321,40 +346,75 @@ internal class QwenRealtimeTts(
 
         private fun finishOnClose(code: Int, reason: String) {
             if (done.isCompleted) return
-            if (cancelled.get() || code == 1000) {
-                done.complete(TtsResult.Done)
-            } else {
-                Log.w(TAG, "qwen tts closed $code: $reason")
-                done.complete(TtsResult.Failed(ttsFaultNotice(code, reason)))
+            val wasReady = synchronized(lock) {
+                closed = true
+                ready
+            }
+            when {
+                cancelled.get() -> done.complete(TtsResult.Done)
+                !wasReady -> {
+                    Log.w(TAG, "qwen tts closed before started $code: $reason")
+                    DiagLog.log("TTS", "qwen closed-early code=$code reason=$reason")
+                    val notice = if (code != 1000) ttsFaultNotice(code, reason) else "语音合成连接中断，请重试"
+                    done.complete(TtsResult.Failed(notice))
+                }
+                code == 1000 -> done.complete(TtsResult.Done)
+                else -> {
+                    Log.w(TAG, "qwen tts closed $code: $reason")
+                    DiagLog.log("TTS", "qwen closed code=$code reason=$reason")
+                    done.complete(TtsResult.Failed(ttsFaultNotice(code, reason)))
+                }
             }
         }
     }
 
     internal companion object {
         private const val TAG = "QwenTts"
-        const val WS_ENDPOINT = "wss://dashscope.aliyuncs.com/api-ws/v1/realtime?model=qwen3-tts-flash-realtime"
+        const val WS_ENDPOINT = "wss://dashscope.aliyuncs.com/api-ws/v1/inference"
+        val MODEL: String = TtsVendor.Qwen.defaultModel
         private const val FINISH_TIMEOUT_MS = 20_000L
 
-        fun sessionUpdateJson(voice: String): String = buildJsonObject {
-            put("event_id", "ev_${UUID.randomUUID()}")
-            put("type", "session.update")
-            putJsonObject("session") {
-                put("mode", "server_commit")
-                put("voice", voice)
-                put("response_format", "pcm")
-                put("sample_rate", Pcm.DOWNLINK_RATE)
+        fun runTaskJson(taskId: String, voice: String, model: String = MODEL): String = buildJsonObject {
+            putJsonObject("header") {
+                put("action", "run-task")
+                put("task_id", taskId)
+                put("streaming", "duplex")
+            }
+            putJsonObject("payload") {
+                put("task_group", "audio")
+                put("task", "tts")
+                put("function", "SpeechSynthesizer")
+                put("model", model)
+                putJsonObject("parameters") {
+                    put("text_type", "PlainText")
+                    put("voice", voice)
+                    put("format", "pcm")
+                    put("sample_rate", Pcm.DOWNLINK_RATE)
+                }
+                putJsonObject("input") {}
             }
         }.toString()
 
-        fun appendTextJson(text: String): String = buildJsonObject {
-            put("event_id", "ev_${UUID.randomUUID()}")
-            put("type", "input_text_buffer.append")
-            put("text", text)
+        fun continueTaskJson(taskId: String, text: String): String = buildJsonObject {
+            putJsonObject("header") {
+                put("action", "continue-task")
+                put("task_id", taskId)
+                put("streaming", "duplex")
+            }
+            putJsonObject("payload") {
+                putJsonObject("input") { put("text", text) }
+            }
         }.toString()
 
-        fun finishJson(): String = buildJsonObject {
-            put("event_id", "ev_${UUID.randomUUID()}")
-            put("type", "session.finish")
+        fun finishTaskJson(taskId: String): String = buildJsonObject {
+            putJsonObject("header") {
+                put("action", "finish-task")
+                put("task_id", taskId)
+                put("streaming", "duplex")
+            }
+            putJsonObject("payload") {
+                putJsonObject("input") {}
+            }
         }.toString()
     }
 }
@@ -447,113 +507,279 @@ internal abstract class SentencePipelinedTts : SpeechSynthesizer {
 }
 
 /**
- * 豆包 Seed-TTS 2.0：单向 HTTP 流式 NDJSON，每收到一块 Base64 24kHz PCM 立即播放。
+ * 豆包 Seed-TTS 3.0（doubao-seed-tts-3.0）：全双工 WebSocket 边送文本增量边收 Base64 24kHz PCM。
  */
-internal class DoubaoSeedTts(
+internal class DoubaoRealtimeTts(
     private val apiKey: String,
     private val voice: String,
     private val client: OkHttpClient,
-) : SentencePipelinedTts() {
+    private val openSocket: (Request, WebSocketListener) -> WebSocket = { request, listener ->
+        client.newWebSocket(request, listener)
+    },
+) : SpeechSynthesizer {
 
-    override suspend fun synthesizeSentence(
-        sentence: String,
-        onAudio: (ByteArray) -> Unit,
-        registerCall: (Call?) -> Unit,
-    ): TtsResult = withContext(Dispatchers.IO) {
-        val request = buildRequest(apiKey, voice, sentence)
-        val call = client.newCall(request)
-        registerCall(call)
-        try {
-            call.useCancellable { response ->
-                if (!response.isSuccessful) {
-                    val raw = response.body.string()
-                    Log.w(TAG, "doubao tts ${response.code}: ${raw.take(240)}")
-                    return@useCancellable TtsResult.Failed(ttsFaultNotice(response.code, raw))
-                }
-                val source = response.body.source()
-                while (true) {
-                    val line = source.readUtf8Line() ?: break
-                    val trimmed = line.trim()
-                    if (trimmed.isEmpty()) continue
-                    when (val chunk = parseChunkLine(trimmed)) {
-                        is ChunkLine.Audio -> onAudio(chunk.pcm)
-                        ChunkLine.End -> return@useCancellable TtsResult.Done
-                        ChunkLine.Skip -> Unit
-                        is ChunkLine.Error -> {
-                            Log.w(TAG, "doubao tts err ${chunk.code}: ${chunk.message}")
-                            return@useCancellable TtsResult.Failed(ttsFaultNotice(0, "${chunk.code}", chunk.message))
-                        }
-                    }
-                }
-                TtsResult.Done
-            }
+    override fun openStream(onAudio: (ByteArray) -> Unit): StreamingTtsSession =
+        Session(apiKey, voice, openSocket, onAudio)
+
+    override suspend fun synthesize(text: String, onAudio: (ByteArray) -> Unit): TtsResult {
+        val cleaned = SpeechSanitizer.cleanSentence(text)
+        if (cleaned.isEmpty()) return TtsResult.Done
+        val session = openStream(onAudio)
+        return try {
+            session.pushText(cleaned)
+            session.finish()
         } catch (e: CancellationException) {
+            session.cancel()
             throw e
-        } catch (e: IOException) {
-            Log.w(TAG, "doubao tts io: ${e.message}")
-            TtsResult.Failed("语音合成未连通，请检查网络")
-        } catch (e: Exception) {
-            Log.w(TAG, "doubao tts err: ${e.message}")
-            TtsResult.Failed("语音合成失败，请稍后重试")
-        } finally {
-            registerCall(null)
         }
     }
 
-    internal sealed interface ChunkLine {
-        data class Audio(val pcm: ByteArray) : ChunkLine
-        data object End : ChunkLine
-        data object Skip : ChunkLine
-        data class Error(val code: Int, val message: String) : ChunkLine
+    private class Session(
+        apiKey: String,
+        voice: String,
+        openSocket: (Request, WebSocketListener) -> WebSocket,
+        onAudio: (ByteArray) -> Unit,
+    ) : StreamingTtsSession {
+
+        private val lock = Any()
+        private val pending = mutableListOf<String>()
+        private val done = CompletableDeferred<TtsResult>()
+        private val aligner = PcmByteAligner(onAudio)
+        private var ready = false
+        private var finishQueued = false
+        private var sentAny = false
+        private var closed = false
+        private val cancelled = AtomicBoolean(false)
+
+        private val ws: WebSocket = openSocket(
+            buildRequest(apiKey, voice),
+            object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    webSocket.send(initJson())
+                }
+
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    handleEvent(webSocket, text)
+                }
+
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    webSocket.close(1000, null)
+                    finishOnClose(code, reason)
+                }
+
+                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                    finishOnClose(code, reason)
+                }
+
+                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    if (cancelled.get()) {
+                        done.complete(TtsResult.Done)
+                        return
+                    }
+                    synchronized(lock) { closed = true }
+                    val code = response?.code ?: 0
+                    val body = runCatching { response?.body?.string() }.getOrNull()
+                    Log.w(TAG, "doubao tts fail code=$code err=${t.message}")
+                    DiagLog.log("TTS", "doubao fail code=$code err=${t.message.orEmpty().take(160)}")
+                    val notice = if (code > 0) ttsFaultNotice(code, body, t.message) else "语音合成未连通，请检查网络"
+                    done.complete(TtsResult.Failed(notice))
+                }
+            },
+        )
+
+        override suspend fun pushText(delta: String) {
+            val cleaned = SpeechSanitizer.cleanDelta(delta)
+            if (cleaned.isEmpty() || cancelled.get() || done.isCompleted) return
+            synchronized(lock) {
+                if (closed || finishQueued) return
+                if (!ready) {
+                    pending += cleaned
+                } else {
+                    if (!sentAny && cleaned.isBlank()) return
+                    sentAny = true
+                    ws.send(textJson(cleaned))
+                }
+            }
+        }
+
+        override suspend fun finish(): TtsResult {
+            if (cancelled.get()) return TtsResult.Done
+            val shouldShortCircuit: Boolean
+            synchronized(lock) {
+                finishQueued = true
+                if (!closed && ready) {
+                    if (sentAny) {
+                        ws.send(CLOSE_JSON)
+                        shouldShortCircuit = false
+                    } else {
+                        closed = true
+                        shouldShortCircuit = true
+                    }
+                } else {
+                    shouldShortCircuit = false
+                }
+            }
+            if (shouldShortCircuit) {
+                ws.close(1000, "empty")
+                done.complete(TtsResult.Done)
+                return TtsResult.Done
+            }
+            return try {
+                val outcome = withTimeoutOrNull(FINISH_TIMEOUT_MS) { done.await() }
+                if (outcome == null) {
+                    synchronized(lock) { closed = true }
+                    ws.cancel()
+                    TtsResult.Failed("语音合成超时，请稍后重试")
+                } else {
+                    outcome
+                }
+            } catch (e: CancellationException) {
+                cancel()
+                throw e
+            }
+        }
+
+        override fun cancel() {
+            if (!cancelled.compareAndSet(false, true)) return
+            synchronized(lock) {
+                closed = true
+                pending.clear()
+            }
+            ws.cancel()
+            done.complete(TtsResult.Done)
+        }
+
+        private fun handleEvent(webSocket: WebSocket, raw: String) {
+            if (cancelled.get()) return
+            when (val ev = parseEvent(raw)) {
+                is Event.Ready -> {
+                    var closeEmpty = false
+                    synchronized(lock) {
+                        if (closed) return
+                        ready = true
+                        if (pending.isNotEmpty()) {
+                            val combined = pending.joinToString("")
+                            pending.clear()
+                            if (combined.isNotBlank()) {
+                                sentAny = true
+                                webSocket.send(textJson(combined))
+                            }
+                        }
+                        if (finishQueued) {
+                            if (sentAny) {
+                                webSocket.send(CLOSE_JSON)
+                            } else {
+                                closed = true
+                                closeEmpty = true
+                            }
+                        }
+                    }
+                    if (closeEmpty) {
+                        webSocket.close(1000, "empty")
+                        done.complete(TtsResult.Done)
+                    }
+                }
+
+                is Event.Audio -> {
+                    if (!cancelled.get()) aligner.offer(ev.pcm)
+                }
+
+                is Event.Final -> {
+                    if (ev.reason == REASON_CLOSED) {
+                        synchronized(lock) { closed = true }
+                        webSocket.close(1000, "done")
+                        done.complete(TtsResult.Done)
+                    }
+                }
+
+                is Event.Error -> {
+                    Log.w(TAG, "doubao tts err ${ev.code}: ${ev.message}")
+                    DiagLog.log("TTS", "doubao code=${ev.code} msg=${ev.message.take(160)}")
+                    synchronized(lock) { closed = true }
+                    webSocket.close(1000, "error")
+                    done.complete(TtsResult.Failed(ttsFaultNotice(0, ev.code, ev.message)))
+                }
+
+                Event.Skip -> Unit
+            }
+        }
+
+        private fun finishOnClose(code: Int, reason: String) {
+            synchronized(lock) { closed = true }
+            if (cancelled.get() || done.isCompleted) return
+            if (code == 1000) {
+                done.complete(TtsResult.Done)
+            } else {
+                Log.w(TAG, "doubao tts closed $code: $reason")
+                DiagLog.log("TTS", "doubao closed=$code reason=${reason.take(160)}")
+                done.complete(TtsResult.Failed(ttsFaultNotice(code, reason)))
+            }
+        }
+    }
+
+    internal sealed interface Event {
+        data object Ready : Event
+        data class Audio(val pcm: ByteArray) : Event
+        data class Final(val reason: String) : Event
+        data class Error(val code: String, val message: String) : Event
+        data object Skip : Event
     }
 
     internal companion object {
         private const val TAG = "DoubaoTts"
-        const val ENDPOINT = "https://openspeech.bytedance.com/api/v3/tts/unidirectional"
-        const val RESOURCE_ID = "seed-tts-2.0"
-        const val CODE_OK = 0
-        const val CODE_DONE = 20000000
+        private const val FINISH_TIMEOUT_MS = 45_000L
+        const val WS_BASE = "wss://voice.cn-beijing.volces.com/api/v3/text-to-speech"
+        const val MODEL = "doubao-seed-tts-3.0"
+        const val REASON_CLOSED = "TTS_STREAM_FINAL_REASON_CLOSED"
+        const val CLOSE_JSON = """{"event":"close"}"""
 
         fun buildRequest(
             apiKey: String,
             voice: String,
-            text: String,
             requestId: String = UUID.randomUUID().toString(),
         ): Request {
-            val body = buildJsonObject {
-                putJsonObject("user") { put("uid", "voca") }
-                putJsonObject("req_params") {
-                    put("text", text)
-                    put("speaker", voice)
-                    putJsonObject("audio_params") {
-                        put("format", "pcm")
-                        put("sample_rate", Pcm.DOWNLINK_RATE)
-                    }
-                }
-            }.toString()
+            val encodedVoice = URLEncoder.encode(voice.trim(), "UTF-8").replace("+", "%20")
             return Request.Builder()
-                .url(ENDPOINT)
+                .url("$WS_BASE/$encodedVoice/streaming-input")
                 .header("X-Api-Key", apiKey.trim())
-                .header("X-Api-Resource-Id", RESOURCE_ID)
-                .header("X-Api-Request-Id", requestId)
-                .header("Content-Type", "application/json")
-                .post(body.toRequestBody(TtsJsonMedia))
+                .header("X-Request-Id", requestId)
                 .build()
         }
 
-        fun parseChunkLine(line: String): ChunkLine {
-            val obj = runCatching { TtsJson.parseToJsonElement(line).jsonObject }.getOrNull()
-                ?: return ChunkLine.Skip
-            val code = obj["code"]?.jsonPrimitive?.intOrNull ?: return ChunkLine.Skip
-            if (code == CODE_DONE) return ChunkLine.End
-            if (code != CODE_OK) {
-                val msg = obj["message"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                return ChunkLine.Error(code, msg)
+        fun initJson(): String = buildJsonObject {
+            put("event", "init")
+            put("model_id", MODEL)
+            putJsonObject("output_format") {
+                put("format", "pcm")
+                put("sample_rate", Pcm.DOWNLINK_RATE)
             }
-            val data = obj["data"]?.jsonPrimitive?.contentOrNull.orEmpty()
-            if (data.isBlank()) return ChunkLine.Skip
-            val pcm = runCatching { Pcm.decodeBase64(data) }.getOrNull() ?: return ChunkLine.Skip
-            return if (pcm.isEmpty()) ChunkLine.Skip else ChunkLine.Audio(pcm)
+        }.toString()
+
+        fun textJson(content: String): String = buildJsonObject {
+            put("event", "text")
+            put("content", content)
+        }.toString()
+
+        fun parseEvent(raw: String): Event {
+            val obj = runCatching { TtsJson.parseToJsonElement(raw).jsonObject }.getOrNull()
+                ?: return Event.Skip
+            return when (obj["event"]?.jsonPrimitive?.contentOrNull) {
+                "ready" -> Event.Ready
+                "audio" -> {
+                    val b64 = obj["audio"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    if (b64.isBlank()) return Event.Skip
+                    val pcm = runCatching { Pcm.decodeBase64(b64) }.getOrNull() ?: return Event.Skip
+                    if (pcm.isEmpty()) Event.Skip else Event.Audio(pcm)
+                }
+                "final" -> Event.Final(obj["reason"]?.jsonPrimitive?.contentOrNull.orEmpty())
+                "error" -> {
+                    val err = obj["error"]?.jsonObject
+                    val code = err?.get("code")?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val msg = err?.get("message")?.jsonPrimitive?.contentOrNull.orEmpty()
+                    Event.Error(code, msg)
+                }
+                else -> Event.Skip
+            }
         }
     }
 }
@@ -639,6 +865,7 @@ internal class TencentRealtimeTts(
                     val code = response?.code ?: 0
                     val body = runCatching { response?.body?.string() }.getOrNull()
                     Log.w(TAG, "tencent tts fail code=$code err=${t.message}")
+                    DiagLog.log("TTS", "tencent fail code=$code err=${t.message.orEmpty().take(160)}")
                     val notice = if (code > 0) ttsFaultNotice(code, body, t.message) else "语音合成未连通，请检查网络"
                     done.complete(TtsResult.Failed(notice))
                 }
@@ -715,6 +942,7 @@ internal class TencentRealtimeTts(
             if (code != null && code != 0) {
                 val msg = obj["message"]?.jsonPrimitive?.contentOrNull
                 Log.w(TAG, "tencent tts code=$code msg=$msg")
+                DiagLog.log("TTS", "tencent code=$code msg=${msg.orEmpty().take(160)}")
                 synchronized(lock) { closed = true }
                 webSocket.close(1000, "error")
                 done.complete(TtsResult.Failed(faultNotice(code, msg)))
@@ -785,9 +1013,10 @@ internal class TencentRealtimeTts(
         private const val FINISH_TIMEOUT_MS = 20_000L
 
         fun faultNotice(code: Int, message: String?): String = when (code) {
-            4001, 4002, 4003 -> "语音合成：${ProviderFault.Key}"
-            4004, 4005 -> "语音合成：${ProviderFault.Quota}"
-            4006 -> "语音合成：${ProviderFault.Busy}"
+            4001, 4002, 4003, 10003 -> "语音合成：${ProviderFault.Key}"
+            3022, 4004, 4005 -> "语音合成：${ProviderFault.Quota}"
+            4006, 10002 -> "语音合成：${ProviderFault.Busy}"
+            3009, 10001 -> "语音合成：${ProviderFault.Config}"
             else -> ttsFaultNotice(0, "$code", message)
         }
     }
@@ -854,9 +1083,14 @@ internal fun tencentSynthesisFrame(
     put("data", data)
 }.toString()
 
-internal fun tencentCompleteFrame(sessionId: String): String = buildJsonObject {
+internal fun tencentCompleteFrame(
+    sessionId: String,
+    messageId: String = UUID.randomUUID().toString(),
+): String = buildJsonObject {
     put("session_id", sessionId)
+    put("message_id", messageId)
     put("action", "ACTION_COMPLETE")
+    put("data", "")
 }.toString()
 
 /**
@@ -962,12 +1196,17 @@ internal class GeminiRestTts(
 }
 
 /**
- * OpenAI TTS（gpt-4o-mini-tts）：流式接收裸 24kHz PCM16 字节并边收边播。
+ * OpenAI Realtime TTS（gpt-realtime-2.1-mini）：按句建立 Realtime WebSocket，
+ * 要求逐字朗读并边收 response.output_audio.delta 24kHz PCM 边送播（替代即将停服的 gpt-4o-mini-tts）。
  */
-internal class OpenAiRestTts(
+internal class OpenAiRealtimeTts(
     private val apiKey: String,
     private val voice: String,
     private val client: OkHttpClient,
+    private val model: String = TtsVendor.OpenAi.defaultModel,
+    private val openSocket: (Request, WebSocketListener) -> WebSocket = { request, listener ->
+        client.newWebSocket(request, listener)
+    },
 ) : SentencePipelinedTts() {
 
     override suspend fun synthesizeSentence(
@@ -975,33 +1214,95 @@ internal class OpenAiRestTts(
         onAudio: (ByteArray) -> Unit,
         registerCall: (Call?) -> Unit,
     ): TtsResult = withContext(Dispatchers.IO) {
-        val request = buildRequest(apiKey, voice, sentence)
-        val call = client.newCall(request)
-        registerCall(call)
+        val done = CompletableDeferred<TtsResult>()
+        val cancelled = AtomicBoolean(false)
+        val request = buildHandshakeRequest(apiKey, model)
+        val socket = openSocket(
+            request,
+            object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    webSocket.send(sessionUpdateJson(voice, model))
+                    webSocket.send(userItemJson(sentence))
+                    webSocket.send(responseCreateJson())
+                }
+
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    if (cancelled.get()) return
+                    val obj = runCatching { TtsJson.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
+                    when (obj["type"]?.jsonPrimitive?.contentOrNull) {
+                        "response.output_audio.delta", "response.audio.delta" -> {
+                            val b64 = obj["delta"]?.jsonPrimitive?.contentOrNull ?: return
+                            if (b64.isEmpty() || cancelled.get()) return
+                            val pcm = runCatching { Pcm.decodeBase64(b64) }.getOrNull() ?: return
+                            if (pcm.isNotEmpty() && !cancelled.get()) onAudio(pcm)
+                        }
+
+                        "response.done" -> {
+                            val resp = obj["response"]?.jsonObject
+                            val status = resp?.get("status")?.jsonPrimitive?.contentOrNull
+                            if (status == "failed") {
+                                val err = resp["status_details"]?.jsonObject?.get("error")?.jsonObject
+                                val code = err?.get("code")?.jsonPrimitive?.contentOrNull
+                                val msg = err?.get("message")?.jsonPrimitive?.contentOrNull
+                                Log.w(TAG, "openai tts failed $code: $msg")
+                                DiagLog.log("TTS", "openai code=$code msg=${msg.orEmpty().take(160)}")
+                                webSocket.close(1000, "error")
+                                done.complete(TtsResult.Failed(ttsFaultNotice(0, code, msg)))
+                            } else {
+                                webSocket.close(1000, "done")
+                                done.complete(TtsResult.Done)
+                            }
+                        }
+
+                        "error" -> {
+                            val err = obj["error"]?.jsonObject
+                            val code = err?.get("code")?.jsonPrimitive?.contentOrNull
+                            val msg = err?.get("message")?.jsonPrimitive?.contentOrNull
+                            Log.w(TAG, "openai tts error $code: $msg")
+                            DiagLog.log("TTS", "openai code=$code msg=${msg.orEmpty().take(160)}")
+                            webSocket.close(1000, "error")
+                            done.complete(TtsResult.Failed(ttsFaultNotice(0, code, msg)))
+                        }
+                    }
+                }
+
+                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    if (cancelled.get()) {
+                        done.complete(TtsResult.Done)
+                        return
+                    }
+                    val code = response?.code ?: 0
+                    val body = runCatching { response?.body?.string() }.getOrNull()
+                    Log.w(TAG, "openai tts fail code=$code err=${t.message}")
+                    DiagLog.log("TTS", "openai fail code=$code err=${t.message.orEmpty().take(160)}")
+                    val notice = if (code > 0) ttsFaultNotice(code, body, t.message) else "语音合成未连通，请检查网络"
+                    done.complete(TtsResult.Failed(notice))
+                }
+
+                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                    if (!done.isCompleted) {
+                        if (cancelled.get() || code == 1000) {
+                            done.complete(TtsResult.Done)
+                        } else {
+                            done.complete(TtsResult.Failed(ttsFaultNotice(code, reason)))
+                        }
+                    }
+                }
+            },
+        )
         try {
-            call.useCancellable { response ->
-                if (!response.isSuccessful) {
-                    val raw = response.body.string()
-                    Log.w(TAG, "openai tts ${response.code}: ${raw.take(240)}")
-                    return@useCancellable TtsResult.Failed(ttsFaultNotice(response.code, raw))
-                }
-                val stream = response.body.byteStream()
-                val buf = ByteArray(8_192)
-                while (true) {
-                    val read = stream.read(buf)
-                    if (read <= 0) break
-                    onAudio(buf.copyOf(read))
-                }
-                TtsResult.Done
+            val outcome = withTimeoutOrNull(SENTENCE_TIMEOUT_MS) { done.await() }
+            if (outcome == null) {
+                cancelled.set(true)
+                socket.cancel()
+                TtsResult.Failed("语音合成超时，请稍后重试")
+            } else {
+                outcome
             }
         } catch (e: CancellationException) {
+            cancelled.set(true)
+            socket.cancel()
             throw e
-        } catch (e: IOException) {
-            Log.w(TAG, "openai tts io: ${e.message}")
-            TtsResult.Failed("语音合成未连通，请检查网络")
-        } catch (e: Exception) {
-            Log.w(TAG, "openai tts err: ${e.message}")
-            TtsResult.Failed("语音合成失败，请稍后重试")
         } finally {
             registerCall(null)
         }
@@ -1009,23 +1310,57 @@ internal class OpenAiRestTts(
 
     internal companion object {
         private const val TAG = "OpenAiTts"
-        const val ENDPOINT = "https://api.openai.com/v1/audio/speech"
-        const val MODEL = "gpt-4o-mini-tts"
+        const val WS_ENDPOINT_BASE = "wss://api.openai.com/v1/realtime"
+        val MODEL: String = TtsVendor.OpenAi.defaultModel
+        private const val SENTENCE_TIMEOUT_MS = 20_000L
+        private const val VERBATIM_INSTRUCTIONS =
+            "You are a text-to-speech narrator. Read the exact user text verbatim in a natural spoken voice. Do not add, omit, or reply."
 
-        fun buildRequest(apiKey: String, voice: String, text: String): Request {
-            val body = buildJsonObject {
-                put("model", MODEL)
-                put("voice", voice)
-                put("input", text)
-                put("response_format", "pcm")
-            }.toString()
-            return Request.Builder()
-                .url(ENDPOINT)
+        fun buildHandshakeRequest(apiKey: String, model: String = MODEL): Request =
+            Request.Builder()
+                .url("$WS_ENDPOINT_BASE?model=$model")
                 .header("Authorization", "Bearer ${apiKey.trim()}")
-                .header("Content-Type", "application/json")
-                .post(body.toRequestBody(TtsJsonMedia))
                 .build()
-        }
+
+        fun sessionUpdateJson(voice: String, model: String = MODEL): String = buildJsonObject {
+            put("type", "session.update")
+            putJsonObject("session") {
+                put("type", "realtime")
+                put("model", model)
+                putJsonArray("output_modalities") { add(JsonPrimitive("audio")) }
+                put("instructions", VERBATIM_INSTRUCTIONS)
+                putJsonObject("audio") {
+                    putJsonObject("output") {
+                        putJsonObject("format") {
+                            put("type", "audio/pcm")
+                            put("rate", Pcm.DOWNLINK_RATE)
+                        }
+                        put("voice", voice)
+                    }
+                }
+            }
+        }.toString()
+
+        fun userItemJson(text: String): String = buildJsonObject {
+            put("type", "conversation.item.create")
+            putJsonObject("item") {
+                put("type", "message")
+                put("role", "user")
+                putJsonArray("content") {
+                    add(buildJsonObject {
+                        put("type", "input_text")
+                        put("text", text)
+                    })
+                }
+            }
+        }.toString()
+
+        fun responseCreateJson(): String = buildJsonObject {
+            put("type", "response.create")
+            putJsonObject("response") {
+                putJsonArray("output_modalities") { add(JsonPrimitive("audio")) }
+            }
+        }.toString()
     }
 }
 

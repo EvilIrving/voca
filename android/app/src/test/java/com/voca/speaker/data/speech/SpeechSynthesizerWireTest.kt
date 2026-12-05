@@ -28,35 +28,122 @@ class SpeechSynthesizerWireTest {
     private val json = Json { ignoreUnknownKeys = true }
 
     @Test
-    fun `千问实时语音合成会话配置使用 server_commit 与 24kHz PCM`() {
-        val update = json.parseToJsonElement(QwenRealtimeTts.sessionUpdateJson("Cherry")).jsonObject
-        assertEquals("session.update", update["type"]!!.jsonPrimitive.content)
-        val session = update["session"]!!.jsonObject
-        assertEquals("server_commit", session["mode"]!!.jsonPrimitive.content)
-        assertEquals("Cherry", session["voice"]!!.jsonPrimitive.content)
-        assertEquals("pcm", session["response_format"]!!.jsonPrimitive.content)
-        assertEquals(24_000, session["sample_rate"]!!.jsonPrimitive.int)
+    fun `千问 3_1 实时语音合成走 inference 双向协议并输出 24kHz 二进制 PCM`() = runBlocking {
+        val runTask = json.parseToJsonElement(QwenRealtimeTts.runTaskJson("task-1", "longanhuan_v3.1")).jsonObject
+        assertEquals("run-task", runTask["header"]!!.jsonObject["action"]!!.jsonPrimitive.content)
+        val payload = runTask["payload"]!!.jsonObject
+        assertEquals("qwen-audio-3.1-tts-flash", payload["model"]!!.jsonPrimitive.content)
+        val params = payload["parameters"]!!.jsonObject
+        assertEquals("longanhuan_v3.1", params["voice"]!!.jsonPrimitive.content)
+        assertEquals("pcm", params["format"]!!.jsonPrimitive.content)
+        assertEquals(24_000, params["sample_rate"]!!.jsonPrimitive.int)
+
+        val sentFrames = mutableListOf<String>()
+        lateinit var capturedListener: WebSocketListener
+        lateinit var fakeSocket: WebSocket
+        val tts = QwenRealtimeTts(
+            apiKey = "sk-qwen",
+            voice = "longanhuan_v3.1",
+            client = OkHttpClient(),
+            openSocket = { req, listener ->
+                assertEquals("dashscope.aliyuncs.com", req.url.host)
+                assertEquals("/api-ws/v1/inference", req.url.encodedPath)
+                assertEquals("Bearer sk-qwen", req.header("Authorization"))
+                capturedListener = listener
+                fakeSocket = fakeWebSocket(
+                    onSendText = { frame ->
+                        sentFrames += frame
+                        val action = json.parseToJsonElement(frame).jsonObject["header"]!!
+                            .jsonObject["action"]!!.jsonPrimitive.content
+                        if (action == "finish-task") {
+                            capturedListener.onMessage(this, """{"header":{"event":"task-finished"}}""")
+                        }
+                        true
+                    },
+                )
+                fakeSocket
+            },
+        )
+        val audio = mutableListOf<ByteArray>()
+        val session = tts.openStream { audio += it }
+        session.pushText("Hello ")
+        assertTrue(sentFrames.isEmpty())
+
+        capturedListener.onMessage(fakeSocket, """{"header":{"event":"task-started"}}""")
+        assertEquals(1, sentFrames.size)
+        assertEquals(
+            "continue-task",
+            json.parseToJsonElement(sentFrames[0]).jsonObject["header"]!!.jsonObject["action"]!!.jsonPrimitive.content,
+        )
+        capturedListener.onMessage(fakeSocket, byteArrayOf(1, 2, 3, 4).toByteString())
+        assertEquals(TtsResult.Done, session.finish())
+        assertArrayEquals(byteArrayOf(1, 2, 3, 4), audio.fold(ByteArray(0)) { acc, b -> acc + b })
     }
 
     @Test
-    fun `豆包 Seed-TTS 2_0 请求与流式 NDJSON 分片解析`() {
-        val req = DoubaoSeedTts.buildRequest("db-key", "zh_female_vv_uranus_bigtts", "Hello!", "req-2")
+    fun `豆包 Seed-TTS 3_0 全双工 WebSocket 握手、增量发送与事件解析`() = runBlocking {
+        val req = DoubaoRealtimeTts.buildRequest("db-key", "multi_female_lisa_v3_uranus_bigtts", "req-3")
+        assertEquals("voice.cn-beijing.volces.com", req.url.host)
+        assertEquals("/api/v3/text-to-speech/multi_female_lisa_v3_uranus_bigtts/streaming-input", req.url.encodedPath)
         assertEquals("db-key", req.header("X-Api-Key"))
-        assertEquals("seed-tts-2.0", req.header("X-Api-Resource-Id"))
-        val body = json.parseToJsonElement(bodyOf(req)).jsonObject
-        val reqParams = body["req_params"]!!.jsonObject
-        assertEquals("zh_female_vv_uranus_bigtts", reqParams["speaker"]!!.jsonPrimitive.content)
-        assertEquals(24_000, reqParams["audio_params"]!!.jsonObject["sample_rate"]!!.jsonPrimitive.int)
+        assertEquals("req-3", req.header("X-Request-Id"))
+
+        val initObj = json.parseToJsonElement(DoubaoRealtimeTts.initJson()).jsonObject
+        assertEquals("init", initObj["event"]!!.jsonPrimitive.content)
+        assertEquals("doubao-seed-tts-3.0", initObj["model_id"]!!.jsonPrimitive.content)
+        assertEquals("pcm", initObj["output_format"]!!.jsonObject["format"]!!.jsonPrimitive.content)
+        assertEquals(24_000, initObj["output_format"]!!.jsonObject["sample_rate"]!!.jsonPrimitive.int)
 
         val rawPcm = byteArrayOf(1, 2, 3, 4)
         val b64 = Pcm.encodeBase64(rawPcm)
-        val chunk = DoubaoSeedTts.parseChunkLine("""{"code":0,"data":"$b64"}""")
-        assertTrue(chunk is DoubaoSeedTts.ChunkLine.Audio)
-        assertArrayEquals(rawPcm, (chunk as DoubaoSeedTts.ChunkLine.Audio).pcm)
+        val audioEv = DoubaoRealtimeTts.parseEvent("""{"event":"audio","audio":"$b64"}""")
+        assertTrue(audioEv is DoubaoRealtimeTts.Event.Audio)
+        assertArrayEquals(rawPcm, (audioEv as DoubaoRealtimeTts.Event.Audio).pcm)
+        assertEquals(DoubaoRealtimeTts.Event.Ready, DoubaoRealtimeTts.parseEvent("""{"event":"ready","session_id":"s1"}"""))
+        assertEquals(
+            DoubaoRealtimeTts.Event.Final(DoubaoRealtimeTts.REASON_CLOSED),
+            DoubaoRealtimeTts.parseEvent("""{"event":"final","is_final":true,"reason":"TTS_STREAM_FINAL_REASON_CLOSED"}"""),
+        )
+        val errEv = DoubaoRealtimeTts.parseEvent("""{"event":"error","error":{"code":"forbidden","message":"bad key"}}""")
+        assertTrue(errEv is DoubaoRealtimeTts.Event.Error)
 
-        assertEquals(DoubaoSeedTts.ChunkLine.End, DoubaoSeedTts.parseChunkLine("""{"code":20000000,"data":null}"""))
-        val err = DoubaoSeedTts.parseChunkLine("""{"code":45000010,"message":"quota exceeded"}""")
-        assertTrue(err is DoubaoSeedTts.ChunkLine.Error)
+        val sentFrames = mutableListOf<String>()
+        lateinit var capturedListener: WebSocketListener
+        lateinit var fakeSocket: WebSocket
+        val tts = DoubaoRealtimeTts(
+            apiKey = "db-key",
+            voice = "multi_female_lisa_v3_uranus_bigtts",
+            client = OkHttpClient(),
+            openSocket = { _, listener ->
+                capturedListener = listener
+                fakeSocket = fakeWebSocket(
+                    onSendText = { frame ->
+                        sentFrames += frame
+                        val ev = json.parseToJsonElement(frame).jsonObject["event"]!!.jsonPrimitive.content
+                        if (ev == "close") {
+                            capturedListener.onMessage(
+                                this,
+                                """{"event":"final","is_final":true,"reason":"TTS_STREAM_FINAL_REASON_CLOSED"}""",
+                            )
+                        }
+                        true
+                    },
+                )
+                fakeSocket
+            },
+        )
+        val chunks = mutableListOf<ByteArray>()
+        val session = tts.openStream { chunks += it }
+        session.pushText("Hello ")
+        assertTrue(sentFrames.isEmpty())
+
+        capturedListener.onMessage(fakeSocket, """{"event":"ready","session_id":"s1"}""")
+        assertEquals(1, sentFrames.size)
+        assertEquals("text", json.parseToJsonElement(sentFrames[0]).jsonObject["event"]!!.jsonPrimitive.content)
+        capturedListener.onMessage(fakeSocket, """{"event":"audio","audio":"$b64"}""")
+        assertEquals(TtsResult.Done, session.finish())
+        assertEquals("close", json.parseToJsonElement(sentFrames[1]).jsonObject["event"]!!.jsonPrimitive.content)
+        assertArrayEquals(rawPcm, chunks.fold(ByteArray(0)) { acc, b -> acc + b })
     }
 
     @Test
@@ -122,9 +209,15 @@ class SpeechSynthesizerWireTest {
         assertEquals("ACTION_SYNTHESIS", synth["action"]!!.jsonPrimitive.content)
         assertEquals("Hello!", synth["data"]!!.jsonPrimitive.content)
 
-        val complete = json.parseToJsonElement(tencentCompleteFrame(sessionId)).jsonObject
+        val complete = json.parseToJsonElement(tencentCompleteFrame(sessionId, "msg-end")).jsonObject
         assertEquals(sessionId, complete["session_id"]!!.jsonPrimitive.content)
+        assertEquals("msg-end", complete["message_id"]!!.jsonPrimitive.content)
         assertEquals("ACTION_COMPLETE", complete["action"]!!.jsonPrimitive.content)
+        assertEquals("", complete["data"]!!.jsonPrimitive.content)
+
+        assertEquals("语音合成：${ProviderFault.Quota}", TencentRealtimeTts.faultNotice(3022, "The resource pack allowance has been exhausted"))
+        assertEquals("语音合成：${ProviderFault.Key}", TencentRealtimeTts.faultNotice(10003, "AuthorizationFailed"))
+        assertEquals("语音合成：${ProviderFault.Config}", TencentRealtimeTts.faultNotice(3009, "unsupported sample rate"))
     }
 
     @Test
@@ -241,13 +334,72 @@ class SpeechSynthesizerWireTest {
     }
 
     @Test
-    fun `SpeechSynthesizerFactory 正确装配腾讯云语音合成`() {
+    fun `OpenAI Realtime 2_1 合成按句发送 session_update 与文本并流式解码 24kHz PCM`() = runBlocking {
+        val req = OpenAiRealtimeTts.buildHandshakeRequest("sk-openai")
+        assertEquals("api.openai.com", req.url.host)
+        assertEquals("/v1/realtime", req.url.encodedPath)
+        assertEquals("gpt-realtime-2.1-mini", req.url.queryParameter("model"))
+        assertEquals("Bearer sk-openai", req.header("Authorization"))
+
+        val update = json.parseToJsonElement(OpenAiRealtimeTts.sessionUpdateJson("alloy")).jsonObject
+        assertEquals("session.update", update["type"]!!.jsonPrimitive.content)
+        val session = update["session"]!!.jsonObject
+        assertEquals("gpt-realtime-2.1-mini", session["model"]!!.jsonPrimitive.content)
+        assertEquals("alloy", session["audio"]!!.jsonObject["output"]!!.jsonObject["voice"]!!.jsonPrimitive.content)
+
+        val sent = mutableListOf<String>()
+        lateinit var listenerRef: WebSocketListener
+        lateinit var socketRef: WebSocket
+        val rawPcm = byteArrayOf(7, 8, 9, 10)
+        val tts = OpenAiRealtimeTts(
+            apiKey = "sk-openai",
+            voice = "alloy",
+            client = OkHttpClient(),
+            openSocket = { _, listener ->
+                listenerRef = listener
+                socketRef = fakeWebSocket(
+                    onSendText = { frame ->
+                        sent += frame
+                        val type = json.parseToJsonElement(frame).jsonObject["type"]!!.jsonPrimitive.content
+                        if (type == "response.create") {
+                            listenerRef.onMessage(
+                                socketRef,
+                                """{"type":"response.output_audio.delta","delta":"${Pcm.encodeBase64(rawPcm)}"}""",
+                            )
+                            listenerRef.onMessage(socketRef, """{"type":"response.done","response":{"status":"completed"}}""")
+                        }
+                        true
+                    },
+                )
+                listenerRef.onOpen(
+                    socketRef,
+                    okhttp3.Response.Builder()
+                        .request(req)
+                        .protocol(okhttp3.Protocol.HTTP_1_1)
+                        .code(101)
+                        .message("Switching Protocols")
+                        .build(),
+                )
+                socketRef
+            },
+        )
+        val audio = mutableListOf<ByteArray>()
+        assertEquals(TtsResult.Done, tts.synthesize("Hello world.") { audio += it })
+        assertEquals(3, sent.size)
+        assertArrayEquals(rawPcm, audio.fold(ByteArray(0)) { acc, b -> acc + b })
+    }
+
+    @Test
+    fun `SpeechSynthesizerFactory 正确装配腾讯云与 OpenAI Realtime 语音合成`() {
         val partial = TtsSettings(tencentAppId = "1300000001", tencentSecretId = "AKID")
             .select(TtsVendor.Tencent)
         assertNull(SpeechSynthesizerFactory.create(partial))
 
         val ready = partial.withTencent("1300000001", "AKID", "SEC").select(TtsVendor.Tencent)
         assertTrue(SpeechSynthesizerFactory.create(ready) is TencentRealtimeTts)
+
+        val openAi = TtsSettings(openAiKey = "sk-openai").select(TtsVendor.OpenAi)
+        assertTrue(SpeechSynthesizerFactory.create(openAi) is OpenAiRealtimeTts)
     }
 
     @Test

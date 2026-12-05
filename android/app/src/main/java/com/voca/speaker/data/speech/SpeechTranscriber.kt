@@ -2,20 +2,26 @@ package com.voca.speaker.data.speech
 
 import android.util.Log
 import com.voca.speaker.audio.Pcm
+import com.voca.speaker.data.DiagLog
 import com.voca.speaker.data.ProviderFault
 import com.voca.speaker.domain.AsrSettings
 import com.voca.speaker.domain.AsrVendor
 import java.io.IOException
 import java.net.URLEncoder
+import java.util.TreeMap
 import java.util.UUID
+import java.util.concurrent.ThreadLocalRandom
 import java.util.concurrent.TimeUnit
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.coroutineContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -38,6 +44,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okio.ByteString.Companion.toByteString
 
 /** 单轮录完提交给语音识别的载荷：同时携带 16kHz PCM 与压缩好的 OGG/Opus（编码器不可用时可为空）。 */
 class RecordedAudio(
@@ -76,7 +85,7 @@ object SpeechTranscriberFactory {
         return when (vendor) {
             AsrVendor.Qwen -> QwenFlashTranscriber(settings.qwenApiKey, client)
             AsrVendor.Doubao -> DoubaoFlashTranscriber(settings.doubaoApiKey, client)
-            AsrVendor.Tencent -> TencentFlashTranscriber(
+            AsrVendor.Tencent -> TencentRealtimeTranscriber(
                 appId = settings.tencentAppId,
                 secretId = settings.tencentSecretId,
                 secretKey = settings.tencentSecretKey,
@@ -91,7 +100,6 @@ object SpeechTranscriberFactory {
 private val SpeechJson = Json { ignoreUnknownKeys = true; isLenient = true }
 private val JsonMediaType = "application/json; charset=utf-8".toMediaType()
 private val WavMediaType = "audio/wav".toMediaType()
-private val OctetStreamMediaType = "application/octet-stream".toMediaType()
 
 /** 腾讯云语音极速识别与流式合成共用 HMAC-SHA1 签名与 RFC3986 空格转义。 */
 internal fun tencentHmacSha1(secretKey: String, origin: String): String {
@@ -136,7 +144,7 @@ internal suspend fun <T> Call.useCancellable(block: suspend (Response) -> T): T 
 }
 
 /**
- * 千问 qwen3-asr-flash：优先上传体积更小的 OGG/Opus，编码器不可用时退回 16kHz WAV。
+ * 千问 qwen-audio-3.1-asr-flash：优先上传体积更小的 OGG/Opus，编码器不可用时退回 16kHz WAV。
  */
 internal class QwenFlashTranscriber(
     private val apiKey: String,
@@ -150,7 +158,9 @@ internal class QwenFlashTranscriber(
             client.newCall(request).useCancellable { response ->
                 val raw = response.body.string()
                 if (!response.isSuccessful) {
+                    if (isNoWordsResponse(raw)) return@useCancellable TranscribeOutcome.Empty
                     Log.w(TAG, "qwen asr ${response.code}: ${raw.take(240)}")
+                    DiagLog.log("ASR", "qwen http=${response.code} body=${raw.take(180)}")
                     return@useCancellable TranscribeOutcome.Failed(asrFaultNotice(response.code, raw))
                 }
                 parseResponse(raw)
@@ -159,21 +169,26 @@ internal class QwenFlashTranscriber(
             throw e
         } catch (e: IOException) {
             Log.w(TAG, "qwen asr io: ${e.message}")
+            DiagLog.log("ASR", "qwen io=${e.message}")
             TranscribeOutcome.Failed("未连通，请检查网络")
         } catch (e: Exception) {
             Log.w(TAG, "qwen asr err: ${e.message}")
+            DiagLog.log("ASR", "qwen err=${e.message}")
             TranscribeOutcome.Failed("语音识别失败，请稍后重试")
         }
     }
 
     internal companion object {
         private const val TAG = "QwenAsr"
+        private const val OGG_SAMPLE_RATE = 48_000
         const val ENDPOINT = "https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation"
-        const val MODEL = "qwen3-asr-flash"
+        val MODEL: String = AsrVendor.Qwen.defaultModel
 
         fun buildRequest(apiKey: String, audio: RecordedAudio): Request {
             val useOgg = audio.hasOgg
             val mime = if (useOgg) "audio/ogg" else "audio/wav"
+            val format = if (useOgg) "ogg" else "wav"
+            val sampleRate = if (useOgg) OGG_SAMPLE_RATE else Pcm.UPLINK_RATE
             val payload = if (useOgg) audio.oggOpus!! else Pcm.wavBytes(audio.pcm16k)
             val dataUri = "data:$mime;base64,${Pcm.encodeBase64(payload)}"
             val body = buildJsonObject {
@@ -189,9 +204,8 @@ internal class QwenFlashTranscriber(
                     }
                 }
                 putJsonObject("parameters") {
-                    putJsonObject("asr_options") {
-                        put("enable_itn", true)
-                    }
+                    put("format", format)
+                    put("sample_rate", sampleRate)
                 }
             }.toString()
             return Request.Builder()
@@ -203,33 +217,52 @@ internal class QwenFlashTranscriber(
                 .build()
         }
 
+        internal fun isNoWordsResponse(raw: String): Boolean {
+            val root = runCatching { SpeechJson.parseToJsonElement(raw) as? JsonObject }.getOrNull() ?: return false
+            val msg = (root["message"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+            return msg.contains("ASR_RESPONSE_HAVE_NO_WORDS", ignoreCase = true)
+        }
+
         fun parseResponse(raw: String): TranscribeOutcome {
             val root = runCatching { SpeechJson.parseToJsonElement(raw).jsonObject }.getOrNull()
                 ?: return TranscribeOutcome.Failed("语音识别返回异常，请重试")
             val errCode = root["code"]?.jsonPrimitive?.contentOrNull
             if (!errCode.isNullOrBlank()) {
                 val errMsg = root["message"]?.jsonPrimitive?.contentOrNull
+                if (errMsg?.contains("ASR_RESPONSE_HAVE_NO_WORDS", ignoreCase = true) == true) {
+                    return TranscribeOutcome.Empty
+                }
                 Log.w(TAG, "qwen asr error $errCode: $errMsg")
+                DiagLog.log("ASR", "qwen code=$errCode msg=${errMsg.orEmpty().take(160)}")
                 return TranscribeOutcome.Failed(asrFaultNotice(0, errCode, errMsg))
             }
-            val content = root["output"]?.jsonObject
-                ?.get("choices")?.jsonArray?.firstOrNull()?.jsonObject
-                ?.get("message")?.jsonObject
-                ?.get("content")
-            val text = when (content) {
-                is JsonPrimitive -> content.contentOrNull.orEmpty()
-                is JsonArray -> content.mapNotNull { item ->
-                    (item as? JsonObject)?.get("text")?.jsonPrimitive?.contentOrNull
-                }.joinToString("")
-                else -> ""
-            }.trim()
-            return if (text.isEmpty()) TranscribeOutcome.Empty else TranscribeOutcome.Done(text)
+            val output = root["output"] as? JsonObject ?: return TranscribeOutcome.Empty
+            val text = extractOutputText(output)
+                ?: extractOutputText(output["output"] as? JsonObject)
+                ?: ""
+            val trimmed = text.trim()
+            return if (trimmed.isEmpty()) TranscribeOutcome.Empty else TranscribeOutcome.Done(trimmed)
+        }
+
+        private fun extractOutputText(node: JsonObject?): String? {
+            if (node == null) return null
+            val direct = (node["text"] as? JsonPrimitive)?.contentOrNull?.trim()
+            if (!direct.isNullOrEmpty()) return direct
+            val sentence = (node["sentence"] as? JsonObject)
+                ?.get("text")?.let { it as? JsonPrimitive }?.contentOrNull?.trim()
+            if (!sentence.isNullOrEmpty()) return sentence
+            val sentences = (node["sentences"] as? JsonArray)?.mapNotNull { item ->
+                (item as? JsonObject)?.get("text")?.let { it as? JsonPrimitive }?.contentOrNull?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+            }?.joinToString(" ")?.trim()
+            if (!sentences.isNullOrEmpty()) return sentences
+            return null
         }
     }
 }
 
 /**
- * 豆包极速版语音识别（volc.bigasr.auc_turbo）：单次 HTTP 整段识别，支持 OGG/Opus 与 WAV。
+ * 豆包 Seed-ASR 2.0 极速识别（volc.seedasr.auc）：单次 HTTP 整段识别，支持 OGG/Opus 与 WAV。
  */
 internal class DoubaoFlashTranscriber(
     private val apiKey: String,
@@ -246,6 +279,7 @@ internal class DoubaoFlashTranscriber(
                 val apiMessage = response.header("X-Api-Message")
                 if (!response.isSuccessful) {
                     Log.w(TAG, "doubao asr ${response.code} ($apiStatus): ${raw.take(240)}")
+                    DiagLog.log("ASR", "doubao http=${response.code} status=$apiStatus msg=${apiMessage.orEmpty().take(120)}")
                     return@useCancellable TranscribeOutcome.Failed(asrFaultNotice(response.code, apiStatus, apiMessage, raw))
                 }
                 parseResponse(raw, apiStatus, apiMessage)
@@ -254,9 +288,11 @@ internal class DoubaoFlashTranscriber(
             throw e
         } catch (e: IOException) {
             Log.w(TAG, "doubao asr io: ${e.message}")
+            DiagLog.log("ASR", "doubao io=${e.message}")
             TranscribeOutcome.Failed("未连通，请检查网络")
         } catch (e: Exception) {
             Log.w(TAG, "doubao asr err: ${e.message}")
+            DiagLog.log("ASR", "doubao err=${e.message}")
             TranscribeOutcome.Failed("语音识别失败，请稍后重试")
         }
     }
@@ -264,7 +300,7 @@ internal class DoubaoFlashTranscriber(
     internal companion object {
         private const val TAG = "DoubaoAsr"
         const val ENDPOINT = "https://openspeech.bytedance.com/api/v3/auc/bigmodel/recognize/flash"
-        const val RESOURCE_ID = "volc.bigasr.auc_turbo"
+        val RESOURCE_ID: String = AsrVendor.Doubao.defaultModel
         const val STATUS_OK = "20000000"
         const val STATUS_SILENT = "20000003"
 
@@ -310,82 +346,172 @@ internal class DoubaoFlashTranscriber(
 }
 
 /**
- * 腾讯云录音文件极速版（16k_zh_large 普方英大模型）：单次二进制 POST，HMAC-SHA1 签名直填 Authorization 头。
+ * 腾讯云混元语音识别（Hy-ASR-3.0-preview 大模型 2.0）：仅开放实时 WebSocket，
+ * 松手后建连等待握手回执，将 16kHz 单声道 PCM 按 6400 字节分片发送并在 final=1 时收敛全部稳态句段。
  */
-internal class TencentFlashTranscriber(
+internal class TencentRealtimeTranscriber(
     private val appId: String,
     private val secretId: String,
     private val secretKey: String,
     private val client: OkHttpClient,
+    private val chunkDelayMs: Long = DEFAULT_CHUNK_DELAY_MS,
+    private val openSocket: (String, WebSocketListener) -> WebSocket = { url, listener ->
+        client.newWebSocket(Request.Builder().url(url).build(), listener)
+    },
 ) : SpeechTranscriber {
 
     override suspend fun transcribe(audio: RecordedAudio): TranscribeOutcome = withContext(Dispatchers.IO) {
-        if (audio.isEmpty) return@withContext TranscribeOutcome.Empty
-        val request = buildRequest(appId, secretId, secretKey, audio)
-        try {
-            client.newCall(request).useCancellable { response ->
-                val raw = response.body.string()
-                if (!response.isSuccessful) {
-                    Log.w(TAG, "tencent asr ${response.code}: ${raw.take(240)}")
-                    return@useCancellable TranscribeOutcome.Failed(asrFaultNotice(response.code, raw))
+        val pcm = audio.pcm16k
+        if (pcm.isEmpty()) return@withContext TranscribeOutcome.Empty
+        val ready = CompletableDeferred<Unit>()
+        val outcome = CompletableDeferred<TranscribeOutcome>()
+        val slices = TreeMap<Int, Pair<Int, String>>()
+        val lock = Any()
+        val url = buildUrl(appId, secretId, secretKey)
+        val socket = openSocket(
+            url,
+            object : WebSocketListener() {
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    val root = runCatching { SpeechJson.parseToJsonElement(text) as? JsonObject }.getOrNull()
+                        ?: return
+                    val code = (root["code"] as? JsonPrimitive)?.intOrNull
+                    if (code != null && code != 0) {
+                        val msg = (root["message"] as? JsonPrimitive)?.contentOrNull
+                        Log.w(TAG, "tencent asr code=$code msg=$msg")
+                        DiagLog.log("ASR", "tencent code=$code msg=${msg.orEmpty().take(160)}")
+                        outcome.complete(TranscribeOutcome.Failed(faultNotice(code, msg)))
+                        ready.complete(Unit)
+                        return
+                    }
+                    if (code == 0) ready.complete(Unit)
+                    (root["result"] as? JsonObject)?.let { res ->
+                        val index = (res["index"] as? JsonPrimitive)?.intOrNull ?: 0
+                        val sliceType = (res["slice_type"] as? JsonPrimitive)?.intOrNull ?: 0
+                        val str = (res["voice_text_str"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+                        if (str.isNotEmpty()) {
+                            synchronized(lock) {
+                                val prev = slices[index]
+                                if (prev == null || sliceType >= prev.first) {
+                                    slices[index] = sliceType to str
+                                }
+                            }
+                        }
+                    }
+                    if ((root["final"] as? JsonPrimitive)?.intOrNull == 1) {
+                        val joined = synchronized(lock) {
+                            slices.values.joinToString(" ") { it.second }.trim()
+                        }
+                        outcome.complete(if (joined.isEmpty()) TranscribeOutcome.Empty else TranscribeOutcome.Done(joined))
+                    }
                 }
-                parseResponse(raw)
+
+                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    val code = response?.code ?: 0
+                    val body = runCatching { response?.body?.string() }.getOrNull()
+                    Log.w(TAG, "tencent asr fail code=$code err=${t.message}")
+                    DiagLog.log("ASR", "tencent fail code=$code err=${t.message.orEmpty().take(160)}")
+                    val notice = if (code > 0) asrFaultNotice(code, body, t.message) else "未连通，请检查网络"
+                    outcome.complete(TranscribeOutcome.Failed(notice))
+                    ready.complete(Unit)
+                }
+
+                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                    if (!outcome.isCompleted) {
+                        val joined = synchronized(lock) {
+                            slices.values.joinToString(" ") { it.second }.trim()
+                        }
+                        if (joined.isNotEmpty()) {
+                            outcome.complete(TranscribeOutcome.Done(joined))
+                        } else {
+                            val notice = if (code == 1000) "语音识别连接中断，请重试" else asrFaultNotice(code, reason)
+                            outcome.complete(TranscribeOutcome.Failed(notice))
+                        }
+                    }
+                    ready.complete(Unit)
+                }
+            },
+        )
+        try {
+            val started = withTimeoutOrNull(HANDSHAKE_TIMEOUT_MS) {
+                ready.await()
+                true
             }
+            if (outcome.isCompleted) return@withContext outcome.await()
+            if (started != true) return@withContext TranscribeOutcome.Failed("未连通，请检查网络")
+            var offset = 0
+            while (offset < pcm.size) {
+                coroutineContext.ensureActive()
+                if (outcome.isCompleted) return@withContext outcome.await()
+                val end = (offset + CHUNK_BYTES).coerceAtMost(pcm.size)
+                if (!socket.send(pcm.copyOfRange(offset, end).toByteString())) {
+                    return@withContext if (outcome.isCompleted) outcome.await() else TranscribeOutcome.Failed("未连通，请检查网络")
+                }
+                offset = end
+                if (offset < pcm.size && chunkDelayMs > 0L) delay(chunkDelayMs)
+            }
+            if (!socket.send(END_FRAME)) {
+                return@withContext if (outcome.isCompleted) outcome.await() else TranscribeOutcome.Failed("未连通，请检查网络")
+            }
+            withTimeoutOrNull(RESULT_TIMEOUT_MS) { outcome.await() }
+                ?: TranscribeOutcome.Failed("语音识别超时，请稍后重试")
         } catch (e: CancellationException) {
+            socket.cancel()
             throw e
-        } catch (e: IOException) {
-            Log.w(TAG, "tencent asr io: ${e.message}")
-            TranscribeOutcome.Failed("未连通，请检查网络")
-        } catch (e: Exception) {
-            Log.w(TAG, "tencent asr err: ${e.message}")
-            TranscribeOutcome.Failed("语音识别失败，请稍后重试")
+        } finally {
+            socket.close(1000, null)
         }
     }
 
     internal companion object {
         private const val TAG = "TencentAsr"
         const val HOST = "asr.cloud.tencent.com"
-        const val PATH_PREFIX = "/asr/flash/v1/"
-        const val ENGINE_TYPE = "16k_zh_large"
+        const val PATH_PREFIX = "/asr/v2/"
+        val ENGINE_MODEL_TYPE: String = AsrVendor.Tencent.defaultModel
+        const val VOICE_FORMAT_PCM = "1"
+        const val END_FRAME = """{"type":"end"}"""
+        const val CHUNK_BYTES = 6_400
+        private const val DEFAULT_CHUNK_DELAY_MS = 10L
+        private const val HANDSHAKE_TIMEOUT_MS = 10_000L
+        private const val RESULT_TIMEOUT_MS = 25_000L
 
-        fun queryParams(secretId: String, format: String, nowSeconds: Long): Map<String, String> = mapOf(
-            "engine_type" to ENGINE_TYPE,
+        fun queryParams(
+            secretId: String,
+            voiceId: String,
+            nowSeconds: Long,
+            nonce: Int,
+        ): Map<String, String> = mapOf(
+            "engine_model_type" to ENGINE_MODEL_TYPE,
+            "expired" to (nowSeconds + 3600L).toString(),
+            "nonce" to nonce.toString(),
             "secretid" to secretId.trim(),
             "timestamp" to nowSeconds.toString(),
-            "voice_format" to format,
+            "voice_format" to VOICE_FORMAT_PCM,
+            "voice_id" to voiceId,
         )
 
         fun signOrigin(appId: String, params: Map<String, String>): String {
             val sortedQuery = params.entries
                 .sortedBy { it.key }
+                .filter { it.key != "signature" }
                 .joinToString("&") { "${it.key}=${it.value}" }
-            return "POST$HOST$PATH_PREFIX${appId.trim()}?$sortedQuery"
+            return "$HOST$PATH_PREFIX${appId.trim()}?$sortedQuery"
         }
 
-        fun signOrigin(appId: String, secretId: String, format: String, nowSeconds: Long): String =
-            signOrigin(appId, queryParams(secretId, format, nowSeconds))
-
-        fun buildRequest(
+        fun buildUrl(
             appId: String,
             secretId: String,
             secretKey: String,
-            audio: RecordedAudio,
+            voiceId: String = UUID.randomUUID().toString(),
             nowSeconds: Long = System.currentTimeMillis() / 1000L,
-        ): Request {
+            nonce: Int = ThreadLocalRandom.current().nextInt(100_000, 999_999),
+        ): String {
             val cleanAppId = appId.trim()
-            val useOgg = audio.hasOgg
-            val format = if (useOgg) "ogg-opus" else "wav"
-            val payload = if (useOgg) audio.oggOpus!! else Pcm.wavBytes(audio.pcm16k)
-            val params = queryParams(secretId, format, nowSeconds)
+            val params = queryParams(secretId, voiceId, nowSeconds, nonce)
             val signature = tencentHmacSha1(secretKey.trim(), signOrigin(cleanAppId, params))
             val encodedQuery = params.entries
                 .sortedBy { it.key }
                 .joinToString("&") { "${it.key}=${encodeTencentQueryValue(it.value)}" }
-            return Request.Builder()
-                .url("https://$HOST$PATH_PREFIX$cleanAppId?$encodedQuery")
-                .header("Authorization", signature)
-                .post(payload.toRequestBody(OctetStreamMediaType))
-                .build()
+            return "wss://$HOST$PATH_PREFIX$cleanAppId?$encodedQuery&signature=${encodeTencentQueryValue(signature)}"
         }
 
         fun faultNotice(code: Int, message: String?): String = when (code) {
@@ -393,44 +519,6 @@ internal class TencentFlashTranscriber(
             4004, 4005 -> "语音识别：${ProviderFault.Quota}"
             4006 -> "语音识别：${ProviderFault.Busy}"
             else -> asrFaultNotice(0, "$code", message)
-        }
-
-        fun parseResponse(raw: String): TranscribeOutcome {
-            val root = runCatching { SpeechJson.parseToJsonElement(raw).jsonObject }.getOrNull()
-                ?: return TranscribeOutcome.Failed("语音识别返回异常，请重试")
-            val code = root["code"]?.jsonPrimitive?.intOrNull
-                ?: return TranscribeOutcome.Failed("语音识别返回异常，请重试")
-            if (code != 0) {
-                val message = root["message"]?.jsonPrimitive?.contentOrNull
-                Log.w(TAG, "tencent asr code=$code msg=$message")
-                return TranscribeOutcome.Failed(faultNotice(code, message))
-            }
-            val flashResult = root["flash_result"] as? JsonArray
-            val flashTexts = flashResult?.mapNotNull { item ->
-                (item as? JsonObject)?.get("text")?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
-            }.orEmpty()
-            val nestedSentences = if (flashTexts.isNotEmpty()) {
-                emptyList()
-            } else {
-                flashResult?.flatMap { item ->
-                    ((item as? JsonObject)?.get("sentence_list") as? JsonArray).orEmpty().mapNotNull { sent ->
-                        (sent as? JsonObject)?.get("text")?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
-                    }
-                }.orEmpty()
-            }
-            val topSentences = if (flashTexts.isNotEmpty() || nestedSentences.isNotEmpty()) {
-                emptyList()
-            } else {
-                (root["sentence_list"] as? JsonArray).orEmpty().mapNotNull { sent ->
-                    (sent as? JsonObject)?.get("text")?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
-                }
-            }
-            val joined = when {
-                flashTexts.isNotEmpty() -> flashTexts.joinToString(" ")
-                nestedSentences.isNotEmpty() -> nestedSentences.joinToString(" ")
-                else -> topSentences.joinToString(" ")
-            }.trim()
-            return if (joined.isEmpty()) TranscribeOutcome.Empty else TranscribeOutcome.Done(joined)
         }
     }
 }
@@ -531,7 +619,7 @@ internal class GeminiRestTranscriber(
 }
 
 /**
- * OpenAI 转写接口（gpt-4o-transcribe）：标准 multipart/form-data WAV 上传。
+ * OpenAI 转写接口（gpt-transcribe）：标准 multipart/form-data WAV 上传。
  */
 internal class OpenAiTranscriber(
     private val apiKey: String,
