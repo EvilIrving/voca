@@ -18,6 +18,7 @@ import com.voca.speaker.audio.TtsOutcome
 import com.voca.speaker.audio.TurnAudioStore
 import com.voca.speaker.audio.VoiceClip
 import com.voca.speaker.audio.VoiceRecorder
+import com.voca.speaker.data.DiagLog
 import com.voca.speaker.data.SeedContent
 import com.voca.speaker.data.SessionRecord
 import com.voca.speaker.data.SessionStore
@@ -270,6 +271,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val turnUplinks = TurnUplinkCache()
 
     init {
+        DiagLog.init(application)
         viewModelScope.launch(Dispatchers.Default) { runCatching { vad.warmUp() } }
         viewModelScope.launch {
             for (event in events) {
@@ -497,12 +499,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 val pcm24k = Pcm.uplinkBytesToDownlink(recording.pcm16k)
                 turnAudio.write(userTurnId, pcm24k)
             }
+            val asrStart = SystemClock.elapsedRealtime()
+            val asrMode = if (settingsStore.settings.value.hosted.ready) "hosted" else settingsStore.settings.value.asr.provider?.key ?: "none"
+            DiagLog.log("ASR", "start turn=$userTurnId vendor=$asrMode ogg=${recording.oggOpus?.size ?: 0} pcm=${recording.pcm16k.size}")
             val outcome = transcriber.transcribe(RecordedAudio(recording.pcm16k, recording.oggOpus))
+            val asrMs = SystemClock.elapsedRealtime() - asrStart
             val userAudioPath = saveUserAudio.await()
             if (userAudioPath != null) recordedTurns += userTurnId
 
             when (outcome) {
                 is TranscribeOutcome.Done -> {
+                    DiagLog.log("ASR", "done turn=$userTurnId ms=$asrMs chars=${outcome.text.length}")
                     dispatch(
                         TurnEvent.Transcribed(
                             userTurnId = userTurnId,
@@ -514,10 +521,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 TranscribeOutcome.Empty -> {
+                    DiagLog.log("ASR", "empty turn=$userTurnId ms=$asrMs")
                     dispatch(TurnEvent.TranscribeFailed(userTurnId, "没有听清，请重说"))
                 }
 
                 is TranscribeOutcome.Failed -> {
+                    DiagLog.log("ASR", "fail turn=$userTurnId ms=$asrMs notice=${outcome.notice}")
                     dispatch(TurnEvent.TranscribeFailed(userTurnId, outcome.notice))
                 }
             }
@@ -547,6 +556,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val synthesizer = synthesizerOf(currentSettings)
         stopPlaybackNow()
         val myGen = ++replyGen
+        val playSession = ++_playbackSessionId.value
+        val replyStart = SystemClock.elapsedRealtime()
+        var firstDeltaMs = -1L
+        var firstAudioMs = -1L
+        val llmMode = if (currentSettings.hosted.ready) "hosted" else "${currentSettings.analysis.provider}/${currentSettings.analysis.model}"
+        val ttsMode = if (currentSettings.hosted.ready) "hosted" else currentSettings.tts.provider?.key ?: "none"
+        DiagLog.log("LLM", "start turn=$echoTurnId session=$playSession llm=$llmMode tts=$ttsMode history=${history.size}")
 
         replyJob = viewModelScope.launch {
             val engine = analyzer()
@@ -557,6 +573,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             if (synthesizer != null) {
                 ttsSession = runCatching {
                     synthesizer.openStream { pcm ->
+                        if (firstAudioMs < 0L) {
+                            firstAudioMs = SystemClock.elapsedRealtime() - replyStart
+                            DiagLog.log("TTS", "firstAudio turn=$echoTurnId ms=$firstAudioMs bytes=${pcm.size}")
+                        }
                         viewModelScope.launch { enqueueEchoAudio(echoTurnId, myGen, pcm) }
                     }
                 }.getOrNull()
@@ -570,8 +590,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                 sessionRef.pushText(delta)
                             }
                             when (val ttsOutcome = sessionRef.finish()) {
-                                TtsResult.Done -> Unit
+                                TtsResult.Done -> {
+                                    DiagLog.log("TTS", "done turn=$echoTurnId totalMs=${SystemClock.elapsedRealtime() - replyStart}")
+                                }
                                 is TtsResult.Failed -> {
+                                    DiagLog.log("TTS", "fail turn=$echoTurnId notice=${ttsOutcome.notice}")
                                     // 合成失败不抹文字，只浮一句归类提示，用户仍可读正文并点朗读。
                                     viewModelScope.launch {
                                         if (myGen == replyGen) showNotice(ttsOutcome.notice)
@@ -583,6 +606,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             throw e
                         } catch (e: Exception) {
                             Log.w(Tag, "tts stream failed: ${e.message}")
+                            DiagLog.log("TTS", "exception turn=$echoTurnId err=${e.message}")
                             sessionRef.cancel()
                         } finally {
                             viewModelScope.launch {
@@ -598,6 +622,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
             val outcome = try {
                 engine.streamReply(systemPrompt, history) { delta ->
+                    if (firstDeltaMs < 0L) {
+                        firstDeltaMs = SystemClock.elapsedRealtime() - replyStart
+                        DiagLog.log("LLM", "ttft turn=$echoTurnId ms=$firstDeltaMs")
+                    }
                     dispatch(TurnEvent.AssistantDelta(echoTurnId, delta))
                     ttsChannel.trySend(delta)
                 }
@@ -610,6 +638,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
             when (outcome) {
                 is DialogueOutcome.Done -> {
+                    DiagLog.log("LLM", "done turn=$echoTurnId ms=${SystemClock.elapsedRealtime() - replyStart} chars=${outcome.text.length}")
                     ttsChannel.close()
                     dispatch(TurnEvent.ReplyComplete(echoTurnId))
                     // 等待 TTS 收口（不阻塞 ReplyComplete），如用户未配 TTS 则立刻返回。
@@ -617,6 +646,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 is DialogueOutcome.Failed -> {
+                    DiagLog.log("LLM", "fail turn=$echoTurnId ms=${SystemClock.elapsedRealtime() - replyStart} notice=${outcome.notice}")
                     replyGen += 1
                     ttsChannel.close()
                     ttsSession?.cancel()
@@ -979,18 +1009,22 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         speakJob = viewModelScope.launch {
             val pcm = turnAudio.read(turnId)
             if (pcm != null) {
+                val sid = ++_playbackSessionId.value
                 audioTurnId = turnId
                 player.beginSource()
                 player.enqueue(pcm)
                 _playingTurnId.value = turnId
+                DiagLog.log("PLAY", "cached turn=$turnId session=$sid ms=${pcm.size / 48}")
                 project()
                 watchPlaybackFinish(turnId)
             } else if (turn.speaker == Speaker.User) {
                 showNotice("这一轮没有保存录音")
             } else {
+                val sid = ++_playbackSessionId.value
                 val cached = ByteArrayOutputStream()
                 _playingTurnId.value = turnId
                 ttsStreamingTurnId = turnId
+                DiagLog.log("PLAY", "synth turn=$turnId session=$sid chars=${turn.text.length}")
                 project()
                 val outcome = try {
                     tts.speak(turn.text) { chunk -> cached.write(chunk) }

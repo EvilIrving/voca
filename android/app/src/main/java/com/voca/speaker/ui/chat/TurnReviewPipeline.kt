@@ -1,6 +1,7 @@
 package com.voca.speaker.ui.chat
 
 import android.util.Log
+import com.voca.speaker.data.DiagLog
 import com.voca.speaker.data.analysis.AnalysisOutcome
 import com.voca.speaker.data.analysis.TurnAnalyzer
 import com.voca.speaker.data.assessor.AssessFailure
@@ -125,20 +126,41 @@ private suspend fun runPronunciation(
     pcm: ByteArray,
     locale: String,
 ): PronunciationOutcome {
-    if (assessor == null || !scorableText(text) || pcm.isEmpty()) return PronunciationOutcome()
+    if (assessor == null) {
+        DiagLog.log("ASSESS", "skip reason=unconfigured")
+        return PronunciationOutcome()
+    }
+    if (!scorableText(text)) {
+        DiagLog.log("ASSESS", "skip reason=non-english chars=${text.length}")
+        return PronunciationOutcome()
+    }
+    if (pcm.isEmpty()) {
+        DiagLog.log("ASSESS", "skip reason=empty-pcm")
+        return PronunciationOutcome()
+    }
+    val started = System.currentTimeMillis()
     val outcome = try {
         assessor.assess(pcm, text, locale)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         Log.w(TAG, "评测异常: ${e.message}")
+        DiagLog.log("ASSESS", "exception ms=${System.currentTimeMillis() - started} err=${e.message}")
         AssessOutcome.Failed(AssessFailure.Service)
     }
+    val elapsed = System.currentTimeMillis() - started
     val result = when (outcome) {
-        is AssessOutcome.Failed -> return PronunciationOutcome(notice = outcome.failure.notice)
+        is AssessOutcome.Failed -> {
+            DiagLog.log("ASSESS", "fail ms=$elapsed failure=${outcome.failure.name}")
+            return PronunciationOutcome(notice = outcome.failure.notice)
+        }
         is AssessOutcome.Scored -> outcome.result
     }
-    val score = (result.total ?: result.accuracy)?.roundToInt() ?: return PronunciationOutcome()
+    val score = (result.total ?: result.accuracy)?.roundToInt() ?: run {
+        DiagLog.log("ASSESS", "empty-score ms=$elapsed")
+        return PronunciationOutcome()
+    }
+    DiagLog.log("ASSESS", "done ms=$elapsed score=$score issues=${result.issues.size}")
     val note = listOfNotNull(
         result.accuracy?.let { "准确度 ${it.roundToInt()}" },
         result.fluency?.let { "流利度 ${it.roundToInt()}" },
