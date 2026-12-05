@@ -71,6 +71,7 @@ import com.voca.speaker.domain.dailyMemoryMaterial
 import com.voca.speaker.domain.stampArrival
 import com.voca.speaker.domain.systemPromptOf
 import com.voca.speaker.domain.transcriptLine
+import com.voca.speaker.ui.component.PlaybackState
 import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -151,20 +152,29 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     /** 播放器正在播哪一轮的声音（流式回复或点击重播）。 */
     private val _playingTurnId = MutableStateFlow<String?>(null)
     val playingTurnId: StateFlow<String?> = _playingTurnId.asStateFlow()
+    private val _playbackSessionId = MutableStateFlow(0L)
+    val playbackSessionId: StateFlow<Long> = _playbackSessionId.asStateFlow()
     private var audioTurnId: String? = null
     private var playbackWatchJob: Job? = null
 
-    fun playbackProgress(): Float {
+    fun playbackState(): PlaybackState {
         val streaming = _state.value.streamingTurnId
         val playing = _playingTurnId.value
         if (playing != null) {
-            if (streaming != null && playing != streaming) return 0f
-            player.progress()?.let { raw ->
-                return if (streaming != null || ttsStreamingTurnId == playing) raw.coerceAtMost(0.999f) else raw
-            }
-            return 1f
+            if (streaming != null && playing != streaming) return PlaybackState.Idle
+            val snap = player.snapshot() ?: return PlaybackState.Idle
+            val audioStreaming = streaming == playing || ttsStreamingTurnId == playing
+            return PlaybackState(
+                playedMs = snap.playedMs,
+                enqueuedMs = snap.enqueuedMs,
+                audioStreaming = audioStreaming,
+                active = snap.active,
+            )
         }
-        return 0f
+        if (streaming != null) {
+            return PlaybackState(playedMs = 0L, enqueuedMs = 0L, audioStreaming = true, active = true)
+        }
+        return PlaybackState.Idle
     }
 
     private val _lastSession = MutableStateFlow<SessionRecord?>(null)
@@ -521,6 +531,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val systemPrompt = systemPromptOf(plan.prompt, memory.text.value)
         val history = dialogueHistoryUpTo(flow.turns, userTurnId)
         val synthesizer = SpeechSynthesizerFactory.create(currentSettings.tts)
+        stopPlaybackNow()
         val myGen = ++replyGen
 
         replyJob = viewModelScope.launch {
@@ -623,7 +634,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         if (_playingTurnId.value != turnId) return
         playbackWatchJob?.cancel()
         playbackWatchJob = viewModelScope.launch {
-            var lastProgress = -1f
+            var lastPlayedMs = -1L
             var stalledMs = 0L
             while (isActive && _playingTurnId.value == turnId) {
                 if (ttsStreamingTurnId == turnId) {
@@ -631,13 +642,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     delay(PlaybackWatchMs)
                     continue
                 }
-                val progress = player.progress()
-                if (progress == null || progress >= 0.999f) break
-                if (progress == lastProgress) {
+                val snap = player.snapshot()
+                if (snap == null || (snap.enqueuedMs > 0L && snap.playedMs >= snap.enqueuedMs - 20L)) break
+                if (snap.playedMs == lastPlayedMs) {
                     stalledMs += PlaybackWatchMs
                     if (stalledMs >= PlaybackStallMs) break
                 } else {
-                    lastProgress = progress
+                    lastPlayedMs = snap.playedMs
                     stalledMs = 0L
                 }
                 delay(PlaybackWatchMs)

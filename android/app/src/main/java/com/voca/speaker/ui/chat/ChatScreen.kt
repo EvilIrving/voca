@@ -73,6 +73,7 @@ import com.voca.speaker.domain.Speaker
 import com.voca.speaker.domain.Turn
 import com.voca.speaker.ui.component.EchoTurn
 import com.voca.speaker.ui.component.HintCard
+import com.voca.speaker.ui.component.PlaybackState
 import com.voca.speaker.ui.component.VocaIconButton
 import com.voca.speaker.ui.component.Pressable
 import com.voca.speaker.ui.component.UserBubble
@@ -111,7 +112,8 @@ fun ChatScreen(
     onStopResponding: () -> Unit = {},
     onRetryReply: (String) -> Unit = {},
     streamingText: StateFlow<String> = remember { MutableStateFlow("") },
-    playbackProgress: () -> Float = { 0f },
+    playbackState: () -> PlaybackState = { PlaybackState.Idle },
+    playbackSessionId: Long = 0L,
     playingTurnId: String? = null,
     sessionName: String = "",
     continuing: Boolean = false,
@@ -238,7 +240,8 @@ fun ChatScreen(
                                     turn = turn,
                                     streaming = isStreaming,
                                     streamingText = if (isStreaming) streamingText else null,
-                                    playbackProgress = if (isStreaming || isPlaying) playbackProgress else null,
+                                    playbackState = if (isStreaming || isPlaying) playbackState else null,
+                                    playbackSessionId = if (isStreaming || isPlaying) playbackSessionId else 0L,
                                     translation = translations[turn.id] ?: turn.translation,
                                     expanded = expanded[turn.id] == true,
                                     translating = turn.id in asking,
@@ -378,7 +381,8 @@ private fun EchoRow(
     turn: Turn,
     streaming: Boolean,
     streamingText: StateFlow<String>?,
-    playbackProgress: (() -> Float)?,
+    playbackState: (() -> PlaybackState)?,
+    playbackSessionId: Long,
     translation: String?,
     expanded: Boolean,
     translating: Boolean,
@@ -397,7 +401,8 @@ private fun EchoRow(
             expanded = expanded,
             streaming = streaming,
             streamingText = streamingText,
-            playbackProgress = playbackProgress,
+            playbackState = playbackState,
+            playbackSessionId = playbackSessionId,
         )
         if (!streaming) {
             Spacer(Modifier.height(MessageActionsSpec.BubbleGap))

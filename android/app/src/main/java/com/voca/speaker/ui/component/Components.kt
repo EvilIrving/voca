@@ -37,6 +37,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -229,9 +230,9 @@ private const val BubbleSpringStiffness = 290f
 private const val BubbleSpringRatio = 0.705f
 
 /**
- * 气泡正文。字按每秒一百的速度放出来，只占已经出来的那几行，没出来的字不占位置；
- * 声音读到哪由 playbackProgress 给出，读过的字停在墨色，没读到的字是淡的，游标前后十个字掺陶土色。
- * 文字放完以后只要声音还在放，流光就留在这一条气泡上；历史消息第一次就按全量画。
+ * 气泡正文。文字以固定速率柔和放出，只占已经出来的那几行，未出现的字不占位置；
+ * 声音读到何处由 playbackState 结合中英文时间权重推算，读过的字停在墨色，未读到的字呈淡灰，游标前后十个字掺陶土色。
+ * 文字放完以后只要声音仍在继续，流光就留在这条气泡上；历史消息首次直接全量绘制。
  */
 @Composable
 fun StreamingProse(
@@ -240,7 +241,8 @@ fun StreamingProse(
     modifier: Modifier = Modifier,
     streaming: Boolean = false,
     streamingText: StateFlow<String>? = null,
-    playbackProgress: (() -> Float)? = null,
+    playbackState: (() -> PlaybackState)? = null,
+    playbackSessionId: Long = 0L,
 ) {
     val liveText by (streamingText?.collectAsState() ?: remember { androidx.compose.runtime.mutableStateOf("") })
     val activeText = if (streaming && liveText.isNotEmpty()) liveText else text
@@ -267,27 +269,46 @@ fun StreamingProse(
             }
         }
     }
-    // 声音读到哪。进度的真源在播放器，这里只在放字期间每帧问一次；
-    // 音频放完就把流光收掉，整段回到实色。
-    val progressSource by rememberUpdatedState(playbackProgress)
-    val textLength by rememberUpdatedState(activeText.length)
-    var lit by remember { mutableStateOf(playbackProgress != null) }
+    // 声音读到何处以播放时钟和字符权重映射，流式吐字结束切换 streaming 时保持同一会话游标连续，
+    // 仅在 playbackSessionId 切换或脱离播放态时归零，避免重播残留旧游标。
+    val cumulative = remember(activeText) { SpeechTiming.cumulativeWeights(activeText) }
+    val cumulativeRef = rememberUpdatedState(cumulative)
+    val shownRef = rememberUpdatedState(shown)
+    val stateSource by rememberUpdatedState(playbackState)
+    var lit by remember { mutableStateOf(playbackState != null) }
     var light by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(playbackProgress != null, streaming) {
-        val source = progressSource
-        if (source == null) {
+    var lastSession by remember { mutableLongStateOf(-1L) }
+    LaunchedEffect(playbackSessionId, playbackState != null, streaming) {
+        if (stateSource == null) {
             lit = false
+            light = 0f
+            lastSession = -1L
             return@LaunchedEffect
         }
+        if (playbackSessionId != lastSession) {
+            light = 0f
+            lastSession = playbackSessionId
+        }
+        var seenActive = light > 0f
         while (true) {
-            val progress = source().coerceIn(0f, 1f)
-            if (progress >= 1f) {
+            val snap = (stateSource ?: break)()
+            if (!snap.active) {
                 lit = false
-                // 文字已经流完的那一轮，播放头到底就是收尾，不必再每帧问。
+                if (seenActive && !streaming) break
+            } else if (!snap.audioStreaming && snap.enqueuedMs > 0L && snap.playedMs >= snap.enqueuedMs) {
+                lit = false
                 if (!streaming) break
             } else {
+                seenActive = true
+                val rawCursor = SpeechTiming.cursorFor(
+                    cumulative = cumulativeRef.value,
+                    playedMs = snap.playedMs,
+                    enqueuedMs = snap.enqueuedMs,
+                    audioStreaming = snap.audioStreaming,
+                )
+                val capped = rawCursor.coerceAtMost(shownRef.value.toFloat())
                 // 半字一格，一秒钟最多几十次重排；光带本身有二十一个字，看不出台阶。
-                val bucket = floor(progress * textLength * 2f) / 2f
+                val bucket = floor(capped * 2f) / 2f
                 if (bucket > light) light = bucket
                 if (!lit) lit = true
             }
@@ -296,7 +317,7 @@ fun StreamingProse(
     }
     if (activeText.isEmpty()) {
         Box(modifier = modifier)
-    } else if (!streaming && shown >= activeText.length && playbackProgress == null) {
+    } else if (!streaming && shown >= activeText.length && playbackState == null) {
         Text(activeText, style = style, modifier = modifier)
     } else {
         val textMeasurer = rememberTextMeasurer()
@@ -461,7 +482,8 @@ fun EchoTurn(
     expanded: Boolean,
     streaming: Boolean = false,
     streamingText: StateFlow<String>? = null,
-    playbackProgress: (() -> Float)? = null,
+    playbackState: (() -> PlaybackState)? = null,
+    playbackSessionId: Long = 0L,
 ) {
     val bubbleShape = RoundedCornerShape(
         topStart = Radius.bubbleTail,
@@ -490,7 +512,8 @@ fun EchoTurn(
                     ),
                 streaming = streaming,
                 streamingText = streamingText,
-                playbackProgress = playbackProgress,
+                playbackState = playbackState,
+                playbackSessionId = playbackSessionId,
             )
         }
         if (expanded && translation != null) {

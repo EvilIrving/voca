@@ -8,6 +8,13 @@ import android.media.AudioManager
 import android.media.AudioTrack
 import android.util.Log
 
+/** 播放器瞬时时钟快照：以硬件播放头和已入队音频的毫秒数为真源。 */
+data class PlaybackClock(
+    val playedMs: Long,
+    val enqueuedMs: Long,
+    val active: Boolean,
+)
+
 /**
  * 下行播放：二十四千赫兹单声道十六位，写入走独立线程，界面线程只投递数据块。
  * 播放器持有音频焦点，来电或其他应用抢占时暂停，拿回焦点后继续。
@@ -23,13 +30,10 @@ class AudioPlayer(context: Context) {
     /** 当前播放会话，null 表示没有在播。 */
     private var output: Output? = null
 
-    /** 这一段会话投进来的总字节数，播放头除以它得到进度。 */
+    /** 这一段会话投进来的总字节数，用于换算已入队音频总时长。 */
     private var enqueuedBytes = 0L
 
-    /** 新音频进来会让比例回退，对外只报上界。 */
-    private var progressCeiling = 0f
-
-    /** 这一段会话开始时的播放头；音轨跨轮复用，分子要减掉上一轮已经走过的帧。 */
+    /** 这一段会话开始时的播放头基准，用于扣除同一音轨上一轮已经走过的帧数。 */
     private var headBase = 0L
 
     private var focusRequest: AudioFocusRequest? = null
@@ -69,44 +73,39 @@ class AudioPlayer(context: Context) {
         current.session.offer(pcm)
     }
 
-    /** 新一轮的音频开始：总长与播放头基准一起归零，上一轮的帧不算进来。 */
+    /** 新一轮音频开始：总字节与播放头基准一起归零，不混入上一轮已播帧数。 */
     fun beginSource() {
         synchronized(lock) {
             enqueuedBytes = 0L
-            progressCeiling = 0f
             headBase = output?.track?.playbackHeadPosition?.toLong()?.and(0xFFFFFFFFL) ?: 0L
         }
     }
 
-    /**
-     * 播放头走了多少，0 到 1。总长按已经投进来的音频算，音频还在路上时比例会往下掉，
-     * 这里只放上界，界面上那束光就不会倒退。没有在播的会话返回 null。
-     */
-    fun progress(): Float? {
+    /** 返回当前播放会话的硬件已播时长与已入队时长；没有活跃音轨时返回 null。 */
+    fun snapshot(): PlaybackClock? {
         synchronized(lock) {
             val current = output ?: return null
-            val totalFrames = enqueuedBytes / 2
-            if (totalFrames <= 0L) return null
+            val totalFrames = enqueuedBytes / 2L
+            if (totalFrames <= 0L) return PlaybackClock(0L, 0L, active = true)
             val head = current.track.playbackHeadPosition.toLong() and 0xFFFFFFFFL
-            val played = (head - headBase).coerceAtLeast(0L)
-            val raw = (played.toFloat() / totalFrames).coerceIn(0f, 1f)
-            if (raw > progressCeiling) progressCeiling = raw
-            return progressCeiling
+            if (head < headBase) headBase = 0L
+            val playedFrames = (head - headBase).coerceIn(0L, totalFrames)
+            val playedMs = playedFrames * 1000L / SAMPLE_RATE
+            val enqueuedMs = totalFrames * 1000L / SAMPLE_RATE
+            return PlaybackClock(playedMs, enqueuedMs, active = true)
         }
     }
 
+    /** 基于瞬时时钟快照换算 0 到 1 的已播比例；没有活跃音轨时返回 null。 */
+    fun progress(): Float? {
+        val snap = snapshot() ?: return null
+        if (snap.enqueuedMs <= 0L) return 0f
+        return (snap.playedMs.toFloat() / snap.enqueuedMs).coerceIn(0f, 1f)
+    }
+
+    /** 关闭当前音轨并重置计数，确保下一次播放从全新音轨的零点起步，规避 HAL 复位竞态与残音。 */
     fun flush() {
-        synchronized(lock) {
-            val current = output ?: return
-            current.session.clear()
-            try {
-                current.track.pause()
-                current.track.flush()
-                current.track.play()
-            } catch (e: IllegalStateException) {
-                Log.w(TAG, "flush on dead track: ${e.message}")
-            }
-        }
+        stop()
     }
 
     private fun startLocked(): Output? {
@@ -139,7 +138,6 @@ class AudioPlayer(context: Context) {
             return null
         }
         enqueuedBytes = 0L
-        progressCeiling = 0f
         headBase = 0L
         requestFocusLocked()
         val fresh = Output(created)
@@ -164,9 +162,11 @@ class AudioPlayer(context: Context) {
         release(finished.track)
     }
 
-    /** 只发停止信号，句柄由写入线程自己释放，主线程不做 join。 */
+    /** 只发停止信号并归零计数，句柄由写入线程自己释放，主线程不做 join。 */
     fun stop() {
         val stopped = synchronized(lock) {
+            enqueuedBytes = 0L
+            headBase = 0L
             val current = output
             if (current != null) {
                 output = null
