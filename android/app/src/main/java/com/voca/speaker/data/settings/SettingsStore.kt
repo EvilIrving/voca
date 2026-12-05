@@ -571,14 +571,15 @@ internal fun SharedPreferences.Editor.putAssessor(settings: AssessorSettings): S
         .putString(KEY_XFYUN_API_SECRET, settings.xfyunApiSecret)
 
 /**
- * 系统提示词读法：存着的是旧出厂默认（含末尾书面反馈指令）时自动升级到新版纯口语默认，
+ * 系统提示词读法：存着的是历代出厂默认时自动升级到最新默认，
  * 用户自己改过的原样保留。
  */
 internal fun readPrompt(prefs: SharedPreferences, fallback: String): String {
     val stored = prefs.getString(KEY_PROMPT, null)
-    return when (stored) {
-        null, SeedContent.LegacyPrompt, SeedContent.DefaultPrompt -> fallback
-        else -> stored
+    return if (stored == null || stored == SeedContent.DefaultPrompt || stored in SeedContent.LegacyPrompts) {
+        fallback
+    } else {
+        stored
     }
 }
 

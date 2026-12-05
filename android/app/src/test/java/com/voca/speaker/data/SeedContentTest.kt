@@ -12,11 +12,12 @@ import org.junit.Test
 class SeedContentTest {
 
     @Test
-    fun `出厂系统提示词要求纯口语英语交流且禁止附带书面点评或 Markdown`() {
+    fun `出厂系统提示词包含自然口语建议且禁止附带书面点评或 Markdown`() {
         val prompt = SeedContent.DefaultPrompt
 
         assertTrue("这段是给陪练的行为说明", prompt.contains("可理解性输入"))
         assertTrue(prompt.contains("雅思六点五"))
+        assertTrue("对话中自然给出更合适的口语表达建议", prompt.contains("更合适的表达"))
         assertTrue("禁止附带书面点评或 Markdown 符号", prompt.contains("严禁在回复末尾附带书面语法纠错"))
         assertFalse("出厂值不该带换行", prompt.contains("\n"))
 

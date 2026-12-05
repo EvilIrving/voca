@@ -102,8 +102,11 @@ class SpeechSettingsStoreTest {
     }
 
     @Test
-    fun `旧版带书面反馈指令的出厂提示词自动升级，用户手改的提示词原样保留`() {
+    fun `历代旧版出厂提示词自动升级，用户手改的提示词原样保留`() {
         prefs.edit().putString("prompt", SeedContent.LegacyPrompt).commit()
+        assertEquals(SeedContent.DefaultPrompt, readPrompt(prefs, SeedContent.DefaultPrompt))
+
+        prefs.edit().putString("prompt", SeedContent.LegacyPureChatPrompt).commit()
         assertEquals(SeedContent.DefaultPrompt, readPrompt(prefs, SeedContent.DefaultPrompt))
 
         prefs.edit().putString("prompt", "我自定义的角色提示词").commit()
