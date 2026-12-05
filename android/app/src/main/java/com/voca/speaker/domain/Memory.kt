@@ -40,17 +40,49 @@ fun admitMemory(current: String, candidate: String?): String? {
     return next
 }
 
-/** 对话流水的一行：谁说的、说了什么。会话名与记忆的材料共用这一份写法。 */
+/** 对话流水的一行：谁说的、说了什么。会话名只看纯对话文本，继续走这一份写法。 */
 fun transcriptLine(turn: Turn): String =
     "${if (turn.speaker == Speaker.User) "学生" else "助教"}：${turn.text}"
+
+/**
+ * 每日记忆的单行材料：用户轮次附带评测抽屉查出的语法点评与地道改写，
+ * 让全局记忆在对话本身不输出书面纠错时依然能持续捕捉反复出错的语法弱项。
+ */
+internal fun memoryLine(turn: Turn): String {
+    val base = transcriptLine(turn)
+    if (turn.speaker != Speaker.User) return base
+    val review = turn.review ?: return base
+    val note = review.grammar.note.trim()
+    val idiomatic = review.rewrites
+        .firstOrNull { it.register == Register.Idiomatic }
+        ?.text
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() && !it.equals(turn.text.trim(), ignoreCase = true) }
+    if (note.isEmpty() && idiomatic == null) return base
+    return buildString {
+        append(base)
+        append("（语法")
+        append(review.grammar.score)
+        append("分")
+        if (note.isNotEmpty()) {
+            append("：")
+            append(note)
+        }
+        if (idiomatic != null) {
+            append("；地道说法：")
+            append(idiomatic)
+        }
+        append("）")
+    }
+}
 
 /** 每日一次记忆刷新的准入：上次更新早于今天零点才触发，当天之内绝不重复改写。 */
 fun shouldRefreshDailyMemory(lastUpdatedAt: Long, todayStart: Long): Boolean =
     lastUpdatedAt < todayStart
 
-/** 将上次更新之后累积的对话压成单份材料；超预算保留最新那一段，无有效对话返回 null。 */
+/** 将上次更新之后累积的对话与语法评测压成单份材料；超预算保留最新那一段，无有效对话返回 null。 */
 fun dailyMemoryMaterial(turns: List<Turn>, budget: Int = DailyMemoryMaterialChars): String? {
-    val lines = turns.filter { it.text.isNotBlank() }.map(::transcriptLine)
+    val lines = turns.filter { it.text.isNotBlank() }.map(::memoryLine)
     if (lines.isEmpty()) return null
     val kept = mutableListOf<String>()
     var remaining = budget
@@ -63,4 +95,4 @@ fun dailyMemoryMaterial(turns: List<Turn>, budget: Int = DailyMemoryMaterialChar
     return kept.joinToString("\n").takeIf { it.isNotBlank() }
 }
 
-const val DailyMemoryMaterialChars = 6_000
+const val DailyMemoryMaterialChars = 8_000

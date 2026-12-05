@@ -82,6 +82,46 @@ class MemoryTest {
     }
 
     @Test
+    fun `每日材料附带用户轮次的语法评测与地道改写，原句一致时不重复拼接改写`() {
+        val wrong = Turn(
+            id = "u1",
+            speaker = Speaker.User,
+            text = "Yesterday I go to the gym.",
+            review = Review(
+                original = "Yesterday I go to the gym.",
+                grammar = GrammarReview(72, "yesterday 表示过去时间，动词 go 需要改成过去式 went。"),
+                pronunciation = null,
+                rewrites = listOf(
+                    Rewrite(Register.Idiomatic, "I went to the gym yesterday.", "我昨天去了健身房。"),
+                    Rewrite(Register.Advanced, "I hit the gym yesterday.", "我昨天去锻炼了。"),
+                ),
+            ),
+        )
+        val same = Turn(
+            id = "u2",
+            speaker = Speaker.User,
+            text = "I went to the gym yesterday.",
+            review = Review(
+                original = "I went to the gym yesterday.",
+                grammar = GrammarReview(95, "时态和词序都很自然。"),
+                pronunciation = null,
+                rewrites = listOf(
+                    Rewrite(Register.Idiomatic, "I went to the gym yesterday.", "我昨天去了健身房。"),
+                ),
+            ),
+        )
+
+        val material = dailyMemoryMaterial(listOf(wrong, echo("e1", "Nice!"), same))
+
+        assertEquals(
+            "学生：Yesterday I go to the gym.（语法72分：yesterday 表示过去时间，动词 go 需要改成过去式 went。；地道说法：I went to the gym yesterday.）\n" +
+                "助教：Nice!\n" +
+                "学生：I went to the gym yesterday.（语法95分：时态和词序都很自然。）",
+            material,
+        )
+    }
+
+    @Test
     fun `跨天准入严格对比本地零点`() {
         val today = 1_700_000_000_000L
         assertTrue(shouldRefreshDailyMemory(today - 1L, today))

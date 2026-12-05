@@ -38,6 +38,7 @@ class MemoryPromptTest {
         assertTrue(prompt.contains("他叫李明，准备雅思。"))
         assertTrue(prompt.contains("学生：I goed to the gym."))
         assertTrue("只输出记忆正文，不写修改说明", prompt.contains("不写标题、编号、条目、时间戳"))
+        assertTrue("要求保留评测暴露出的高频语法弱项", prompt.contains("高频语法弱项"))
         assertTrue("上限写在提示词里", prompt.contains("$MemoryMaxChars"))
     }
 
