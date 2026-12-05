@@ -15,8 +15,9 @@ internal object ProviderFault {
     private val Rules: List<Pair<String, List<String>>> = listOf(
         // 额度排在限流前面：配额用尽与限流都可能回 429，只有原文能区分。
         Quota to listOf(
-            "spending cap", "quota", "resource_exhausted", "insufficient", "billing",
-            "credit", "balance", "payment", "额度", "余额", "欠费",
+            "spending cap", "quota", "resource_exhausted", "resource pack", "exhausted",
+            "allowance", "insufficient", "billing", "credit", "balance", "payment",
+            "额度", "余额", "欠费", "耗尽",
         ),
         Busy to listOf("rate limit", "ratelimit", "too many requests", "concurrency", "429", "并发", "限流"),
         Key to listOf(
