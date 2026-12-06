@@ -101,6 +101,47 @@ class SessionCycleTest {
         assertEquals("收回去写的是同一条", "session-old", ledger.closeIfOpen()?.id)
         assertNull("同一条只交一次账", ledger.closeIfOpen())
     }
+
+    @Test
+    fun `discard 作废当前段后不再交出收段结果也不触发静默收段`() {
+        var now = 2_000_000L
+        val ledger = SessionLedger { now }
+        val originalId = ledger.current.id
+
+        assertFalse(ledger.current.closed)
+        ledger.discard()
+
+        assertTrue(ledger.current.closed)
+        assertEquals(originalId, ledger.current.id)
+        assertNull("作废后再收段不应返回记录", ledger.closeIfOpen())
+
+        now += IdleCut.WindowMs + 60_000L
+        assertFalse("作废后的段不应再触发静默收段", ledger.idleDue(recording = false))
+
+        ledger.touch()
+        ledger.discard()
+        assertNull("作废后即便 touch 或重复 discard 仍保持闭合", ledger.closeIfOpen())
+        assertFalse(ledger.idleDue(recording = false))
+    }
+
+    @Test
+    fun `删掉正在续聊的历史会话后 discard 避免写活，开新段后恢复正常收段`() {
+        var now = 5_000_000L
+        val ledger = SessionLedger { now }
+
+        ledger.adopt("session-deleted", startedAt = 1_000L)
+        ledger.discard()
+
+        assertTrue(ledger.current.closed)
+        assertNull("被删的历史会话不能被后续 closeIfOpen 写活", ledger.closeIfOpen())
+
+        now += 1_000L
+        val fresh = ledger.begin()
+        assertFalse(fresh.closed)
+        assertNotEquals("session-deleted", fresh.id)
+        assertEquals(fresh.id, ledger.closeIfOpen()?.id)
+        assertNull(ledger.closeIfOpen())
+    }
 }
 
 /**

@@ -1,6 +1,5 @@
 package com.voca.speaker.ui.chat
 
-import android.util.Log
 import com.voca.speaker.data.DiagLog
 import com.voca.speaker.data.analysis.AnalysisOutcome
 import com.voca.speaker.data.analysis.TurnAnalyzer
@@ -144,8 +143,7 @@ private suspend fun runPronunciation(
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Log.w(TAG, "评测异常: ${e.message}")
-        DiagLog.log("ASSESS", "exception ms=${System.currentTimeMillis() - started} err=${e.message}")
+        DiagLog.w("ASSESS", "exception", mapOf("ms" to (System.currentTimeMillis() - started)), error = e)
         AssessOutcome.Failed(AssessFailure.Service)
     }
     val elapsed = System.currentTimeMillis() - started
@@ -174,5 +172,3 @@ private suspend fun runPronunciation(
         ),
     )
 }
-
-private const val TAG = "TurnReviewPipeline"

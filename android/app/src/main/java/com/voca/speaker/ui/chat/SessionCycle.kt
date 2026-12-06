@@ -72,6 +72,16 @@ class SessionLedger(private val clock: () -> Long = System::currentTimeMillis) {
         return current
     }
 
+    /**
+     * 作废当前段而不交出收段结果：删掉当前正在聊的会话后先置为闭合，
+     * 防止后续退出、切会话或静默收段再次落库把已删会话写活。
+     */
+    fun discard() {
+        if (!current.closed) {
+            current = current.copy(closed = true)
+        }
+    }
+
     fun idleDue(recording: Boolean): Boolean =
         !current.closed && IdleCut.reached(current.lastActivityAt, clock(), recording)
 

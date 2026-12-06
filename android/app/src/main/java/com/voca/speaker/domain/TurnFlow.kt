@@ -23,6 +23,8 @@ data class TurnFlowState(
     val cancelArmed: Boolean = false,
     /** 最近一轮文本回复失败的用户轮 id：界面在对应用户气泡下方提供「重试回复」，不丢已转写文字。 */
     val failedReplyTurnId: String? = null,
+    /** 当前回复回合中已建立过气泡的助手轮 id：流式期间一旦被删，迟到增量不再补建。 */
+    val createdEchoTurnId: String? = null,
 )
 
 /**
@@ -85,7 +87,7 @@ sealed interface TurnEffect {
     data class RequestReply(val userTurnId: String?, val echoTurnId: String) : TurnEffect
     data object CancelInFlight : TurnEffect
     data object StopPlayback : TurnEffect
-    data class Persist(val turn: Turn) : TurnEffect
+    data class Persist(val turn: Turn, val isNew: Boolean = true) : TurnEffect
     data class Delete(val turnId: String) : TurnEffect
     data class Analyze(val turnId: String, val text: String) : TurnEffect
     data class LearnVocab(val turnId: String, val cards: List<VocabCard>) : TurnEffect
@@ -233,8 +235,16 @@ object TurnFlow {
                 if (phase == null || phase.echoTurnId != event.echoTurnId || event.delta.isEmpty()) {
                     state
                 } else {
-                    val updated = state.turns.upsertEchoText(event.echoTurnId, event.delta)
-                    state.copy(turns = updated)
+                    val allowCreate = state.createdEchoTurnId != event.echoTurnId
+                    val updated = state.turns.upsertEchoText(event.echoTurnId, event.delta, allowCreate = allowCreate)
+                    state.copy(
+                        turns = updated,
+                        createdEchoTurnId = if (updated.any { it.id == event.echoTurnId }) {
+                            event.echoTurnId
+                        } else {
+                            state.createdEchoTurnId
+                        },
+                    )
                 }
             }
 
@@ -245,13 +255,19 @@ object TurnFlow {
                 } else {
                     val echo = state.turns.firstOrNull { it.id == event.echoTurnId }
                     if (echo != null && echo.text.isNotBlank()) {
-                        effects += TurnEffect.Persist(echo)
-                        state.copy(phase = TurnPhase.Idle, cancelArmed = false, failedReplyTurnId = null)
+                        effects += TurnEffect.Persist(echo, isNew = true)
+                        state.copy(
+                            phase = TurnPhase.Idle,
+                            cancelArmed = false,
+                            failedReplyTurnId = null,
+                            createdEchoTurnId = null,
+                        )
                     } else {
                         state.copy(
                             phase = TurnPhase.Idle,
                             turns = state.turns.filterNot { it.id == event.echoTurnId },
                             cancelArmed = false,
+                            createdEchoTurnId = null,
                         )
                     }
                 }
@@ -266,11 +282,12 @@ object TurnFlow {
                     val echo = state.turns.firstOrNull { it.id == event.echoTurnId }
                     if (echo != null && echo.text.isNotBlank()) {
                         // 已经吐出部分回复时保留已见内容，不抹掉用户正在读的文字。
-                        effects += TurnEffect.Persist(echo)
+                        effects += TurnEffect.Persist(echo, isNew = true)
                         state.copy(
                             phase = TurnPhase.Idle,
                             cancelArmed = false,
                             failedReplyTurnId = null,
+                            createdEchoTurnId = null,
                         )
                     } else {
                         state.copy(
@@ -278,6 +295,7 @@ object TurnFlow {
                             turns = state.turns.filterNot { it.id == event.echoTurnId },
                             cancelArmed = false,
                             failedReplyTurnId = event.userTurnId ?: phase.userTurnId,
+                            createdEchoTurnId = null,
                         )
                     }
                 }
@@ -295,7 +313,7 @@ object TurnFlow {
                         is TurnPhase.Transcribing -> {
                             effects += TurnEffect.CancelInFlight
                             effects += TurnEffect.Delete(phase.userTurnId)
-                            state.copy(phase = TurnPhase.Idle)
+                            state.copy(phase = TurnPhase.Idle, createdEchoTurnId = null)
                         }
                         is TurnPhase.Responding -> interruptResponding(state, phase, effects)
                         is TurnPhase.Recording -> state
@@ -306,6 +324,7 @@ object TurnFlow {
                         phase = TurnPhase.Responding(userTurn.id, echoId),
                         failedReplyTurnId = null,
                         cancelArmed = false,
+                        createdEchoTurnId = null,
                     )
                 }
             }
@@ -314,7 +333,7 @@ object TurnFlow {
                 is TurnPhase.Transcribing -> {
                     effects += TurnEffect.CancelInFlight
                     effects += TurnEffect.Delete(phase.userTurnId)
-                    state.copy(phase = TurnPhase.Idle, cancelArmed = false)
+                    state.copy(phase = TurnPhase.Idle, cancelArmed = false, createdEchoTurnId = null)
                 }
                 is TurnPhase.Responding -> interruptResponding(state, phase, effects)
                 else -> {
@@ -362,6 +381,7 @@ object TurnFlow {
         return state.copy(
             phase = TurnPhase.Recording(id),
             cancelArmed = false,
+            createdEchoTurnId = null,
         )
     }
 
@@ -384,7 +404,7 @@ object TurnFlow {
             analysis = AnalysisStatus.Pending,
         )
         val echoId = nextTurnId("echo")
-        effects += TurnEffect.Persist(userTurn)
+        effects += TurnEffect.Persist(userTurn, isNew = true)
         effects += TurnEffect.Analyze(userTurnId, text)
         effects += TurnEffect.RequestReply(userTurnId, echoId)
         return state.copy(
@@ -392,6 +412,7 @@ object TurnFlow {
             turns = state.turns + userTurn,
             cancelArmed = false,
             failedReplyTurnId = null,
+            createdEchoTurnId = null,
         )
     }
 
@@ -404,12 +425,17 @@ object TurnFlow {
         effects += TurnEffect.StopPlayback
         val echo = state.turns.firstOrNull { it.id == phase.echoTurnId }
         val turns = if (echo != null && echo.text.isNotBlank()) {
-            effects += TurnEffect.Persist(echo)
+            effects += TurnEffect.Persist(echo, isNew = true)
             state.turns
         } else {
             state.turns.filterNot { it.id == phase.echoTurnId }
         }
-        return state.copy(phase = TurnPhase.Idle, turns = turns, cancelArmed = false)
+        return state.copy(
+            phase = TurnPhase.Idle,
+            turns = turns,
+            cancelArmed = false,
+            createdEchoTurnId = null,
+        )
     }
 
     private fun markTurn(
@@ -420,16 +446,22 @@ object TurnFlow {
     ): TurnFlowState {
         val turn = state.turns.firstOrNull { it.id == turnId } ?: return state
         val updated = transform(turn)
-        effects += TurnEffect.Persist(updated)
+        // 评测与译文只更新已有轮次，不触发新插入，避免已删轮次借迟到回调复活。
+        effects += TurnEffect.Persist(updated, isNew = false)
         return state.copy(turns = state.turns.map { if (it.id == turnId) updated else it })
     }
 
-    private fun List<Turn>.upsertEchoText(id: String, delta: String): List<Turn> {
+    /** 仅首块流式增量允许创建助手气泡；一旦气泡已建又在流式期间被删，后续迟到增量不再补建。 */
+    internal fun List<Turn>.upsertEchoText(
+        id: String,
+        delta: String,
+        allowCreate: Boolean = false,
+    ): List<Turn> {
         val existing = firstOrNull { it.id == id }
-        return if (existing == null) {
-            this + Turn(id = id, speaker = Speaker.Echo, text = delta)
-        } else {
-            map { if (it.id == id) it.copy(text = it.text + delta) else it }
+        return when {
+            existing != null -> map { if (it.id == id) it.copy(text = it.text + delta) else it }
+            allowCreate -> this + Turn(id = id, speaker = Speaker.Echo, text = delta)
+            else -> this
         }
     }
 }

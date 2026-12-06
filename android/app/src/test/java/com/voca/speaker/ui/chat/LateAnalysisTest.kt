@@ -48,7 +48,7 @@ class LateAnalysisTest {
     @Test
     fun `收段带走了这一轮，评测直接落库，那一轮不再是待分析`() = runBlocking {
         val store = SessionStore(app)
-        store.saveTurn(
+        store.insertTurn(
             Turn(
                 id = "u1",
                 speaker = Speaker.User,
@@ -81,7 +81,7 @@ class LateAnalysisTest {
     @Test
     fun `删掉的那一轮晚到的评测不再写回`() = runBlocking {
         val store = SessionStore(app)
-        store.saveTurn(Turn(id = "u9", speaker = Speaker.User, text = "删掉的一句"))
+        store.insertTurn(Turn(id = "u9", speaker = Speaker.User, text = "删掉的一句"))
         store.deleteTurn("u9")
 
         assertFalse("行都不在了，一个字段都不写", store.saveReview("u9", review()))
