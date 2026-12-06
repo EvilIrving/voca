@@ -1,6 +1,6 @@
 # Voca
 
-Voca 是一款专为英语口语进阶设计的开源 Android 客户端。项目源于个人日常高频练习的真实诉求：拒绝死记硬背单词书与语法条文，通过每天三十分钟的真实语境交流逐步提升到地道流利表达，解决通用语音交互频繁抢话打断构思、商业口语软件订阅高昂且提示词与规则封闭等问题。
+Voca 是一款专为英语口语进阶设计的开源 Android 客户端（官网：[voca.onecat.work](https://voca.onecat.work)）。项目源于个人日常高频练习的真实诉求：拒绝死记硬背单词书与语法条文，通过每天三十分钟的真实语境交流逐步提升到地道流利表达，解决通用语音交互频繁抢话打断构思、商业口语软件订阅高昂且提示词与规则封闭等问题。
 
 ---
 
@@ -42,9 +42,10 @@ Voca 是一款专为英语口语进阶设计的开源 Android 客户端。项目
 - **神经语音朗读**：调用已配置的语音合成服务朗读例句（例句为空时朗读单词），不退回系统机械语音；
 - **复习状态归类**：按收录时间与复现次数分成「今天」「待复习」「全部」三档筛选并显示条数，支持左滑删除与 5 秒内撤销。
 
-### 5. 四组独立供应商配置与打卡热力图
-- **四组独立装配**：语音识别、对话与分析、语音合成、发音评测各配各家，凭据按供应商分开存放，清除一家不影响同组其他家；
-- **练习热力图**：设置页展示 26 周 × 7 天的练习热力矩阵，基于每轮真实录音时长归并统计每日活跃度，点击单格可查看当日日期与练习时长。
+### 5. 四组独立供应商配置、托管充值与打卡热力图
+- **四组独立装配与连通探测**：语音识别、对话与分析、语音合成、发音评测各配各家，凭据按供应商分开存放，清除一家不影响同组其他家；设置页内置四路轻量连通性测试，并在同组配置了多家时支持自动回退；
+- **可选托管与支付宝 AI 付充值**：设置页顶部提供可选托管入口，邮箱验证码登录即赠 80 Credits 免费试聊，应用内内置支付宝 AI 付支付方式选卡与三档按量额度包（10 元 / 27 元九折 / 85 元八五折），随时可与自带密钥互切；
+- **练习热力图与关于页**：设置页展示 26 周 × 7 天的练习热力矩阵，基于每轮真实录音时长归并统计每日活跃度，点击单格可查看当日日期与练习时长；底部提供意见反馈、诊断日志上传、检查更新以及用户协议与隐私政策。
 
 ---
 
@@ -90,7 +91,7 @@ flowchart TD
         AsrVendors["语音识别（千问 / 豆包 / 腾讯云 / Gemini / OpenAI）"]
         TtsVendors["语音合成（千问 / 豆包 / 腾讯云 / Gemini / OpenAI / Azure）"]
         AssessVendors["发音评测（微软 Azure / 腾讯智聆 / 科大讯飞）"]
-        TextVendors["对话与分析（DeepSeek / 千问 / Gemini / OpenAI / Anthropic / Kimi / GLM / 自定义）"]
+        TextVendors["对话与分析（DeepSeek / 千问 / Gemini / OpenAI / Kimi / GLM / 自定义）"]
         PrivacyVault["本机存储与安全（自带密钥直连 / 硬件密钥加密 / 聊天录音生词本地化 / 可选托管转发）"]
     end
 
@@ -116,13 +117,13 @@ flowchart TD
 
 日常练习英语口语，一套均衡省心的配法是：语音识别用千问，对话与分析用 DeepSeek，语音合成用千问，发音评测用 Azure。
 
-语音识别五家都只接收松手之后的整段录音，不维持长连接。千问 `qwen3-asr-flash` 直接接收 OGG/Opus，中英混说一次转完，实测松手到出字约 513 毫秒；豆包 `volc.bigasr.auc_turbo` 同样接收 OGG/Opus，约 645 毫秒；腾讯云录音文件识别极速版 `16k_zh_large` 走 HMAC-SHA1 签名，支持 OGG/Opus 与 WAV 直传；Gemini `gemini-3.5-transcribe` 走单次 `generateContent`；OpenAI `gpt-4o-transcribe` 走 multipart 上传 16 kHz WAV。五家都按上传音频计费，每天练半小时的接口费用很低。
+语音识别五家都只接收松手之后的整段录音，不维持空闲长连接。千问 `qwen-audio-3.1-asr-flash` 优先接收 OGG/Opus（不可用时退回 16 kHz WAV），中英混说一次转完；豆包 Seed-ASR 2.0（`volc.seedasr.auc`）同样支持 OGG/Opus 与 WAV 单次整段识别；腾讯云混元实时语音识别（`Hy-ASR-3.0-preview`）走 HMAC-SHA1 签名 WebSocket 分片发送 16 kHz PCM 并合并稳态句段；Gemini `gemini-3.5-transcribe` 走单次 `generateContent`；OpenAI `gpt-transcribe` 走 multipart 上传 16 kHz WAV。五家都按上传音频计费，每天练半小时的接口费用很低。
 
-语音合成六家按同一套接口输出 24 kHz 单声道 16 位 PCM。千问 `qwen3-tts-flash-realtime` 走 `server_commit` 模式，边送文本增量边回包，首包约 263 毫秒，内置四把双语音色；豆包 `seed-tts-2.0` 走单向 NDJSON 流，首包约 369 毫秒；腾讯云 `stream_wsv2` 用 WebSocket 边合成边回，内置七把音色；Gemini `gemini-3.8-flash-tts`、OpenAI `gpt-4o-mini-tts` 与 Azure 走分句流式 REST 端点。主回复朗读、评测改写与生词卡共用这一套配置，没有系统机械语音兜底，未配置凭据时提示前往设置。
+语音合成六家按同一套接口输出 24 kHz 单声道 16 位 PCM。千问 `qwen-audio-3.1-tts-flash` 走百炼 `inference` 双向 WebSocket，内置龙安环、龙安灵心、许南川、龙安洋四把双语音色；豆包 `doubao-seed-tts-3.0` 走全双工 WebSocket，内置 Lisa、Tim、Stokie、小何、云舟五把 3.0 音色；腾讯云 `stream_wsv2` 走全双工 WebSocket，内置云晓芙、云小团、云大围三把超自然大模型 2.0 音色；Gemini `gemini-3.8-flash-tts` 与微软 Azure（Ava、Andrew、Emma、Brian 四把 DragonHD 高清神经音色）走分句 REST；OpenAI `gpt-realtime-2.1-mini` 走 Realtime WebSocket 流式接收 24 kHz PCM。主回复朗读、评测改写与生词卡共用这一套配置，没有系统机械语音兜底，未配置凭据时提示前往设置。
 
 发音评测把 Azure 放在默认位：不给参考文本也能评，返回音素级国际音标与韵律分，单次 30 秒上限正好匹配手动回合制的常见长度；F0 定价层每月包含 5 小时实时转写与 50 万字符合成，每天半小时用不满。手上有原文的跟读复述可选讯飞，四项分更细，音素偏误按音节归集，新应用每天免费 500 次，付费合千次 27 到 42 元。需要自由说或较长录音可选腾讯，录音模式单段上限 60 秒、后付费每次 0.005 元，句子模式返回音素与国际音标。
 
-对话与分析用 DeepSeek 很省心：模型清单接口直接返回上下文窗口、输出上限与思考档位，中文语法讲解与地道改写都准确，单价在几家里偏低。追求更快的首字响应可选 Gemini Flash 或千问 Flash。Anthropic 的改写质感突出，它不支持 JSON 模式，结构化输出由提示词与解析层保证。
+对话与分析用 DeepSeek 很省心：模型清单接口直接返回上下文窗口、输出上限与思考档位，中文语法讲解与地道改写都准确，单价在几家里偏低。追求更快的首字响应可选 Gemini Flash 或千问 Flash。
 
 ### 微软 Azure 语音
 
@@ -152,26 +153,27 @@ flowchart TD
 
 口语评测位于智能科教内容生成平台（SSECP），控制台在 https://aicontent.console.aliyun.com ，左侧「智能批改」下的「口语评测」。鉴权分两段：服务端先用 `appid` 与 `app_secret` 按 MD5 换取 `warrant_id`，端侧再拿 `warrant_id` 与 AppKey 连接评测通道。评测通道的签名、控制帧结构与音频封装均未公开，官方仅提供端侧 SDK，无法做纯协议直连，因此客户端没有接入这一家，发音评测只保留 Azure、腾讯与讯飞三家。
 
-百炼是另一套体系：API Key 走 `Authorization: Bearer`，端点在 `dashscope.aliyuncs.com`，不提供音素级发音评测接口，密钥与 SSECP 不互通。百炼 API Key 在本客户端用于千问语音识别、千问对话与分析以及 `qwen3-tts-flash-realtime` 语音合成，在 https://bailian.console.aliyun.com 获取。
+百炼是另一套体系：API Key 走 `Authorization: Bearer`，端点在 `dashscope.aliyuncs.com`，不提供音素级发音评测接口，密钥与 SSECP 不互通。百炼 API Key 在本客户端用于千问语音识别（`qwen-audio-3.1-asr-flash`）、千问对话与分析以及 `qwen-audio-3.1-tts-flash` 语音合成，在 https://bailian.console.aliyun.com 获取。
 
 ### 语音识别、语音合成与对话分析的密钥
 
-语音识别支持千问、豆包、腾讯云、Gemini 与 OpenAI 五家。千问识别走 `https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation`，使用百炼 API Key；豆包在 https://console.volcengine.com/ark 开通，走 `https://openspeech.bytedance.com/api/v3/auc/bigmodel/recognize/flash`，鉴权头为 `X-Api-Key`；腾讯云使用 AppID、SecretID、SecretKey 三件套，走 `https://asr.cloud.tencent.com/asr/flash/v1/<appid>`；Gemini 在 https://aistudio.google.com/apikey 获取密钥，走 `generateContent`；OpenAI 在 https://platform.openai.com/api-keys 获取密钥，走 `/v1/audio/transcriptions`。
+语音识别支持千问、豆包、腾讯云、Gemini 与 OpenAI 五家。千问识别走 `https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation`，使用百炼 API Key；豆包在 https://console.volcengine.com/ark 开通，走 `https://openspeech.bytedance.com/api/v3/auc/bigmodel/recognize/flash`，鉴权头为 `X-Api-Key`；腾讯云使用 AppID、SecretID、SecretKey 三件套，走 `wss://asr.cloud.tencent.com/asr/v2/<appid>`；Gemini 在 https://aistudio.google.com/apikey 获取密钥，走 `generateContent`；OpenAI 在 https://platform.openai.com/api-keys 获取密钥，走 `/v1/audio/transcriptions`。
 
-语音合成支持六家：千问 `qwen3-tts-flash-realtime` 走 `wss://dashscope.aliyuncs.com/api-ws/v1/realtime`；豆包 `seed-tts-2.0` 走 `https://openspeech.bytedance.com/api/v3/tts/unidirectional`；腾讯云 `stream_wsv2` 走 `wss://tts.cloud.tencent.com/stream_wsv2`；Gemini 走 `generativelanguage.googleapis.com` 的 `gemini-3.8-flash-tts`；OpenAI 走 `/v1/audio/speech`；Azure 走 `https://<区域>.tts.speech.microsoft.com/cognitiveservices/v1`，填入密钥与区域两格。
+语音合成支持六家：千问 `qwen-audio-3.1-tts-flash` 走 `wss://dashscope.aliyuncs.com/api-ws/v1/inference`；豆包 `doubao-seed-tts-3.0` 走 `wss://voice.cn-beijing.volces.com/api/v3/text-to-speech/{voice_id}/streaming-input`；腾讯云 `stream_wsv2` 走 `wss://tts.cloud.tencent.com/stream_wsv2`；Gemini 走 `generativelanguage.googleapis.com` 的 `gemini-3.8-flash-tts`；OpenAI `gpt-realtime-2.1-mini` 走 `wss://api.openai.com/v1/realtime`；Azure 走 `https://<区域>.tts.speech.microsoft.com/cognitiveservices/v1`，填入密钥与区域两格。
 
-对话与分析的端点已经预置，填入 API Key 即可使用：DeepSeek 在 `api.deepseek.com/v1`、千问在 `dashscope.aliyuncs.com/compatible-mode/v1`、Gemini 的 OpenAI 兼容口在 `generativelanguage.googleapis.com/v1beta/openai`、OpenAI 在 `api.openai.com/v1`、Anthropic 在 `api.anthropic.com/v1`（`x-api-key` 头加 `anthropic-version`）、Kimi 在 `api.moonshot.cn/v1`、GLM 在 `open.bigmodel.cn/api/paas/v4`，另有自定义端点一行可自由填写地址、鉴权方式与附加头。保存密钥后自动拉取该服务商的模型清单，列出实际可用的对话模型。
+对话与分析的端点已经预置，填入 API Key 即可使用：OpenAI 走原生 Responses API（`api.openai.com/v1/responses`）、Gemini 走原生接口（`generativelanguage.googleapis.com/v1beta`，`x-goog-api-key` 头）、DeepSeek（`api.deepseek.com/v1`）、千问（`dashscope.aliyuncs.com/compatible-mode/v1`）、Kimi（`api.moonshot.cn/v1`）与 GLM（`open.bigmodel.cn/api/paas/v4`）走对话补全协议，另有自定义端点一行可自由填写地址（以 `/responses` 结尾自动走 Responses 协议）、鉴权方式与附加头。保存密钥后自动拉取该服务商的模型清单，列出实际可用的对话模型。
 
-托管服务位于设置页最上方，官方网关地址 `https://voca-api.onecat.work` 内置在客户端中，直接通过邮箱验证码登录即可使用。登录后由独立后端 `voca-server` 代持各家密钥并按用量实时回写 Credits（新账号赠送 80 Credits，线上默认接入千问语音识别、DeepSeek 对话、豆包 `seed-tts-2.0` 四把双语音色与腾讯智聆发音评测，并支持服务端按环境变量调整各段优先与回退顺序）；启用时四组能力统一经托管网关转发，停用或未登录时全部回到自带密钥配置。聊天记录、录音与生词在两种模式下均只写本机。
+托管服务位于设置页最上方，官方网关地址 `https://voca-api.onecat.work` 内置在客户端中，勾选用户协议与隐私政策后通过邮箱验证码登录即可使用。登录后由独立后端 `voca-server` 代持各家密钥并按用量实时回写 Credits：新账号一次性赠送 80 Credits，提供五把豆包 3.0 托管音色（Lisa、Tim、Stokie、小何、云舟），服务端通过环境变量配置各段主备顺序（默认语音识别豆包回退千问、对话与分析 DeepSeek 回退千问、语音合成豆包回退千问、发音评测腾讯智聆）。卡片内置支付宝 AI 付支付方式选卡与「充值 Credits」入口，经爱猹收接入三档阶梯额度包（基础包 10 元 / 1,000 Credits、进阶包 27 元 / 3,000 Credits 九折、畅练包 85 元 / 10,000 Credits 八五折），付完自动跳回 `voca://settings` 刷新余额，单轮中途余额归零仍完整放行剩余朗读与评测，未动用付费额度前支持支付宝原路退款，同时也支持兑换码充值与删号。启用托管时四组能力统一经托管网关转发，停用或未登录时全部回到自带密钥配置；聊天记录、录音与生词在两种模式下均只写本机。
 
 ---
 
 ## 技术栈与开发指南
 
-- **平台与开发语言**：Android 原生开发，Kotlin 配合 Jetpack Compose 声明式 UI。
-- **音频管线**：AudioRecord 以 48 kHz 单声道采集并封成 OGG/Opus 直接供语音识别上传（OpenAI 或无编码器时退回 16 kHz WAV），同一路降采样到 16 kHz 供 Silero VAD 人声检测与发音评测，并升采样到 24 kHz 落盘用于原声复听；下行语音合成统一输出 24 kHz PCM16，边收边播。
-- **状态驱动**：回合生命周期收敛于单一确定性状态机 `TurnFlow`，网络回调与主线程会话标识原子互斥。
-- **构建与测试**：执行 `tools/gate.sh` 编译并运行单元测试。
+- **平台与开发语言**：Android 原生开发，Kotlin 配合 Jetpack Compose 声明式 UI，由 `AppContainer` 按需惰性装配依赖，`VocaRouter` 管理页面路由与 `voca://` 深链，`OverlayHost` 统一承载弹窗与协议文档浮层。
+- **音频管线**：AudioRecord 以 48 kHz 单声道采集并封成 OGG/Opus 直接供语音识别上传（OpenAI、腾讯云混元或无编码器时退回 16 kHz 录音），同一路降采样到 16 kHz 供 Silero VAD 人声检测与发音评测，并升采样到 24 kHz 落盘用于原声复听；下行语音合成统一输出 24 kHz PCM16，边收边播。
+- **状态驱动与容错**：回合生命周期收敛于单一确定性状态机 `TurnFlow`，网络回调与主线程会话标识原子互斥；主界面职责拆分为 `HostedAccountController`、`PlaybackController`、`SegmentController`、`SettingsController` 与 `VocabController`；底层由 `ProviderRegistry`、`FallbackAdapters`、`ProviderProbe`、`VocaNet`、`NetworkMonitor` 与本机 `CrashGuard` / `Telemetry` 支撑。
+- **官网与静态页**：`site/` 存放官网宣传页、用户协议与隐私政策静态文件，发布于 https://voca.onecat.work 。
+- **构建、测试与 CI**：执行 `tools/gate.sh` 校验仓库卫生、编译 debug、运行单元测试并检查 release 干净性；`tools/gate.sh --full` 额外运行 Android Lint 与 `tools/secrets-check.sh`；仓库配置了 GitHub Actions 工作流 `.github/workflows/android-ci.yml`。
 
 ### 本地构建
 
@@ -181,7 +183,7 @@ flowchart TD
 cd android && ./gradlew :app:assembleDebug
 ```
 
-日常验收执行 `tools/gate.sh`，它会先校验仓库卫生，再通过 `--offline` 利用本地 Gradle 缓存编译 debug 变体并运行单元测试；真机装机先执行 `.agents/skills/android-device-testing/scripts/android-drive.sh build` 打包，再执行 `android-drive.sh install` 自动处理厂商安装拦截框。
+日常验收执行 `tools/gate.sh`，它会先校验仓库卫生，再通过 `--offline` 利用本地 Gradle 缓存编译 debug 变体、运行全量单元测试并执行 `tools/check-release-clean.sh`；需要完整预发检查时执行 `tools/gate.sh --full`（增加 `:app:lintDebug` 与 `tools/secrets-check.sh`）。真机装机先执行 `.agents/skills/android-device-testing/scripts/android-drive.sh build` 打包，再执行 `android-drive.sh install` 自动处理厂商安装拦截框。
 
 供应商凭据在设置页填写，经 Android Keystore 加密后仅保存在本机。仓库根目录的 `.env` 不进版本库，仅用于在本地构建时向 debug 变体注入开发期凭据，以及覆盖默认文本模型名、Azure 区域或 `VOCA_HOSTED_URL`（未设置时默认内置 `https://voca-api.onecat.work`）；release 包不携带任何开发者凭据（由 `tools/secrets-check.sh` 校验）。
 

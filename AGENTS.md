@@ -4,11 +4,11 @@
 
 ## 目录
 
-`android/` 是 Kotlin 与 Compose。`prompts/` 里是出厂提示词的仓库副本，客户端不读它，出厂文字只存在于 `SeedContent`，改文字时仓库副本与它一起改。`docs/design/product.md` 是产品与技术的现状记录。`tools/` 放验收脚本与画板生成。调研与逆向的结论、原始取证材料只留本机，进了索引由 `tools/repo-hygiene.sh` 当场拦下。
+`android/` 是 Kotlin 与 Compose。`prompts/` 里是出厂提示词的仓库副本，客户端不读它，出厂文字只存在于 `SeedContent`，改文字时仓库副本与它一起改。`docs/design/product.md` 是产品与技术的现状记录。`site/` 是公开官网与协议页静态站点。`tools/` 放验收脚本与画板生成。调研与逆向的结论、原始取证材料只留本机，进了索引由 `tools/repo-hygiene.sh` 当场拦下。
 
 ## 验证
 
-安卓跑 `tools/gate.sh`，默认编译 debug 变体并跑单元测试（不打 APK）；带参数就只跑指定的 Gradle 任务，例如 `tools/gate.sh :app:testDebugUnitTest`。真机交互走 `.agents/skills/android-device-testing`，先读屏再动手；装机先执行 `android-drive.sh build` 打包再走 `android-drive.sh install`，它自己盯厂商拦截框并带超时，`gradlew installDebug` 会在「继续安装」上无声挂住。构建通过与测试全绿都不算验收，真机跑1 遍才算。
+安卓执行 `tools/gate.sh`，默认执行仓库卫生、编译 debug 变体、全量单元测试与 release 干净性校验（不打 APK）；`tools/gate.sh --full` 额外执行 Android Lint 与 `tools/secrets-check.sh`；带其他参数就只执行指定的 Gradle 任务，例如 `tools/gate.sh :app:testDebugUnitTest`。真机交互走 `.agents/skills/android-device-testing`，先读屏再动手；装机先执行 `android-drive.sh build` 打包再走 `android-drive.sh install`，它自己盯厂商拦截框并带超时，`gradlew installDebug` 会在「继续安装」上无声挂住。构建通过与测试全绿都不算验收，真机跑1 遍才算。
 
 ## 硬约束
 
