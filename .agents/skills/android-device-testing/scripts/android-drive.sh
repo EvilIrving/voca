@@ -121,13 +121,13 @@ elif 'settings' in low and 'com.voca' not in low:
     kind = '系统:设置页'
 
 if not kind and 'com.voca.speaker' in pks:
-    if anyof('松手发送', '上滑取消'):
+    if anyof('滑动以取消', '松手取消', '上滑以锁定', '丢掉这段录音'):
         kind = 'app:收音中'
     elif anyof('本轮评测'):
         kind = 'app:评测抽屉'
     elif anyof('生词库') and anyof('搜索词或音标', '今天 24', '待复习 9', '全部 15'):
         kind = 'app:生词库'
-    elif anyof('设置') and anyof('语音识别', '对话与分析', '语音合成', '实时对话', '识别与分析', '连接自检', '角色提示词'):
+    elif anyof('设置') and anyof('托管服务', '语音识别', '对话与分析', '语音合成', '发音评测', '系统提示词'):
         kind = 'app:设置'
     elif anyof('按住说话') or anyof('生词库', '设置', '结束会话', '更多') or any(t.startswith('第 ') and t.endswith(' 轮') for t in texts):
         kind = 'app:主对话'
@@ -201,7 +201,7 @@ press() {
 mic_down() { A shell input motionevent DOWN 987 2226 >/dev/null; }
 mic_up() { A shell input motionevent UP 987 2226 >/dev/null; }
 mic_move() { A shell input motionevent MOVE "$1" "$2" >/dev/null; }
-mic_cancel() { A shell input swipe 987 2226 987 1900 "${1:-400}" >/dev/null; }
+mic_cancel() { A shell input swipe 987 2226 487 2226 "${1:-600}" >/dev/null; }
 
 # 探针：读应用自己写的采集状态，绕开被 ROM 屏蔽的 logcat
 capture_state() {
@@ -255,7 +255,7 @@ simulate_record() {
   state
 }
 
-# 模拟长按录音并向上滑动取消
+# 模拟长按录音并向左滑动取消（向上滑动会触发免手持锁定，必须左滑越过作废线）
 simulate_record_cancel() {
   dump || return 1
   nodes > "$NODES_TSV"
@@ -268,13 +268,14 @@ if pick:
     n = [int(v) for v in re.findall(r'-?\d+', pick[0][0])]
     print((n[0] + n[2]) // 2, (n[1] + n[3]) // 2)
 else:
-    print(540, 2256)
+    print(987, 2226)
 PY
 )
   local x=${xy% *} y=${xy#* }
-  local target_y=$((y - 350))
-  echo "开始模拟录音并上滑取消（从 y=${y} 滑至 y=${target_y}）..."
-  A shell input swipe "$x" "$y" "$x" "$target_y" 1200 >/dev/null
+  local target_x=$((x - 500))
+  [ "$target_x" -lt 60 ] && target_x=60
+  echo "开始模拟录音并左滑取消（从 x=${x} 滑至 x=${target_x}）..."
+  A shell input swipe "$x" "$y" "$target_x" "$y" 1200 >/dev/null
   wait_ready 1.2
   state
 }
@@ -370,7 +371,6 @@ case "${1:-state}" in
   vocab)          tap_name "生词库" ;;
   settings)       tap_name "设置" ;;
   review)         tap_name "查看评测" || tap_name "本轮评测" ;;
-  selfcheck)      tap_name "连接自检" ;;
   shot)           A exec-out screencap -p > "$SHOTDIR/voca-${2:-shot}.png" && echo "截图保存路径: $SHOTDIR/voca-${2:-shot}.png" ;;
   build)          build_app ;;
   install)        install_app "${2:-}" ;;
