@@ -11,10 +11,6 @@ sealed interface TtsOutcome {
     data class Failed(val notice: String = "发音服务连接失败") : TtsOutcome
 }
 
-interface TtsSpeaker {
-    suspend fun speak(text: String, onChunk: ((ByteArray) -> Unit)? = null): TtsOutcome
-}
-
 /**
  * 统一朗读入口：优先复用已启用的托管语音合成，否则走设置页配置的 [SpeechSynthesizer]，
  * 边收到 24kHz PCM 边推入播放器，绝不调用机械系统音，也不含任何供应商分支。
@@ -23,9 +19,9 @@ class Tts(
     private val player: AudioPlayer,
     private val settings: () -> AppSettings,
     private val onHostedCredits: (Long) -> Unit = {},
-) : TtsSpeaker {
+) {
 
-    override suspend fun speak(text: String, onChunk: ((ByteArray) -> Unit)?): TtsOutcome {
+    suspend fun speak(text: String, onChunk: ((ByteArray) -> Unit)? = null): TtsOutcome {
         if (text.isBlank()) return TtsOutcome.Failed()
         val current = settings()
         val synth = if (current.hosted.ready) {
