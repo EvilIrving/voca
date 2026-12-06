@@ -10,7 +10,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,24 +22,19 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -58,47 +52,39 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.voca.speaker.data.SessionGroup
 import com.voca.speaker.data.SessionRecord
 import com.voca.speaker.data.groupedByDay
 import com.voca.speaker.ui.component.FloatingPanel
 import com.voca.speaker.ui.component.FloatingShadowInset
+import com.voca.speaker.ui.component.VocaAnchorPositionProvider
 import com.voca.speaker.ui.component.VocaIconButton
+import com.voca.speaker.ui.component.VocaTextField
 import com.voca.speaker.ui.component.Pressable
 import com.voca.speaker.ui.icon.FluentIcons
+import com.voca.speaker.ui.overlay.OverlayController
+import com.voca.speaker.ui.overlay.VocaModal
 import com.voca.speaker.ui.theme.Palette
 import com.voca.speaker.ui.theme.Radius
 import com.voca.speaker.ui.theme.Spacing
 import com.voca.speaker.ui.theme.Type
 import kotlin.math.abs
-import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -448,11 +434,11 @@ fun SessionDrawer(
     onDelete: (String) -> Unit = {},
     onRename: (String, String) -> Unit = { _, _ -> },
     onDeleteMany: (List<String>) -> Unit = {},
+    overlay: OverlayController? = null,
 ) {
     var query by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
     var activeRecord by remember { mutableStateOf<SessionRecord?>(null) }
-    var renamingRecord by remember { mutableStateOf<SessionRecord?>(null) }
     var selecting by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf(emptySet<String>()) }
     val focus = remember { FocusRequester() }
@@ -469,7 +455,6 @@ fun SessionDrawer(
             searching = false
             query = ""
             activeRecord = null
-            renamingRecord = null
             selecting = false
             selected = emptySet()
         }
@@ -555,8 +540,12 @@ fun SessionDrawer(
                     .fillMaxWidth(),
             ) {
                 model.groups.forEach { group ->
-                    item(key = "group-${group.label}") { GroupLabel(group) }
-                    items(group.sessions, key = { it.id }) { record ->
+                    item(key = "group-${group.label}", contentType = "group") { GroupLabel(group) }
+                    items(
+                        items = group.sessions,
+                        key = { it.id },
+                        contentType = { "session" },
+                    ) { record ->
                         SessionRow(
                             record = record,
                             current = model.isCurrent(record),
@@ -566,7 +555,16 @@ fun SessionDrawer(
                                 SessionMenuActions(
                                     onRename = {
                                         activeRecord = null
-                                        renamingRecord = record
+                                        overlay?.show(
+                                            VocaModal.TextEditor(
+                                                title = "重命名会话",
+                                                initialText = record.name,
+                                                placeholder = "输入会话名称",
+                                                singleLine = true,
+                                                confirmLabel = "保存",
+                                                onConfirm = { newName -> onRename(record.id, newName.trim()) },
+                                            ),
+                                        )
                                     },
                                     onBatchSelect = {
                                         activeRecord = null
@@ -617,17 +615,6 @@ fun SessionDrawer(
             DrawerDock(onSettings)
         }
     }
-
-    renamingRecord?.let { record ->
-        RenameSessionDialog(
-            initialName = record.name,
-            onSave = { newName ->
-                renamingRecord = null
-                onRename(record.id, newName)
-            },
-            onDismiss = { renamingRecord = null },
-        )
-    }
 }
 
 /** 抽屉里读完一份值：三段分组，正在看的那条标出来；检索先把名字过一遍再分组。 */
@@ -663,43 +650,25 @@ private fun SearchField(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(SessionDrawerSpec.SearchFieldHeight)
-            .background(Palette.card, RoundedCornerShape(Radius.pill))
-            .border(BorderStroke(1.dp, Palette.hairSoft), RoundedCornerShape(Radius.pill))
-            .padding(start = 12.dp, end = 2.dp),
+            .height(SessionDrawerSpec.HeaderHeight),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Icon(
-            FluentIcons.Search,
-            contentDescription = null,
-            modifier = Modifier.size(16.dp),
-            tint = Palette.ink4,
-        )
-        Spacer(Modifier.width(Spacing.iconText))
-        BasicTextField(
+        VocaTextField(
             value = query,
             onValueChange = onQueryChange,
+            placeholder = "搜索会话",
             singleLine = true,
-            textStyle = Type.ui.copy(fontSize = 14.sp, color = Palette.ink),
-            cursorBrush = SolidColor(Palette.clay),
-            modifier = Modifier
-                .weight(1f)
-                .focusRequester(focus),
-            decorationBox = { inner ->
-                Box(contentAlignment = Alignment.CenterStart) {
-                    if (query.isEmpty()) {
-                        Text("搜索会话", style = Type.uiInk4.copy(fontSize = 14.sp))
-                    }
-                    inner()
-                }
-            },
+            textStyle = Type.uiInk.copy(fontSize = 14.sp),
+            focusRequester = focus,
+            modifier = Modifier.weight(1f),
         )
         VocaIconButton(
             icon = FluentIcons.Dismiss,
             contentDescription = "收起搜索",
             onClick = onClose,
-            size = 28.dp,
-            iconSize = 14.dp,
+            size = 32.dp,
+            iconSize = 16.dp,
             tint = Palette.ink4,
         )
     }
@@ -806,7 +775,7 @@ private fun SessionRow(
 
         if (menu != null) {
             Popup(
-                popupPositionProvider = remember(gap) { UnderRow(gap) },
+                popupPositionProvider = remember(gap) { VocaAnchorPositionProvider(gapPx = gap) },
                 onDismissRequest = menu.onDismiss,
                 properties = PopupProperties(focusable = true),
             ) {
@@ -872,25 +841,6 @@ private fun SessionMenuRow(
             Spacer(Modifier.width(12.dp))
             Text(text = label, style = style)
         }
-    }
-}
-
-/** 菜单从那一行的左下角探出来，放不下就把浮层翻到行上方，左右按屏幕收进可视区。 */
-private class UnderRow(private val gap: Int) : PopupPositionProvider {
-    override fun calculatePosition(
-        anchorBounds: IntRect,
-        windowSize: IntSize,
-        layoutDirection: LayoutDirection,
-        popupContentSize: IntSize,
-    ): IntOffset {
-        val x = anchorBounds.left.coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0))
-        val below = anchorBounds.bottom + gap
-        val y = if (below + popupContentSize.height > windowSize.height) {
-            (anchorBounds.top - gap - popupContentSize.height).coerceAtLeast(0)
-        } else {
-            below
-        }
-        return IntOffset(x, y)
     }
 }
 
@@ -963,117 +913,6 @@ private fun DrawerBatchBar(
                     text = "删除 $count 项",
                     style = Type.uiStrongOnDark.copy(fontSize = 13.sp),
                 )
-            }
-        }
-    }
-}
-
-@Composable
-private fun RenameSessionDialog(
-    initialName: String,
-    onSave: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var text by remember(initialName) { mutableStateOf(initialName) }
-    val focus = remember { FocusRequester() }
-    val keyboard = LocalSoftwareKeyboardController.current
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .imePadding()
-                .padding(horizontal = Spacing.screen),
-            contentAlignment = Alignment.Center,
-        ) {
-            // 弹窗是另一个窗口，输入法得自己请：开场先拿焦点再要键盘，点一下框也再要一次。
-            LaunchedEffect(Unit) {
-                focus.requestFocus()
-                keyboard?.show()
-            }
-            Surface(
-                color = Palette.card,
-                shape = RoundedCornerShape(Radius.sheet),
-                modifier = Modifier
-                    .widthIn(max = 300.dp)
-                    .fillMaxWidth(),
-            ) {
-                Column(Modifier.padding(20.dp)) {
-                    Text("重命名会话", style = Type.display)
-                    Spacer(Modifier.height(14.dp))
-                    Surface(
-                        color = Palette.tint,
-                        shape = RoundedCornerShape(Radius.control),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        BasicTextField(
-                            value = text,
-                            onValueChange = { text = it },
-                            singleLine = true,
-                            textStyle = Type.uiInk,
-                            cursorBrush = SolidColor(Palette.clay),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(44.dp)
-                                .focusRequester(focus)
-                                .pointerInput(Unit) {
-                                    awaitEachGesture {
-                                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                                        if (waitForUpOrCancellation(pass = PointerEventPass.Initial) != null) {
-                                            keyboard?.show()
-                                        }
-                                    }
-                                }
-                                .padding(horizontal = 12.dp, vertical = 12.dp),
-                            decorationBox = { inner ->
-                                Box(contentAlignment = Alignment.CenterStart) {
-                                    if (text.isEmpty()) {
-                                        Text("会话名称", style = Type.uiInk4)
-                                    }
-                                    inner()
-                                }
-                            },
-                        )
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Pressable(
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(Radius.pill),
-                            resting = Palette.tint,
-                            onClick = onDismiss,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(42.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text("取消", style = Type.uiStrongInk2)
-                            }
-                        }
-                        Pressable(
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(Radius.pill),
-                            resting = Palette.clay,
-                            onClick = { onSave(text.trim()) },
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(42.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text("保存", style = Type.uiStrongOnDark)
-                            }
-                        }
-                    }
-                }
             }
         }
     }
