@@ -1,12 +1,20 @@
 package com.voca.speaker.data.assessor
 
-import android.util.Log
+import com.voca.speaker.data.DiagLog
+import com.voca.speaker.data.net.VocaNet
+import com.voca.speaker.data.net.arrayField
+import com.voca.speaker.data.net.doubleField
+import com.voca.speaker.data.net.objField
+import com.voca.speaker.data.net.parseJsonObject
+import com.voca.speaker.data.net.stringField
+import com.voca.speaker.data.net.useCancellable
+import com.voca.speaker.domain.AssessorProvider
 import com.voca.speaker.domain.PhonemeIssue
+import com.voca.speaker.domain.ProviderRegistry
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Base64
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -28,8 +36,10 @@ class AzureAssessor(
     private val region: String,
 ) : SpeechAssessor {
 
-    override val requiresReferenceText = false
-    override val maxAudioMillis = MAX_AUDIO_MILLIS
+    private val spec = ProviderRegistry.assessor(AssessorProvider.Azure)
+
+    override val requiresReferenceText: Boolean = spec.requiresReferenceText
+    override val maxAudioMillis: Int = spec.maxAudioSec * 1_000
 
     private val client = sharedClient
 
@@ -41,36 +51,33 @@ class AzureAssessor(
                 .url(azureEndpoint(region, locale))
                 .header("Ocp-Apim-Subscription-Key", subscriptionKey)
                 .header("Pronunciation-Assessment", azureAssessmentHeader(referenceText))
-                .post(wavContainer(pcm16k.pcmSlice(MAX_AUDIO_MILLIS)).toRequestBody(WAV_MEDIA_TYPE))
+                .post(wavContainer(pcm16k.pcmSlice(maxAudioMillis)).toRequestBody(WAV_MEDIA_TYPE))
                 .build()
             try {
-                client.newCall(request).execute().use { response ->
+                client.newCall(request).useCancellable { response ->
                     val body = response.body.string()
                     if (!response.isSuccessful) {
-                        Log.w(TAG, "assess ${response.code}: ${body.take(200)}")
-                        return@withContext AssessOutcome.Failed(azureFailure(response.code))
+                        DiagLog.log(TAG, "assess ${response.code}: ${body.take(200)}")
+                        return@useCancellable AssessOutcome.Failed(azureFailure(response.code))
                     }
                     azureOutcome(body)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IOException) {
-                Log.w(TAG, "assess failed: ${e.message}")
+                DiagLog.log(TAG, "assess failed: ${e.message}")
                 AssessOutcome.Failed(AssessFailure.Offline)
             } catch (e: Exception) {
-                Log.w(TAG, "assess failed: ${e.message}")
+                DiagLog.log(TAG, "assess failed: ${e.message}")
                 AssessOutcome.Failed(AssessFailure.Service)
             }
         }
 
     private companion object {
         val sharedClient: OkHttpClient by lazy {
-            assessorHttpBase.newBuilder()
-                .readTimeout(30, TimeUnit.SECONDS)
-                .build()
+            VocaNet.client(connectSec = 8, readSec = 30)
         }
         const val TAG = "AzureAssessor"
-        const val MAX_AUDIO_MILLIS = 30_000
     }
 }
 
@@ -78,20 +85,16 @@ class AzureAssessor(
  * HTTP 状态归成类：401 与 403 是密钥或资源授权，429 是限流，400 说明音频与请求本身评不了，
  * 其余状态（含 5xx）算服务异常。响应体不进界面的任何一格。
  */
-internal fun azureFailure(status: Int): AssessFailure = when {
-    status == 401 || status == 403 -> AssessFailure.Key
-    status == 429 -> AssessFailure.Busy
-    status == 400 || status == 413 -> AssessFailure.Audio
-    else -> AssessFailure.Service
-}
+internal fun azureFailure(status: Int): AssessFailure = assessHttpFailure(status)
 
 /** 返回体能解析出分才算出了结果，能读但没有分说明这一轮没评出来。 */
 internal fun azureOutcome(body: String): AssessOutcome {
     // 静音、纯噪声与认不出的发音属于音频这一类，其余非 Success 是服务侧的问题。
-    when (jsonOf(body)?.string("RecognitionStatus")) {
+    val status = parseJsonObject(body)?.stringField("RecognitionStatus")
+    when (status) {
         "InitialSilenceTimeout", "BabbleTimeout", "NoMatch" -> return AssessOutcome.Failed(AssessFailure.Audio)
-        "Success" -> Unit
-        else -> if (jsonOf(body)?.string("RecognitionStatus") != null) return AssessOutcome.Failed(AssessFailure.Service)
+        "Success", null -> Unit
+        else -> return AssessOutcome.Failed(AssessFailure.Service)
     }
     val result = parseAzureResult(body) ?: return AssessOutcome.Failed(AssessFailure.Service)
     return if (result.total != null || result.accuracy != null) {
@@ -149,37 +152,37 @@ internal fun wavContainer(pcm: ByteArray, sampleRate: Int = 16_000): ByteArray {
 }
 
 internal fun parseAzureResult(raw: String): AssessResult? {
-    val root = jsonOf(raw) ?: return null
-    val status = root.string("RecognitionStatus")
+    val root = parseJsonObject(raw) ?: return null
+    val status = root.stringField("RecognitionStatus")
     if (status != null && status != "Success") return null
-    val best = root.array("NBest")?.firstOrNull() as? JsonObject ?: return null
-    val assessment = best.obj("PronunciationAssessment")
+    val best = root.arrayField("NBest")?.firstOrNull() as? JsonObject ?: return null
+    val assessment = best.objField("PronunciationAssessment")
 
-    val issues = best.array("Words").orEmpty().mapNotNull { element ->
+    val issues = best.arrayField("Words").orEmpty().mapNotNull { element ->
         val word = element as? JsonObject ?: return@mapNotNull null
-        val wordAssessment = word.obj("PronunciationAssessment") ?: return@mapNotNull null
-        val errorType = wordAssessment.string("ErrorType") ?: "None"
+        val wordAssessment = word.objField("PronunciationAssessment") ?: return@mapNotNull null
+        val errorType = wordAssessment.stringField("ErrorType") ?: "None"
         if (errorType == "None") return@mapNotNull null
         PhonemeIssue(
-            word = word.string("Word").orEmpty(),
+            word = word.stringField("Word").orEmpty(),
             phonetic = ipaOf(word),
             note = errorLabel(errorType),
         )
     }
 
     return AssessResult(
-        accuracy = assessment?.double("AccuracyScore"),
-        fluency = assessment?.double("FluencyScore"),
-        prosody = assessment?.double("ProsodyScore"),
-        completeness = assessment?.double("CompletenessScore"),
-        total = assessment?.double("PronScore"),
+        accuracy = assessment?.doubleField("AccuracyScore"),
+        fluency = assessment?.doubleField("FluencyScore"),
+        prosody = assessment?.doubleField("ProsodyScore"),
+        completeness = assessment?.doubleField("CompletenessScore"),
+        total = assessment?.doubleField("PronScore"),
         issues = issues,
     )
 }
 
 private fun ipaOf(word: JsonObject): String {
-    val phonemes = word.array("Phonemes").orEmpty().mapNotNull { element ->
-        (element as? JsonObject)?.string("Phoneme")
+    val phonemes = word.arrayField("Phonemes").orEmpty().mapNotNull { element ->
+        (element as? JsonObject)?.stringField("Phoneme")
     }
     return if (phonemes.isEmpty()) "" else "/" + phonemes.joinToString(" ") + "/"
 }

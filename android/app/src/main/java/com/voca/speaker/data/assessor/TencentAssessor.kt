@@ -1,12 +1,17 @@
 package com.voca.speaker.data.assessor
 
-import android.util.Log
+import com.voca.speaker.data.DiagLog
+import com.voca.speaker.data.net.VocaNet
+import com.voca.speaker.data.net.doubleField
+import com.voca.speaker.data.net.intField
+import com.voca.speaker.data.net.parseJsonObject
+import com.voca.speaker.data.net.stringField
+import com.voca.speaker.domain.AssessorProvider
 import com.voca.speaker.domain.PhonemeIssue
+import com.voca.speaker.domain.ProviderRegistry
 import java.net.URLEncoder
 import java.util.Base64
-import java.util.Locale
 import java.util.UUID
-import java.util.concurrent.TimeUnit
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import kotlinx.coroutines.CancellationException
@@ -40,13 +45,15 @@ class TencentAssessor(
     },
 ) : SpeechAssessor {
 
-    override val requiresReferenceText = false
-    override val maxAudioMillis = MAX_AUDIO_MILLIS
+    private val spec = ProviderRegistry.assessor(AssessorProvider.Tencent)
+
+    override val requiresReferenceText: Boolean = spec.requiresReferenceText
+    override val maxAudioMillis: Int = spec.maxAudioSec * 1_000
 
     override suspend fun assess(pcm16k: ByteArray, referenceText: String?, locale: String): AssessOutcome =
         withContext(Dispatchers.IO) {
             if (!credentials.isComplete) return@withContext AssessOutcome.Failed(AssessFailure.Key)
-            val pcm = pcm16k.pcmSlice(MAX_AUDIO_MILLIS)
+            val pcm = pcm16k.pcmSlice(maxAudioMillis)
             if (pcm.isEmpty()) return@withContext AssessOutcome.Failed(AssessFailure.Audio)
             val ready = CompletableDeferred<Unit>()
             val outcome = CompletableDeferred<AssessOutcome>()
@@ -67,9 +74,10 @@ class TencentAssessor(
                 withTimeoutOrNull(SESSION_TIMEOUT_MS) { outcome.await() }
                     ?: AssessOutcome.Failed(AssessFailure.Service)
             } catch (e: CancellationException) {
+                socket.cancel()
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "assess failed: ${e.message}")
+                DiagLog.log(TAG, "assess failed: ${e.message}")
                 AssessOutcome.Failed(AssessFailure.Offline)
             } finally {
                 socket.close(1000, null)
@@ -84,10 +92,10 @@ class TencentAssessor(
         @Volatile private var lastScored: AssessResult? = null
 
         override fun onMessage(webSocket: WebSocket, text: String) {
-            val body = jsonOf(text)
-            val code = body?.int("code")
+            val body = parseJsonObject(text)
+            val code = body?.intField("code")
             if (code != null && code != 0) {
-                Log.w(TAG, "soe $code ${body.string("message").orEmpty().take(120)}")
+                DiagLog.log(TAG, "soe $code ${body.stringField("message").orEmpty().take(120)}")
                 outcome.complete(AssessOutcome.Failed(tencentFailure(code)))
                 ready.complete(Unit)
                 return
@@ -97,9 +105,9 @@ class TencentAssessor(
             if (parsed != null && (parsed.total != null || parsed.accuracy != null)) {
                 lastScored = parsed
             }
-            if (body?.int("final") == 1) {
+            if (body?.intField("final") == 1) {
                 val finalOutcome = lastScored?.let(AssessOutcome::Scored) ?: run {
-                    Log.w(TAG, "soe final without score: ${text.take(200)}")
+                    DiagLog.log(TAG, "soe final without score: ${text.take(200)}")
                     AssessOutcome.Failed(AssessFailure.Service)
                 }
                 outcome.complete(finalOutcome)
@@ -107,7 +115,7 @@ class TencentAssessor(
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-            Log.w(TAG, "socket failure: ${t.message} ${response?.code}")
+            DiagLog.log(TAG, "socket failure: ${t.message} ${response?.code}")
             outcome.complete(AssessOutcome.Failed(AssessFailure.Offline))
             ready.complete(Unit)
         }
@@ -122,14 +130,9 @@ class TencentAssessor(
 
     private companion object {
         val sharedClient: OkHttpClient by lazy {
-            assessorHttpBase.newBuilder()
-                .readTimeout(90, TimeUnit.SECONDS)
-                .build()
+            VocaNet.client(connectSec = 8, readSec = 90)
         }
         const val TAG = "TencentAssessor"
-
-        /** 录音模式单条连接只收 60 秒，超出的尾部在适配器里先截掉。 */
-        const val MAX_AUDIO_MILLIS = 60 * 1000
         const val HANDSHAKE_TIMEOUT_MS = 15 * 1000L
         const val SESSION_TIMEOUT_MS = 2 * 60 * 1000L
     }
@@ -272,7 +275,7 @@ internal fun tencentOutcome(body: String, withPhonemes: Boolean = true): AssessO
  * -1 是服务端表示这一维没有值的写法，转成 null 交给界面少画一格。
  */
 internal fun parseTencentResult(body: String, withPhonemes: Boolean = true): AssessResult? {
-    val root = jsonOf(body) ?: return null
+    val root = parseJsonObject(body) ?: return null
     val result = when (val node = root["result"]) {
         is JsonObject -> node
         is JsonPrimitive -> looseTencentScores(node.contentOrNull.orEmpty())
@@ -292,10 +295,10 @@ internal fun parseTencentResult(body: String, withPhonemes: Boolean = true): Ass
 }
 
 private fun JsonObject.score(key: String): Double? =
-    double(key)?.takeIf { it >= 0 }?.coerceAtMost(100.0)
+    doubleField(key)?.takeIf { it >= 0 }?.coerceAtMost(100.0)
 
 private fun JsonObject.ratio(key: String): Double? =
-    double(key)?.takeIf { it >= 0 }?.let { (it * 100).coerceAtMost(100.0) }
+    doubleField(key)?.takeIf { it >= 0 }?.let { (it * 100).coerceAtMost(100.0) }
 
 /** 老版字符串形态只保证顶层四维分能读出来，字段名与数字之间用冒号连，值可能是负数。 */
 internal fun looseTencentScores(raw: String): JsonObject? {
@@ -319,17 +322,17 @@ private val LOOSE_FIELDS = listOf("SuggestedScore", "PronAccuracy", "PronFluency
 private fun tencentIssues(result: JsonObject): List<PhonemeIssue> {
     val words = result["Words"] as? JsonArray ?: return emptyList()
     return words.mapNotNull { it as? JsonObject }
-        .filter { it.int("MatchTag") != 5 }
+        .filter { it.intField("MatchTag") != 5 }
         .flatMap { word ->
-            val text = word.string("Word").orEmpty()
+            val text = word.stringField("Word").orEmpty()
             val phones = word["PhoneInfos"] as? JsonArray ?: return@flatMap emptyList()
             phones.mapNotNull { it as? JsonObject }
-                .filter { (it.double("PronAccuracy") ?: 100.0) < PHONEME_FLOOR }
-                .filter { it.string("ReferencePhone").isNullOrBlank() }
+                .filter { (it.doubleField("PronAccuracy") ?: 100.0) < PHONEME_FLOOR }
+                .filter { it.stringField("ReferencePhone").isNullOrBlank() }
                 .map { phone ->
                     PhonemeIssue(
                         word = text,
-                        phonetic = "/" + phone.string("Phone").orEmpty() + "/",
+                        phonetic = "/" + phone.stringField("Phone").orEmpty() + "/",
                         note = "音素偏误",
                     )
                 }

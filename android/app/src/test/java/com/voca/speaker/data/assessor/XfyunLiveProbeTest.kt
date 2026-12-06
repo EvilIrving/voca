@@ -1,5 +1,8 @@
 package com.voca.speaker.data.assessor
 
+import com.voca.speaker.data.net.intField
+import com.voca.speaker.data.net.objField
+import com.voca.speaker.data.net.parseJsonObject
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -57,7 +60,7 @@ class XfyunLiveProbeTest {
             override fun onMessage(webSocket: WebSocket, text: String) {
                 messages += text
                 println("PROBE msg ${text.take(400)}")
-                if (jsonOf(text)?.obj("data")?.int("status") == 2) done.countDown()
+                if (parseJsonObject(text)?.objField("data")?.intField("status") == 2) done.countDown()
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {

@@ -1,7 +1,14 @@
 package com.voca.speaker.data.assessor
 
-import android.util.Log
+import com.voca.speaker.data.DiagLog
+import com.voca.speaker.data.net.VocaNet
+import com.voca.speaker.data.net.intField
+import com.voca.speaker.data.net.objField
+import com.voca.speaker.data.net.parseJsonObject
+import com.voca.speaker.data.net.stringField
+import com.voca.speaker.domain.AssessorProvider
 import com.voca.speaker.domain.PhonemeIssue
+import com.voca.speaker.domain.ProviderRegistry
 import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.time.Instant
@@ -9,7 +16,6 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Base64
 import java.util.Locale
-import java.util.concurrent.TimeUnit
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import javax.xml.parsers.DocumentBuilderFactory
@@ -23,8 +29,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
-import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -42,8 +46,10 @@ class XfyunAssessor(
     private val credentials: XfyunCredentials,
 ) : SpeechAssessor {
 
-    override val requiresReferenceText = true
-    override val maxAudioMillis = MAX_AUDIO_MILLIS
+    private val spec = ProviderRegistry.assessor(AssessorProvider.Xfyun)
+
+    override val requiresReferenceText: Boolean = spec.requiresReferenceText
+    override val maxAudioMillis: Int = spec.maxAudioSec * 1_000
 
     private val client = sharedClient
 
@@ -57,16 +63,17 @@ class XfyunAssessor(
             val socket = client.newWebSocket(request, listenerOf(outcome))
             try {
                 socket.send(xfyunFirstFrame(credentials.appId, text).toString())
-                sendAudio(socket, pcm16k.pcmSlice(MAX_AUDIO_MILLIS))
+                sendAudio(socket, pcm16k.pcmSlice(maxAudioMillis))
                 withTimeoutOrNull(SESSION_TIMEOUT_MS) { outcome.await() }
                     ?: AssessOutcome.Failed(AssessFailure.Service)
             } catch (e: CancellationException) {
+                socket.cancel()
                 throw e
             } catch (e: IOException) {
-                Log.w(TAG, "assess failed: ${e.message}")
+                DiagLog.log(TAG, "assess failed: ${e.message}")
                 AssessOutcome.Failed(AssessFailure.Offline)
             } catch (e: Exception) {
-                Log.w(TAG, "assess failed: ${e.message}")
+                DiagLog.log(TAG, "assess failed: ${e.message}")
                 AssessOutcome.Failed(AssessFailure.Service)
             } finally {
                 socket.close(1000, null)
@@ -87,10 +94,11 @@ class XfyunAssessor(
      */
     private fun listenerOf(outcome: CompletableDeferred<AssessOutcome>) = object : WebSocketListener() {
         override fun onMessage(webSocket: WebSocket, text: String) {
-            val code = jsonOf(text)?.int("code")
+            val body = parseJsonObject(text)
+            val code = body?.intField("code")
             when {
                 code != null && code != 0 -> {
-                    Log.w(TAG, "ise $code ${jsonOf(text)?.string("message").orEmpty().take(120)}")
+                    DiagLog.log(TAG, "ise $code ${body.stringField("message").orEmpty().take(120)}")
                     outcome.complete(AssessOutcome.Failed(xfyunFailure(code)))
                 }
                 frameStatus(text) == XFYUN_STATUS_LAST -> outcome.complete(xfyunOutcome(text))
@@ -98,7 +106,7 @@ class XfyunAssessor(
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-            Log.w(TAG, "socket failure: ${t.message} ${response?.code}")
+            DiagLog.log(TAG, "socket failure: ${t.message} ${response?.code}")
             outcome.complete(AssessOutcome.Failed(xfyunHandshakeFailure(response?.code)))
         }
 
@@ -109,12 +117,9 @@ class XfyunAssessor(
 
     private companion object {
         val sharedClient: OkHttpClient by lazy {
-            assessorHttpBase.newBuilder()
-                .readTimeout(20, TimeUnit.SECONDS)
-                .build()
+            VocaNet.client(connectSec = 8, readSec = 20)
         }
         const val TAG = "XfyunAssessor"
-        const val MAX_AUDIO_MILLIS = 5 * 60 * 1000
         const val FRAME_INTERVAL_MS = 40L
         const val SESSION_TIMEOUT_MS = 6 * 60 * 1000L
     }
@@ -257,10 +262,10 @@ internal fun xfyunOutcome(body: String): AssessOutcome {
  * 英文只有音节这一层给出 serr_msg，音素那一层的 dp_message 主要给中文用，所以偏误按音节归集。
  */
 internal fun parseXfyunResult(raw: String): AssessResult? {
-    val root = jsonOf(raw) ?: return null
-    val code = root.int("code")
+    val root = parseJsonObject(raw) ?: return null
+    val code = root.intField("code")
     if (code != null && code != 0) return null
-    val encoded = root.obj("data")?.string("data") ?: return null
+    val encoded = root.objField("data")?.stringField("data") ?: return null
     val document = runCatching {
         DocumentBuilderFactory.newInstance()
             .newDocumentBuilder()
@@ -340,6 +345,6 @@ private fun Element.children(tag: String): List<Element> {
 }
 
 private fun frameStatus(raw: String): Int? =
-    jsonOf(raw)?.obj("data")?.int("status")
+    parseJsonObject(raw)?.objField("data")?.intField("status")
 
 

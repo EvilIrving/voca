@@ -2,15 +2,6 @@ package com.voca.speaker.data.assessor
 
 import com.voca.speaker.data.ProviderFault
 import com.voca.speaker.domain.PhonemeIssue
-import java.util.concurrent.TimeUnit
-import okhttp3.OkHttpClient
-
-/** 三家发音评测共用同一个连接池与调度线程池，避免每轮评测新建 OkHttpClient 泄漏线程与重做握手。 */
-internal val assessorHttpBase: OkHttpClient by lazy {
-    OkHttpClient.Builder()
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .build()
-}
 
 /**
  * 发音评测适配层。微软 Azure、腾讯智聆与讯飞都落在这个接口后面，界面与 ViewModel 只认它。
@@ -60,6 +51,15 @@ enum class AssessFailure(val notice: String) {
 
     /** 供应商回了个认不出的错误，或者回来的报文里没有分数。 */
     Service("评测服务异常，请稍后重试"),
+}
+
+/** REST 与托管评测共用的 HTTP 状态归类。 */
+internal fun assessHttpFailure(status: Int): AssessFailure = when (status) {
+    402 -> AssessFailure.Quota
+    401, 403 -> AssessFailure.Key
+    429 -> AssessFailure.Busy
+    400, 413 -> AssessFailure.Audio
+    else -> AssessFailure.Service
 }
 
 /**
