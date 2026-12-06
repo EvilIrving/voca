@@ -1,7 +1,7 @@
 package com.voca.speaker.data.hosted
 
-import android.util.Log
 import com.voca.speaker.audio.Pcm
+import com.voca.speaker.data.DiagLog
 import com.voca.speaker.data.ProviderFault
 import com.voca.speaker.data.analysis.AuthSpec
 import com.voca.speaker.data.analysis.OpenAiCompatibleEngine
@@ -14,16 +14,22 @@ import com.voca.speaker.data.assessor.AssessOutcome
 import com.voca.speaker.data.assessor.AssessResult
 import com.voca.speaker.data.assessor.PCM_BYTES_PER_MILLI
 import com.voca.speaker.data.assessor.SpeechAssessor
+import com.voca.speaker.data.assessor.assessHttpFailure
 import com.voca.speaker.data.assessor.pcmSlice
 import com.voca.speaker.data.assessor.scorableText
+import com.voca.speaker.data.net.VocaNet
+import com.voca.speaker.data.net.arrayField
+import com.voca.speaker.data.net.bearer
+import com.voca.speaker.data.net.doubleField
+import com.voca.speaker.data.net.longField
+import com.voca.speaker.data.net.parseJsonObject
+import com.voca.speaker.data.net.stringField
+import com.voca.speaker.data.net.useCancellable
 import com.voca.speaker.data.speech.RecordedAudio
 import com.voca.speaker.data.speech.SentencePipelinedTts
 import com.voca.speaker.data.speech.SpeechTranscriber
 import com.voca.speaker.data.speech.TranscribeOutcome
 import com.voca.speaker.data.speech.TtsResult
-import com.voca.speaker.data.speech.asrFaultNotice
-import com.voca.speaker.data.speech.ttsFaultNotice
-import com.voca.speaker.data.speech.useCancellable
 import com.voca.speaker.domain.HostedSettings
 import com.voca.speaker.domain.HostedVoiceCatalog
 import com.voca.speaker.domain.PhonemeIssue
@@ -33,10 +39,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.doubleOrNull
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
@@ -49,6 +52,7 @@ private val WavMediaType = "audio/wav".toMediaType()
 private val PcmMediaType = "audio/pcm".toMediaType()
 
 private const val HOSTED_MODEL_ID = "voca-hosted"
+private const val SSE_CREDITS_PREFIX = "voca-credits="
 
 private val HostedTextProvider = TextProvider(
     id = "hosted",
@@ -66,21 +70,23 @@ class HostedSpeechTranscriber(
     private val baseUrl: String,
     private val token: String,
     private val client: OkHttpClient = HostedHttp.client,
+    private val turnId: String? = null,
     private val onCredits: (Long) -> Unit = {},
 ) : SpeechTranscriber {
 
     override suspend fun transcribe(audio: RecordedAudio): TranscribeOutcome = withContext(Dispatchers.IO) {
         if (audio.isEmpty) return@withContext TranscribeOutcome.Empty
         val url = HostedHttp.endpoint(baseUrl, "/v1/speech/transcribe")
-            ?: return@withContext TranscribeOutcome.Failed("语音识别：托管服务暂不可用")
+            ?: return@withContext TranscribeOutcome.Failed("语音识别：${ProviderFault.HOSTED_UNAVAILABLE}")
         val useOgg = audio.hasOgg
         val mediaType = if (useOgg) OggMediaType else WavMediaType
         val payload = if (useOgg) audio.oggOpus!! else Pcm.wavBytes(audio.pcm16k)
         val durationMs = audio.pcm16k.size / PCM_BYTES_PER_MILLI
         val request = Request.Builder()
             .url(url)
-            .header("Authorization", "Bearer ${token.trim()}")
+            .bearer(token)
             .header("X-Audio-Duration-Ms", durationMs.toString())
+            .withTurnId(turnId)
             .post(payload.toRequestBody(mediaType))
             .build()
         try {
@@ -89,34 +95,29 @@ class HostedSpeechTranscriber(
                 val raw = response.body.string()
                 if (!response.isSuccessful) {
                     headerCredits?.let(onCredits)
-                    Log.w(TAG, "hosted asr ${response.code}: ${raw.take(240)}")
-                    val notice = when (response.code) {
-                        402 -> "语音识别：额度已用完，请充值"
-                        401 -> "语音识别：请重新登录托管账号"
-                        429 -> "语音识别：${ProviderFault.Busy}"
-                        else -> asrFaultNotice(response.code, raw)
-                    }
+                    if (response.code == 401) VocaNet.notifyUnauthorized(token)
+                    DiagLog.log(TAG, "hosted asr ${response.code}: ${raw.take(240)}")
+                    val notice = ProviderFault.hostedStageFault("语音识别", ProviderFault.ASR_FAILED, response.code, raw)
                     return@useCancellable TranscribeOutcome.Failed(notice)
                 }
-                val root = runCatching { HostedHttp.json.parseToJsonElement(raw).jsonObject }.getOrNull()
-                    ?: return@useCancellable TranscribeOutcome.Failed("语音识别返回异常，请重试")
+                val root = parseJsonObject(raw)
+                    ?: return@useCancellable TranscribeOutcome.Failed(ProviderFault.ASR_INVALID_RESPONSE)
                 (root.longField("credits") ?: headerCredits)?.let(onCredits)
                 val text = root.stringField("text")?.trim().orEmpty()
                 if (text.isEmpty()) TranscribeOutcome.Empty else TranscribeOutcome.Done(text)
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (e: IOException) {
-            Log.w(TAG, "hosted asr io: ${e.message}")
-            TranscribeOutcome.Failed("未连通，请检查网络")
         } catch (e: Exception) {
-            Log.w(TAG, "hosted asr err: ${e.message}")
-            TranscribeOutcome.Failed("语音识别失败，请稍后重试")
+            DiagLog.log(TAG, "hosted asr failed: ${e.message}")
+            TranscribeOutcome.Failed(
+                ProviderFault.classifyException(e, ProviderFault.NETWORK_FAILED, ProviderFault.ASR_FAILED),
+            )
         }
     }
 
     private companion object {
-        const val TAG = "HostedAsr"
+        const val TAG = "HostedSpeechTranscriber"
     }
 }
 
@@ -128,6 +129,7 @@ internal class HostedSpeechSynthesizer(
     private val token: String,
     private val voice: String = HostedVoiceCatalog.DefaultId,
     private val client: OkHttpClient = HostedHttp.client,
+    private val turnId: String? = null,
     private val onCredits: (Long) -> Unit = {},
 ) : SentencePipelinedTts() {
 
@@ -137,15 +139,16 @@ internal class HostedSpeechSynthesizer(
         registerCall: (Call?) -> Unit,
     ): TtsResult = withContext(Dispatchers.IO) {
         val url = HostedHttp.endpoint(baseUrl, "/v1/speech/synthesize")
-            ?: return@withContext TtsResult.Failed("语音合成：托管服务暂不可用")
+            ?: return@withContext TtsResult.Failed("语音合成：${ProviderFault.HOSTED_UNAVAILABLE}")
         val body = buildJsonObject {
             put("text", sentence)
             put("voice", voice.ifBlank { HostedVoiceCatalog.DefaultId })
         }.toString()
         val request = Request.Builder()
             .url(url)
-            .header("Authorization", "Bearer ${token.trim()}")
-            .post(body.toRequestBody(HostedHttp.jsonMedia))
+            .bearer(token)
+            .withTurnId(turnId)
+            .post(body.toRequestBody(VocaNet.JSON_MEDIA_TYPE))
             .build()
         val call = client.newCall(request)
         registerCall(call)
@@ -153,14 +156,10 @@ internal class HostedSpeechSynthesizer(
             call.useCancellable { response ->
                 response.header(HostedHttp.HEADER_CREDITS)?.toLongOrNull()?.let(onCredits)
                 if (!response.isSuccessful) {
+                    if (response.code == 401) VocaNet.notifyUnauthorized(token)
                     val raw = response.body.string()
-                    Log.w(TAG, "hosted tts ${response.code}: ${raw.take(240)}")
-                    val notice = when (response.code) {
-                        402 -> "语音合成：额度已用完，请充值"
-                        401 -> "语音合成：请重新登录托管账号"
-                        429 -> "语音合成：${ProviderFault.Busy}"
-                        else -> ttsFaultNotice(response.code, raw)
-                    }
+                    DiagLog.log(TAG, "hosted tts ${response.code}: ${raw.take(240)}")
+                    val notice = ProviderFault.hostedStageFault("语音合成", ProviderFault.TTS_FAILED, response.code, raw)
                     return@useCancellable TtsResult.Failed(notice)
                 }
                 val stream = response.body.byteStream()
@@ -175,19 +174,18 @@ internal class HostedSpeechSynthesizer(
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (e: IOException) {
-            Log.w(TAG, "hosted tts io: ${e.message}")
-            TtsResult.Failed("语音合成未连通，请检查网络")
         } catch (e: Exception) {
-            Log.w(TAG, "hosted tts err: ${e.message}")
-            TtsResult.Failed("语音合成失败，请稍后重试")
+            DiagLog.log(TAG, "hosted tts failed: ${e.message}")
+            TtsResult.Failed(
+                ProviderFault.classifyException(e, ProviderFault.TTS_NETWORK_FAILED, ProviderFault.TTS_FAILED),
+            )
         } finally {
             registerCall(null)
         }
     }
 
     private companion object {
-        const val TAG = "HostedTts"
+        const val TAG = "HostedSpeechSynthesizer"
     }
 }
 
@@ -198,6 +196,7 @@ class HostedSpeechAssessor(
     private val baseUrl: String,
     private val token: String,
     private val client: OkHttpClient = HostedHttp.client,
+    private val turnId: String? = null,
     private val onCredits: (Long) -> Unit = {},
 ) : SpeechAssessor {
 
@@ -218,7 +217,8 @@ class HostedSpeechAssessor(
             }
             val request = Request.Builder()
                 .url(urlBuilder.build())
-                .header("Authorization", "Bearer ${token.trim()}")
+                .bearer(token)
+                .withTurnId(turnId)
                 .post(pcm16k.pcmSlice(maxAudioMillis).toRequestBody(PcmMediaType))
                 .build()
             try {
@@ -227,17 +227,11 @@ class HostedSpeechAssessor(
                     val raw = response.body.string()
                     if (!response.isSuccessful) {
                         headerCredits?.let(onCredits)
-                        Log.w(TAG, "hosted assess ${response.code}: ${raw.take(240)}")
-                        val failure = when (response.code) {
-                            402 -> AssessFailure.Quota
-                            401, 403 -> AssessFailure.Key
-                            429 -> AssessFailure.Busy
-                            400, 413 -> AssessFailure.Audio
-                            else -> AssessFailure.Service
-                        }
-                        return@useCancellable AssessOutcome.Failed(failure)
+                        if (response.code == 401) VocaNet.notifyUnauthorized(token)
+                        DiagLog.log(TAG, "hosted assess ${response.code}: ${raw.take(240)}")
+                        return@useCancellable AssessOutcome.Failed(assessHttpFailure(response.code))
                     }
-                    val root = runCatching { HostedHttp.json.parseToJsonElement(raw).jsonObject }.getOrNull()
+                    val root = parseJsonObject(raw)
                         ?: return@useCancellable AssessOutcome.Failed(AssessFailure.Service)
                     (root.longField("credits") ?: headerCredits)?.let(onCredits)
                     val issues = root.arrayField("issues").orEmpty().mapNotNull { elem ->
@@ -267,49 +261,69 @@ class HostedSpeechAssessor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IOException) {
-                Log.w(TAG, "hosted assess io: ${e.message}")
+                DiagLog.log(TAG, "hosted assess io: ${e.message}")
                 AssessOutcome.Failed(AssessFailure.Offline)
             } catch (e: Exception) {
-                Log.w(TAG, "hosted assess err: ${e.message}")
+                DiagLog.log(TAG, "hosted assess err: ${e.message}")
                 AssessOutcome.Failed(AssessFailure.Service)
             }
         }
 
     private companion object {
-        const val TAG = "HostedAssess"
+        const val TAG = "HostedSpeechAssessor"
         const val MAX_AUDIO_MILLIS = 60_000
     }
 }
 
 /**
- * 托管文本对话与分析引擎：复用 [OpenAiCompatibleEngine]，指向网关 `/v1/chat/completions`。
+ * 托管文本对话与分析引擎：复用 [OpenAiCompatibleEngine] 与共享 [client]，通过回调同步额度头、
+ * SSE 尾注 `: voca-credits=<int>` 与 401 失效事件，避免每轮重建 OkHttpClient。
  */
 fun hostedTurnAnalyzer(
     hosted: HostedSettings,
     client: OkHttpClient = HostedHttp.client,
+    turnId: String? = null,
     onCredits: ((Long) -> Unit)? = null,
 ): TurnAnalyzer {
     val base = hosted.normalizedBaseUrl
+    val tokenSnapshot = hosted.sessionToken.trim()
+    val turnHeaders = turnId?.trim()?.takeIf { it.isNotEmpty() }
+        ?.let { mapOf(HostedHttp.HEADER_TURN_ID to it) }
+        .orEmpty()
     val config = TextEngineConfig(
         provider = HostedTextProvider,
         model = HOSTED_MODEL_ID,
         endpoint = if (base.isBlank()) "" else "$base/v1/chat/completions",
         auth = AuthSpec.bearer(),
-        apiKey = hosted.sessionToken.trim(),
+        apiKey = tokenSnapshot,
         thinking = false,
+        headers = turnHeaders,
     )
-    val engineClient = if (onCredits == null) {
-        client
-    } else {
-        client.newBuilder()
-            .addInterceptor { chain ->
-                val response = chain.proceed(chain.request())
-                response.header(HostedHttp.HEADER_CREDITS)?.toLongOrNull()?.let(onCredits)
-                response
+    return OpenAiCompatibleEngine(
+        config = config,
+        client = client,
+        onResponse = { response ->
+            response.header(HostedHttp.HEADER_CREDITS)?.toLongOrNull()?.let { onCredits?.invoke(it) }
+            if (response.code == 401 && tokenSnapshot.isNotEmpty()) {
+                VocaNet.notifyUnauthorized(tokenSnapshot)
             }
-            .build()
-    }
-    return OpenAiCompatibleEngine(config, engineClient)
+        },
+        onSseComment = if (onCredits == null) {
+            null
+        } else {
+            { comment -> parseHostedSseCredits(comment)?.let(onCredits) }
+        },
+    )
 }
 
-private fun JsonObject.doubleField(key: String): Double? = (this[key] as? JsonPrimitive)?.doubleOrNull
+private fun Request.Builder.withTurnId(turnId: String?): Request.Builder {
+    val clean = turnId?.trim().orEmpty()
+    if (clean.isNotEmpty()) header(HostedHttp.HEADER_TURN_ID, clean)
+    return this
+}
+
+internal fun parseHostedSseCredits(comment: String): Long? {
+    val body = comment.trim().removePrefix(":").trim()
+    if (!body.startsWith(SSE_CREDITS_PREFIX)) return null
+    return body.removePrefix(SSE_CREDITS_PREFIX).trim().toLongOrNull()
+}

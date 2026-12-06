@@ -1,8 +1,11 @@
 package com.voca.speaker.domain
 
+import androidx.compose.runtime.Immutable
+
 /**
  * 托管额度模式配置：可选替代自带密钥，登录态令牌与 Credits 均只留在本机安全存储。
  */
+@Immutable
 data class HostedSettings(
     val enabled: Boolean = false,
     val baseUrl: String = "",
@@ -10,6 +13,7 @@ data class HostedSettings(
     val email: String = "",
     val voice: String = HostedVoiceCatalog.DefaultId,
     val credits: Long = 0L,
+    val expiresAt: Long? = null,
 ) {
     val normalizedBaseUrl: String
         get() = baseUrl.trim().trimEnd('/')
@@ -29,12 +33,16 @@ data class HostedSettings(
     val resolvedVoice: String
         get() = voice.takeIf(HostedVoiceCatalog::isKnown) ?: HostedVoiceCatalog.DefaultId
 
+    /** 仅当令牌带正值过期时间戳且当前时刻已越过该时刻时判定过期，旧版无过期时间的令牌保持未过期。 */
+    fun isExpired(nowMs: Long = System.currentTimeMillis()): Boolean =
+        expiresAt != null && expiresAt > 0L && nowMs >= expiresAt
+
     companion object {
-        const val CreditsPerTurn = 25L
+        const val CreditsPerTurn = 10L
 
         fun estimateTurns(credits: Long): Long = (credits / CreditsPerTurn).coerceAtLeast(0L)
 
-        fun estimateMinutes(credits: Long): Long = (credits * 36L / 1_000L).coerceAtLeast(0L)
+        fun estimateMinutes(credits: Long): Long = (credits * 90L / 1_000L).coerceAtLeast(0L)
     }
 }
 

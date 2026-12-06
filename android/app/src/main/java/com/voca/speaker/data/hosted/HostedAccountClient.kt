@@ -1,52 +1,54 @@
 package com.voca.speaker.data.hosted
 
-import android.util.Log
-import com.voca.speaker.data.speech.useCancellable
+import com.voca.speaker.data.DiagLog
+import com.voca.speaker.data.ProviderFault
+import com.voca.speaker.data.net.VocaNet
+import com.voca.speaker.data.net.arrayField
+import com.voca.speaker.data.net.bearer
+import com.voca.speaker.data.net.boolField
+import com.voca.speaker.data.net.intField
+import com.voca.speaker.data.net.longField
+import com.voca.speaker.data.net.objField
+import com.voca.speaker.data.net.parseJsonObject
+import com.voca.speaker.data.net.stringField
+import com.voca.speaker.data.net.useCancellable
 import com.voca.speaker.domain.HostedSettings
 import com.voca.speaker.domain.HostedVoiceCatalog
 import com.voca.speaker.domain.VoiceOption
 import java.io.IOException
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
-/** 托管客户端与适配器共用同一连接池与调度线程，避免单轮对话重复建池与握手。 */
+/** 托管客户端与适配器共用 VocaNet 底座连接池与追踪拦截器，避免单轮对话重复建池与握手。 */
 internal object HostedHttp {
     val client: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .writeTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(45, TimeUnit.SECONDS)
-            .build()
+        VocaNet.client(
+            connectSec = 10,
+            readSec = 45,
+            writeSec = 30,
+            extraInterceptors = listOf(VocaNet.RequestIdInterceptor),
+        )
     }
 
-    val json: Json = Json { ignoreUnknownKeys = true; isLenient = true }
-    val jsonMedia = "application/json; charset=utf-8".toMediaType()
-    val emptyBody = ByteArray(0).toRequestBody(null)
     const val HEADER_CREDITS = "X-Voca-Credits"
+    const val HEADER_TURN_ID = "X-Voca-Turn-Id"
 
     fun endpoint(baseUrl: String, path: String): HttpUrl? {
         val clean = baseUrl.trim().trimEnd('/')
         if (clean.isBlank()) return null
-        return "$clean$path".toHttpUrlOrNull()
+        val target = "$clean$path"
+        if (!VocaNet.isSafeEndpointUrl(target)) return null
+        return target.toHttpUrlOrNull()
     }
 }
 
@@ -82,6 +84,7 @@ data class AuthReply(
 data class AccountSnapshot(
     val account: HostedAccount,
     val voices: List<VoiceOption>,
+    val topupCanPurchase: Boolean = true,
 )
 
 data class RedeemReply(
@@ -89,6 +92,13 @@ data class RedeemReply(
     val credits: Long,
     val estimatedTurns: Long,
     val estimatedMinutes: Long,
+)
+
+data class TopupCheckoutReply(
+    val purchaseUrl: String,
+    val qrCodeUrl: String? = null,
+    val environment: String = "",
+    val credits: Long = 0L,
 )
 
 /**
@@ -101,11 +111,11 @@ class HostedAccountClient(
 
     suspend fun sendEmailOtp(baseUrl: String, email: String): HostedResult<SendOtpReply> {
         val url = HostedHttp.endpoint(baseUrl, "/v1/auth/email/send")
-            ?: return HostedResult.Failed("invalid_url", "托管服务暂不可用，请稍后重试")
+            ?: return HostedResult.Failed("invalid_url", ProviderFault.HOSTED_ACCOUNT_UNAVAILABLE)
         val body = buildJsonObject { put("email", email.trim()) }.toString()
         val request = Request.Builder()
             .url(url)
-            .post(body.toRequestBody(HostedHttp.jsonMedia))
+            .post(body.toRequestBody(VocaNet.JSON_MEDIA_TYPE))
             .build()
         return executeJson(request) { root ->
             SendOtpReply(
@@ -117,14 +127,14 @@ class HostedAccountClient(
 
     suspend fun verifyEmailOtp(baseUrl: String, email: String, code: String): HostedResult<AuthReply> {
         val url = HostedHttp.endpoint(baseUrl, "/v1/auth/email/verify")
-            ?: return HostedResult.Failed("invalid_url", "托管服务暂不可用，请稍后重试")
+            ?: return HostedResult.Failed("invalid_url", ProviderFault.HOSTED_ACCOUNT_UNAVAILABLE)
         val body = buildJsonObject {
             put("email", email.trim())
             put("code", code.trim())
         }.toString()
         val request = Request.Builder()
             .url(url)
-            .post(body.toRequestBody(HostedHttp.jsonMedia))
+            .post(body.toRequestBody(VocaNet.JSON_MEDIA_TYPE))
             .build()
         return executeJson(request) { root ->
             val token = root.stringField("token")?.takeIf { it.isNotBlank() } ?: return@executeJson null
@@ -141,30 +151,65 @@ class HostedAccountClient(
 
     suspend fun fetchAccount(baseUrl: String, token: String): HostedResult<AccountSnapshot> {
         val url = HostedHttp.endpoint(baseUrl, "/v1/account/me")
-            ?: return HostedResult.Failed("invalid_url", "托管服务暂不可用，请稍后重试")
+            ?: return HostedResult.Failed("invalid_url", ProviderFault.HOSTED_ACCOUNT_UNAVAILABLE)
         val request = Request.Builder()
             .url(url)
-            .header("Authorization", "Bearer ${token.trim()}")
+            .bearer(token)
             .get()
             .build()
-        return executeJson(request) { root ->
+        return executeJson(request, authToken = token, retryOnIo = true) { root ->
             val accountObj = root.objField("account") ?: return@executeJson null
             val account = parseAccount(accountObj) ?: return@executeJson null
             val voices = parseVoices(root.arrayField("voices")).ifEmpty { HostedVoiceCatalog.voices }
-            AccountSnapshot(account = account, voices = voices)
+            val topupObj = root.objField("topup")
+            val topupCanPurchase = if (topupObj != null) {
+                (topupObj.boolField("enabled") ?: false) && (topupObj.boolField("can_purchase") ?: false)
+            } else {
+                true
+            }
+            AccountSnapshot(account = account, voices = voices, topupCanPurchase = topupCanPurchase)
         }
     }
 
-    suspend fun redeemCode(baseUrl: String, token: String, code: String): HostedResult<RedeemReply> {
+    suspend fun createTopupCheckout(
+        baseUrl: String,
+        token: String,
+    ): HostedResult<TopupCheckoutReply> {
+        val url = HostedHttp.endpoint(baseUrl, "/v1/billing/aichashou/checkout")
+            ?: return HostedResult.Failed("invalid_url", ProviderFault.HOSTED_ACCOUNT_UNAVAILABLE)
+        val request = Request.Builder()
+            .url(url)
+            .bearer(token)
+            .post(VocaNet.EMPTY_BODY)
+            .build()
+        return executeJson(request, authToken = token) { root ->
+            val purchaseUrl = root.stringField("purchase_url")?.trim().orEmpty()
+            if (!isAllowedCheckoutUrl(purchaseUrl)) return@executeJson null
+            TopupCheckoutReply(
+                purchaseUrl = purchaseUrl,
+                qrCodeUrl = root.stringField("qr_code_url")?.trim()?.takeIf { it.isNotBlank() },
+                environment = root.stringField("environment").orEmpty(),
+                credits = (root.longField("credits") ?: 0L).coerceAtLeast(0L),
+            )
+        }
+    }
+
+    suspend fun redeemCode(
+        baseUrl: String,
+        token: String,
+        code: String,
+        idempotencyKey: String = VocaNet.newIdempotencyKey(),
+    ): HostedResult<RedeemReply> {
         val url = HostedHttp.endpoint(baseUrl, "/v1/account/redeem")
-            ?: return HostedResult.Failed("invalid_url", "托管服务暂不可用，请稍后重试")
+            ?: return HostedResult.Failed("invalid_url", ProviderFault.HOSTED_ACCOUNT_UNAVAILABLE)
         val body = buildJsonObject { put("code", code.trim()) }.toString()
         val request = Request.Builder()
             .url(url)
-            .header("Authorization", "Bearer ${token.trim()}")
-            .post(body.toRequestBody(HostedHttp.jsonMedia))
+            .bearer(token)
+            .header(VocaNet.HEADER_IDEMPOTENCY_KEY, idempotencyKey)
+            .post(body.toRequestBody(VocaNet.JSON_MEDIA_TYPE))
             .build()
-        return executeJson(request) { root ->
+        return executeJson(request, authToken = token) { root ->
             val credits = (root.longField("credits") ?: return@executeJson null).coerceAtLeast(0L)
             val creditedCredits = (root.longField("credited_credits") ?: 0L).coerceAtLeast(0L)
             RedeemReply(
@@ -180,67 +225,84 @@ class HostedAccountClient(
 
     suspend fun logout(baseUrl: String, token: String): HostedResult<Unit> {
         val url = HostedHttp.endpoint(baseUrl, "/v1/auth/logout")
-            ?: return HostedResult.Failed("invalid_url", "托管服务暂不可用，请稍后重试")
+            ?: return HostedResult.Failed("invalid_url", ProviderFault.HOSTED_ACCOUNT_UNAVAILABLE)
         val request = Request.Builder()
             .url(url)
-            .header("Authorization", "Bearer ${token.trim()}")
-            .post(HostedHttp.emptyBody)
+            .bearer(token)
+            .post(VocaNet.EMPTY_BODY)
             .build()
-        return executeJson(request) { Unit }
+        return executeJson(request, authToken = token) { Unit }
     }
 
     suspend fun deleteAccount(baseUrl: String, token: String): HostedResult<Unit> {
         val url = HostedHttp.endpoint(baseUrl, "/v1/account")
-            ?: return HostedResult.Failed("invalid_url", "托管服务暂不可用，请稍后重试")
+            ?: return HostedResult.Failed("invalid_url", ProviderFault.HOSTED_ACCOUNT_UNAVAILABLE)
         val request = Request.Builder()
             .url(url)
-            .header("Authorization", "Bearer ${token.trim()}")
+            .bearer(token)
             .delete()
             .build()
-        return executeJson(request) { Unit }
+        return executeJson(request, authToken = token) { Unit }
     }
 
     private suspend fun <T> executeJson(
         request: Request,
+        authToken: String? = null,
+        retryOnIo: Boolean = false,
         parse: (JsonObject) -> T?,
     ): HostedResult<T> = withContext(Dispatchers.IO) {
         try {
-            client.newCall(request).useCancellable { response ->
-                val raw = response.body.string()
-                if (!response.isSuccessful) {
-                    val (errCode, errMsg) = parseServerError(raw)
-                    Log.w(TAG, "${request.method} ${request.url.encodedPath} ${response.code} ($errCode): ${errMsg ?: raw.take(240)}")
-                    return@useCancellable HostedResult.Failed(
-                        code = errCode.ifBlank { "http_${response.code}" },
-                        notice = classifyAccountFault(response.code, errCode),
-                        httpStatus = response.code,
-                    )
+            val runOnce: suspend () -> HostedResult<T> = {
+                client.newCall(request).useCancellable { response ->
+                    val raw = response.body.string()
+                    if (!response.isSuccessful) {
+                        if (response.code == 401 && !authToken.isNullOrBlank()) {
+                            VocaNet.notifyUnauthorized(authToken)
+                        }
+                        val (errCode, errMsg) = parseServerError(raw)
+                        DiagLog.log(TAG, "${request.method} ${request.url.encodedPath} ${response.code} ($errCode): ${errMsg ?: raw.take(240)}")
+                        return@useCancellable HostedResult.Failed(
+                            code = errCode.ifBlank { "http_${response.code}" },
+                            notice = classifyAccountFault(response.code, errCode),
+                            httpStatus = response.code,
+                        )
+                    }
+                    val root = parseJsonObject(raw)
+                    val parsed = root?.let(parse)
+                    if (parsed == null) {
+                        DiagLog.log(TAG, "${request.method} ${request.url.encodedPath} invalid json: ${raw.take(240)}")
+                        return@useCancellable HostedResult.Failed(
+                            code = "invalid_response",
+                            notice = ProviderFault.HOSTED_INVALID_RESPONSE,
+                            httpStatus = response.code,
+                        )
+                    }
+                    HostedResult.Ok(parsed)
                 }
-                val root = runCatching { HostedHttp.json.parseToJsonElement(raw).jsonObject }.getOrNull()
-                val parsed = root?.let(parse)
-                if (parsed == null) {
-                    Log.w(TAG, "${request.method} ${request.url.encodedPath} invalid json: ${raw.take(240)}")
-                    return@useCancellable HostedResult.Failed(
-                        code = "invalid_response",
-                        notice = "托管服务返回异常，请稍后重试",
-                        httpStatus = response.code,
-                    )
-                }
-                HostedResult.Ok(parsed)
+            }
+            if (retryOnIo) {
+                // 仅幂等 GET 查询在瞬态网络抖动时重试一次，变更类接口绝不重放。
+                VocaNet.withRetry(
+                    maxAttempts = 2,
+                    initialDelayMs = 250L,
+                    shouldRetry = { it is IOException },
+                ) { runOnce() }
+            } else {
+                runOnce()
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: IOException) {
-            Log.w(TAG, "${request.method} ${request.url.encodedPath} io: ${e.message}")
-            HostedResult.Failed("network", "托管服务未连通，请检查网络")
+            DiagLog.log(TAG, "${request.method} ${request.url.encodedPath} io: ${e.message}")
+            HostedResult.Failed("network", ProviderFault.HOSTED_NETWORK_FAILED)
         } catch (e: Exception) {
-            Log.w(TAG, "${request.method} ${request.url.encodedPath} err: ${e.message}")
-            HostedResult.Failed("internal", "托管服务异常，请稍后重试")
+            DiagLog.log(TAG, "${request.method} ${request.url.encodedPath} err: ${e.message}")
+            HostedResult.Failed("internal", ProviderFault.HOSTED_FAILED)
         }
     }
 
     private companion object {
-        const val TAG = "HostedAccount"
+        const val TAG = "HostedAccountClient"
     }
 }
 
@@ -268,10 +330,18 @@ private fun parseVoices(array: JsonArray?): List<VoiceOption> = array.orEmpty().
 }
 
 internal fun parseServerError(raw: String): Pair<String, String?> {
-    val root = runCatching { HostedHttp.json.parseToJsonElement(raw).jsonObject }.getOrNull()
-        ?: return "" to null
+    val root = parseJsonObject(raw) ?: return "" to null
     val err = root.objField("error") ?: return "" to null
     return err.stringField("code").orEmpty() to err.stringField("message")
+}
+
+internal fun isAllowedCheckoutUrl(raw: String): Boolean {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return false
+    val sep = trimmed.indexOf("://")
+    if (sep <= 0) return false
+    val scheme = trimmed.substring(0, sep).lowercase()
+    return scheme == "https" || scheme == "http" || scheme == "alipays"
 }
 
 internal fun classifyAccountFault(status: Int, code: String): String = when {
@@ -282,18 +352,13 @@ internal fun classifyAccountFault(status: Int, code: String): String = when {
     code == "code_not_found" -> "兑换码无效"
     code == "already_claimed" -> "该兑换码已领取"
     code == "code_exhausted" || status == 410 -> "兑换码已失效或已被领完"
-    code == "quota_exhausted" || status == 402 -> "额度已用完，请充值"
+    code == "topup_unconfigured" -> "在线充值暂未开启"
+    code == "topup_unavailable" -> "充值服务暂时不可用，请稍后重试"
+    code == "quota_exhausted" || status == 402 -> ProviderFault.Quota
     code == "rate_limited" || status == 429 -> "请求过于频繁，请稍后重试"
-    code == "unauthorized" || status == 401 -> "登录状态已失效，请重新登录"
-    status == 404 -> "托管服务暂不可用，请稍后重试"
+    code == "unauthorized" || status == 401 -> ProviderFault.HOSTED_SESSION_EXPIRED
+    status == 404 -> ProviderFault.HOSTED_ACCOUNT_UNAVAILABLE
     status == 409 -> "该兑换码已领取"
     status == 400 -> "请检查输入内容"
-    else -> "托管服务异常，请稍后重试"
+    else -> ProviderFault.HOSTED_FAILED
 }
-
-internal fun JsonObject.objField(key: String): JsonObject? = this[key] as? JsonObject
-internal fun JsonObject.arrayField(key: String): JsonArray? = this[key] as? JsonArray
-internal fun JsonObject.stringField(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
-internal fun JsonObject.intField(key: String): Int? = (this[key] as? JsonPrimitive)?.intOrNull
-internal fun JsonObject.longField(key: String): Long? = (this[key] as? JsonPrimitive)?.longOrNull
-internal fun JsonObject.boolField(key: String): Boolean? = (this[key] as? JsonPrimitive)?.booleanOrNull

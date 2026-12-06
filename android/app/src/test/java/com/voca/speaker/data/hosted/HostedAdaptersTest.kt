@@ -8,6 +8,7 @@ import com.voca.speaker.data.analysis.DialogueMessage
 import com.voca.speaker.data.analysis.DialogueOutcome
 import com.voca.speaker.data.assessor.AssessFailure
 import com.voca.speaker.data.assessor.AssessOutcome
+import com.voca.speaker.data.net.VocaNet
 import com.voca.speaker.data.settings.putHosted
 import com.voca.speaker.data.settings.readHosted
 import com.voca.speaker.data.speech.RecordedAudio
@@ -25,9 +26,11 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
+import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -48,6 +51,12 @@ class HostedAdaptersTest {
     @Before
     fun clearPrefs() {
         prefs.edit().clear().commit()
+        VocaNet.setUnauthorizedHandler(null)
+    }
+
+    @After
+    fun tearDown() {
+        VocaNet.setUnauthorizedHandler(null)
     }
 
     @Test
@@ -81,21 +90,26 @@ class HostedAdaptersTest {
         assertTrue(signedInPaused.signedIn)
         assertFalse(signedInPaused.ready)
         assertEquals(1_000L, signedInPaused.credits)
-        assertEquals(40L, signedInPaused.estimatedTurns)
-        assertEquals(36L, signedInPaused.estimatedMinutes)
+        assertEquals(100L, signedInPaused.estimatedTurns)
+        assertEquals(90L, signedInPaused.estimatedMinutes)
         assertEquals("multi_male_tim_v3_uranus_bigtts", signedInPaused.resolvedVoice)
-        assertEquals("user@example.com · 1000 Credits · 约 36 分钟", hostedSummaryLine(signedInPaused))
+        assertEquals("user@example.com · 1000 Credits · 约 90 分钟", hostedSummaryLine(signedInPaused))
 
-        val lowCredits = signedInPaused.copy(credits = 25L)
+        val lowCredits = signedInPaused.copy(credits = 10L)
         assertEquals(1L, lowCredits.estimatedTurns)
         assertEquals(0L, lowCredits.estimatedMinutes)
-        assertEquals("user@example.com · 25 Credits", hostedSummaryLine(lowCredits))
+        assertEquals("user@example.com · 10 Credits", hostedSummaryLine(lowCredits))
 
         val active = signedInPaused.copy(enabled = true, voice = "UnknownVoice", credits = -100L)
         assertTrue(active.ready)
         assertEquals(0L, active.estimatedTurns)
         assertEquals(0L, active.estimatedMinutes)
         assertEquals(HostedVoiceCatalog.DefaultId, active.resolvedVoice)
+        assertEquals("Lisa · -100 Credits", hostedSummaryLine(active))
+
+        val activeWithVoice = signedInPaused.copy(enabled = true)
+        assertEquals("Tim · 1000 Credits · 约 90 分钟", hostedSummaryLine(activeWithVoice))
+        assertEquals("Tim · 10 Credits", hostedSummaryLine(activeWithVoice.copy(credits = 10L)))
     }
 
     @Test
@@ -125,8 +139,8 @@ class HostedAdaptersTest {
         assertEquals("legacy@example.com", migrated.email)
         assertEquals("multi_female_xiaohe_taiwan_v3_uranus_bigtts", migrated.voice)
         assertEquals(1_000L, migrated.credits)
-        assertEquals(40L, migrated.estimatedTurns)
-        assertEquals(36L, migrated.estimatedMinutes)
+        assertEquals(100L, migrated.estimatedTurns)
+        assertEquals(90L, migrated.estimatedMinutes)
 
         // 写回后落地 hosted_credits 并清理旧键 hosted_balance_micro。
         prefs.edit().putHosted(migrated).commit()
@@ -150,8 +164,8 @@ class HostedAdaptersTest {
         assertEquals("alice@example.com", loaded.email)
         assertEquals("multi_male_tim_v3_uranus_bigtts", loaded.voice)
         assertEquals(1_080L, loaded.credits)
-        assertEquals(43L, loaded.estimatedTurns)
-        assertEquals(38L, loaded.estimatedMinutes)
+        assertEquals(108L, loaded.estimatedTurns)
+        assertEquals(97L, loaded.estimatedMinutes)
 
         // 负值旧键迁移时归零。
         prefs.edit().clear().putLong("hosted_balance_micro", -50_000L).commit()
@@ -170,6 +184,8 @@ class HostedAdaptersTest {
                 query = ex.requestURI.rawQuery.orEmpty(),
                 auth = ex.requestHeaders.getFirst("Authorization"),
                 contentType = ex.requestHeaders.getFirst("Content-Type"),
+                idempotencyKey = ex.requestHeaders.getFirst(VocaNet.HEADER_IDEMPOTENCY_KEY),
+                requestId = ex.requestHeaders.getFirst(VocaNet.HEADER_REQUEST_ID),
                 body = body,
             )
             when ("${ex.requestMethod} ${ex.requestURI.rawPath}") {
@@ -177,13 +193,13 @@ class HostedAdaptersTest {
                 "POST /v1/auth/email/verify" -> respondJson(
                     ex,
                     200,
-                    """{"token":"voca_tok_live","expires_at":1893456000,"is_new":true,"account":{"id":"u_1","email":"u@test.com","credits":80,"estimated_turns":3,"estimated_minutes":2}}""",
+                    """{"token":"voca_tok_live","expires_at":1893456000,"is_new":true,"account":{"id":"u_1","email":"u@test.com","credits":80,"estimated_turns":8,"estimated_minutes":7}}""",
                 )
                 "GET /v1/account/me" -> if (meMode == "full") {
                     respondJson(
                         ex,
                         200,
-                        """{"account":{"id":"u_1","email":"u@test.com","credits":1000,"estimated_turns":40,"estimated_minutes":36},"voices":[{"id":"multi_female_lisa_v3_uranus_bigtts","name":"Lisa","style":"陪聊口语"},{"id":"multi_male_tim_v3_uranus_bigtts","name":"Tim","style":"陪聊口语"}]}""",
+                        """{"account":{"id":"u_1","email":"u@test.com","credits":1000,"estimated_turns":100,"estimated_minutes":90},"voices":[{"id":"multi_female_lisa_v3_uranus_bigtts","name":"Lisa","style":"陪聊口语"},{"id":"multi_male_tim_v3_uranus_bigtts","name":"Tim","style":"陪聊口语"}]}""",
                     )
                 } else {
                     // 省略 estimated_turns / estimated_minutes 时由客户端按 credits 推算。
@@ -196,7 +212,7 @@ class HostedAdaptersTest {
                 "POST /v1/account/redeem" -> respondJson(
                     ex,
                     200,
-                    """{"credited_credits":1000,"credits":1080,"estimated_turns":43,"estimated_minutes":38}""",
+                    """{"credited_credits":1000,"credits":1080,"estimated_turns":108,"estimated_minutes":97}""",
                 )
                 "POST /v1/auth/logout" -> respondJson(ex, 200, """{"ok":true}""")
                 "DELETE /v1/account" -> respondJson(ex, 200, """{"deleted":true}""")
@@ -218,32 +234,34 @@ class HostedAdaptersTest {
             assertEquals("voca_tok_live", authReply.token)
             assertTrue(authReply.isNew)
             assertEquals(80L, authReply.account.credits)
-            assertEquals(3L, authReply.account.estimatedTurns)
-            assertEquals(2L, authReply.account.estimatedMinutes)
+            assertEquals(8L, authReply.account.estimatedTurns)
+            assertEquals(7L, authReply.account.estimatedMinutes)
 
             val me = client.fetchAccount(baseUrl, authReply.token)
             assertTrue(me is HostedResult.Ok)
             val snapshot = (me as HostedResult.Ok).value
             assertEquals("Bearer voca_tok_live", requests.last().auth)
             assertEquals(1_000L, snapshot.account.credits)
-            assertEquals(40L, snapshot.account.estimatedTurns)
-            assertEquals(36L, snapshot.account.estimatedMinutes)
+            assertEquals(100L, snapshot.account.estimatedTurns)
+            assertEquals(90L, snapshot.account.estimatedMinutes)
             assertEquals(2, snapshot.voices.size)
 
             meMode = "minimal"
             val derived = (client.fetchAccount(baseUrl, authReply.token) as HostedResult.Ok).value
             assertEquals(250L, derived.account.credits)
-            assertEquals(10L, derived.account.estimatedTurns)
-            assertEquals(9L, derived.account.estimatedMinutes)
+            assertEquals(25L, derived.account.estimatedTurns)
+            assertEquals(22L, derived.account.estimatedMinutes)
 
             val redeemed = client.redeemCode(baseUrl, authReply.token, "VOCA-TEST-1234")
             assertTrue(redeemed is HostedResult.Ok)
             val redeemReply = (redeemed as HostedResult.Ok).value
             assertEquals("Bearer voca_tok_live", requests.last().auth)
+            assertNotNull("兑换码请求必须携带 Idempotency-Key", requests.last().idempotencyKey)
+            assertTrue(requests.last().idempotencyKey!!.isNotBlank())
             assertEquals(1_000L, redeemReply.creditedCredits)
             assertEquals(1_080L, redeemReply.credits)
-            assertEquals(43L, redeemReply.estimatedTurns)
-            assertEquals(38L, redeemReply.estimatedMinutes)
+            assertEquals(108L, redeemReply.estimatedTurns)
+            assertEquals(97L, redeemReply.estimatedMinutes)
 
             val out = client.logout(baseUrl, authReply.token)
             assertTrue(out is HostedResult.Ok)
@@ -525,15 +543,112 @@ class HostedAdaptersTest {
             assertEquals("/v1/chat/completions", lastPath)
             assertEquals("Bearer voca_tok_chat", lastAuth)
             assertEquals("voca-hosted", lastModel)
+            assertEquals(listOf(970L), creditsLog)
 
             val translated = engine.translate("Sounds great!")
             assertEquals("听起来不错", translated)
-            assertEquals(listOf(965L), creditsLog)
+            assertEquals(listOf(970L, 965L), creditsLog)
 
             mode = "quota"
             val exhausted = engine.streamReply("Be concise.", listOf(DialogueMessage("user", "Hi"))) {}
             assertEquals(DialogueOutcome.Failed("对话模型：额度已用完，请充值"), exhausted)
-            assertEquals(listOf(965L, 0L), creditsLog)
+            assertEquals(listOf(970L, 965L, 0L), creditsLog)
+        }
+    }
+
+    @Test
+    fun `托管链路收到 401 统一上报令牌快照且默认客户端携带 X-Request-Id`() = runBlocking {
+        val unauthorizedTokens = mutableListOf<String>()
+        val requestIds = mutableListOf<String?>()
+        VocaNet.setUnauthorizedHandler { unauthorizedTokens += it }
+
+        withServer({ ex ->
+            requestIds += ex.requestHeaders.getFirst(VocaNet.HEADER_REQUEST_ID)
+            when (ex.requestURI.rawPath) {
+                "/v1/auth/email/verify" -> respondJson(ex, 401, """{"error":{"code":"otp_invalid","message":"bad otp"}}""")
+                else -> respondJson(ex, 401, """{"error":{"code":"unauthorized","message":"expired"}}""")
+            }
+        }) { baseUrl ->
+            // 默认托管客户端自带 RequestIdInterceptor，所有请求均应携带 X-Request-Id。
+            val accountClient = HostedAccountClient()
+            accountClient.verifyEmailOtp(baseUrl, "u@test.com", "000000")
+            assertTrue("验证码错误不带会话令牌，不应触发全局 401 失效回调", unauthorizedTokens.isEmpty())
+
+            accountClient.fetchAccount(baseUrl, "tok-account")
+            HostedSpeechTranscriber(baseUrl, "tok-asr").transcribe(RecordedAudio(ByteArray(3_200)))
+            HostedSpeechSynthesizer(baseUrl, "tok-tts").synthesize("Hello.") {}
+            HostedSpeechAssessor(baseUrl, "tok-assess").assess(ByteArray(3_200), "Hello", "en-US")
+            hostedTurnAnalyzer(
+                HostedSettings(enabled = true, baseUrl = baseUrl, sessionToken = "tok-chat"),
+            ).streamReply("Be concise.", listOf(DialogueMessage("user", "Hi"))) {}
+
+            assertEquals(
+                listOf("tok-account", "tok-asr", "tok-tts", "tok-assess", "tok-chat"),
+                unauthorizedTokens,
+            )
+            assertEquals(6, requestIds.size)
+            assertTrue("每个托管请求都应自动附带 16 位 X-Request-Id", requestIds.all { !it.isNullOrBlank() && it.length == 16 })
+        }
+    }
+
+    @Test
+    fun `托管四段适配器携带同一轮次 X-Voca-Turn-Id 并在未指定轮次时省略该请求头`() = runBlocking {
+        val turnHeaders = mutableListOf<Pair<String, String?>>()
+
+        withServer({ ex ->
+            val path = ex.requestURI.rawPath
+            turnHeaders += path to ex.requestHeaders.getFirst(HostedHttp.HEADER_TURN_ID)
+            when (path) {
+                "/v1/speech/transcribe" -> respondJson(ex, 200, """{"text":"Hello","credits":0}""")
+                "/v1/speech/synthesize" -> {
+                    ex.responseHeaders.add("Content-Type", "audio/pcm; rate=24000; channels=1")
+                    ex.responseHeaders.add("X-Voca-Credits", "0")
+                    ex.sendResponseHeaders(200, 0)
+                    ex.responseBody.use { it.write(byteArrayOf(1, 2, 3, 4)) }
+                }
+                "/v1/speech/assess" -> respondJson(ex, 200, """{"accuracy":90.0,"total":90.0,"issues":[],"credits":0}""")
+                "/v1/chat/completions" -> {
+                    val req = json.parseToJsonElement(ex.requestBody.readBytes().toString(Charsets.UTF_8)).jsonObject
+                    if (req["stream"]?.jsonPrimitive?.content == "true") {
+                        ex.responseHeaders.add("Content-Type", "text/event-stream; charset=utf-8")
+                        ex.sendResponseHeaders(200, 0)
+                        ex.responseBody.use {
+                            it.write("data: {\"choices\":[{\"delta\":{\"content\":\"Hi!\"}}]}\n\ndata: [DONE]\n\n: voca-credits=0\n\n".toByteArray())
+                        }
+                    } else {
+                        respondJson(ex, 200, """{"choices":[{"message":{"content":"你好"}}]}""")
+                    }
+                }
+                else -> respondJson(ex, 404, """{"error":{"code":"not_found","message":"nope"}}""")
+            }
+        }) { baseUrl ->
+            val turnId = "user-turn-42"
+            val hosted = HostedSettings(enabled = true, baseUrl = baseUrl, sessionToken = "tok-turn")
+
+            HostedSpeechTranscriber(baseUrl, "tok-turn", httpClient, turnId = turnId)
+                .transcribe(RecordedAudio(ByteArray(3_200)))
+            HostedSpeechSynthesizer(baseUrl, "tok-turn", HostedVoiceCatalog.DefaultId, httpClient, turnId = turnId)
+                .synthesize("Hi there.") {}
+            HostedSpeechAssessor(baseUrl, "tok-turn", httpClient, turnId = turnId)
+                .assess(ByteArray(3_200), "Hello", "en-US")
+            val turnEngine = hostedTurnAnalyzer(hosted, httpClient, turnId = turnId)
+            turnEngine.streamReply("Be concise.", listOf(DialogueMessage("user", "Hello"))) {}
+            turnEngine.translate("Hi!")
+
+            // 未绑定轮次的独立请求不得携带 X-Voca-Turn-Id。
+            hostedTurnAnalyzer(hosted, httpClient).translate("Standalone")
+
+            assertEquals(
+                listOf(
+                    "/v1/speech/transcribe" to turnId,
+                    "/v1/speech/synthesize" to turnId,
+                    "/v1/speech/assess" to turnId,
+                    "/v1/chat/completions" to turnId,
+                    "/v1/chat/completions" to turnId,
+                    "/v1/chat/completions" to null,
+                ),
+                turnHeaders,
+            )
         }
     }
 
@@ -543,6 +658,8 @@ class HostedAdaptersTest {
         val query: String,
         val auth: String?,
         val contentType: String?,
+        val idempotencyKey: String?,
+        val requestId: String?,
         val body: String,
     )
 
