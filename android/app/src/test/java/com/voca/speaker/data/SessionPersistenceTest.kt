@@ -2,15 +2,26 @@ package com.voca.speaker.data
 
 import android.app.Application
 import android.database.sqlite.SQLiteDatabase
+import androidx.room.Room
+import com.voca.speaker.data.db.VocaDatabase
+import com.voca.speaker.domain.AnalysisStatus
+import com.voca.speaker.domain.GrammarReview
+import com.voca.speaker.domain.PronunciationReview
+import com.voca.speaker.domain.Register
+import com.voca.speaker.domain.Review
+import com.voca.speaker.domain.Rewrite
 import com.voca.speaker.domain.Speaker
 import com.voca.speaker.domain.Turn
 import com.voca.speaker.domain.TurnEffect
 import com.voca.speaker.domain.TurnEvent
 import com.voca.speaker.domain.TurnFlow
 import com.voca.speaker.domain.TurnFlowState
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,7 +46,7 @@ class SessionPersistenceTest {
                 state = reduction.state
                 reduction.effects.forEach { effect ->
                     when (effect) {
-                        is TurnEffect.Persist -> store.saveTurn(effect.turn)
+                        is TurnEffect.Persist -> if (effect.isNew) store.insertTurn(effect.turn) else store.updateTurn(effect.turn)
                         is TurnEffect.Delete -> store.deleteTurn(effect.turnId)
                         else -> Unit
                     }
@@ -48,8 +59,8 @@ class SessionPersistenceTest {
     fun `助手那一轮先写库也排在提问后面`() = runBlocking {
         // 流式期间助手那一轮先落库，用户那一轮要到收尾才写：顺序认轮次自己的先后，不认写库时刻。
         val first = SessionStore(app)
-        first.saveTurn(Turn(id = "echo-3", speaker = Speaker.Echo, text = "Yes, I can hear you.", seq = 3))
-        first.saveTurn(Turn(id = "user-2", speaker = Speaker.User, text = "Can you hear me?", seq = 2))
+        first.insertTurn(Turn(id = "echo-3", speaker = Speaker.Echo, text = "Yes, I can hear you.", seq = 3))
+        first.insertTurn(Turn(id = "user-2", speaker = Speaker.User, text = "Can you hear me?", seq = 2))
 
         val afterRestart = SessionStore(app).loadTurns()
 
@@ -59,8 +70,8 @@ class SessionPersistenceTest {
     @Test
     fun `冷启动捡回上一次的对话`() = runBlocking {
         val first = SessionStore(app)
-        first.saveTurn(Turn(id = "u1", speaker = Speaker.User, text = "I went to the coffee shop"))
-        first.saveTurn(Turn(id = "e1", speaker = Speaker.Echo, text = "You went there on your own?"))
+        first.insertTurn(Turn(id = "u1", speaker = Speaker.User, text = "I went to the coffee shop"))
+        first.insertTurn(Turn(id = "e1", speaker = Speaker.Echo, text = "You went there on your own?"))
 
         val afterRestart = SessionStore(app).loadTurns()
 
@@ -187,11 +198,11 @@ class SessionPersistenceTest {
     fun `同一分钟开的两段会话各自只看到自己的词条`() = runBlocking {
         val store = SessionStore(app)
         val firstBegin = System.currentTimeMillis()
-        store.saveTurn(Turn(id = "s1-u1", speaker = Speaker.User, text = "第一段", sessionId = "s1"))
+        store.insertTurn(Turn(id = "s1-u1", speaker = Speaker.User, text = "第一段", sessionId = "s1"))
         store.closeSession("s1", firstBegin, System.currentTimeMillis())
 
         val secondBegin = System.currentTimeMillis()
-        store.saveTurn(Turn(id = "s2-u1", speaker = Speaker.User, text = "第二段", sessionId = "s2"))
+        store.insertTurn(Turn(id = "s2-u1", speaker = Speaker.User, text = "第二段", sessionId = "s2"))
         store.closeSession("s2", secondBegin, System.currentTimeMillis())
 
         assertEquals(listOf("第一段"), store.transcript("s1").map { it.text })
@@ -202,17 +213,17 @@ class SessionPersistenceTest {
     fun `接着聊回来的那一条不另起一行，读数按整段重算`() = runBlocking {
         val store = SessionStore(app)
         val started = System.currentTimeMillis() - 60_000L
-        store.saveTurn(Turn(id = "s1-u1", speaker = Speaker.User, text = "早上没睡好", sessionId = "s1"))
-        store.saveTurn(Turn(id = "s1-e1", speaker = Speaker.Echo, text = "Rough start.", sessionId = "s1"))
+        store.insertTurn(Turn(id = "s1-u1", speaker = Speaker.User, text = "早上没睡好", sessionId = "s1"))
+        store.insertTurn(Turn(id = "s1-e1", speaker = Speaker.Echo, text = "Rough start.", sessionId = "s1"))
         store.closeSession("s1", started)
         store.rename("s1", "没睡好的早晨", manual = false)
 
         // 中间夹了另一段会话，它的轮次不能被接着聊的那一条圈进去。
-        store.saveTurn(Turn(id = "s2-u1", speaker = Speaker.User, text = "另一段", sessionId = "s2"))
+        store.insertTurn(Turn(id = "s2-u1", speaker = Speaker.User, text = "另一段", sessionId = "s2"))
         store.closeSession("s2", System.currentTimeMillis())
 
-        store.saveTurn(Turn(id = "s1-u2", speaker = Speaker.User, text = "还想去喝咖啡", sessionId = "s1"))
-        val again = store.closeSession("s1", started)
+        store.insertTurn(Turn(id = "s1-u2", speaker = Speaker.User, text = "还想去喝咖啡", sessionId = "s1"))
+        val again = checkNotNull(store.closeSession("s1", started))
 
         assertEquals("名字写定就留着", "没睡好的早晨", again.name)
         assertEquals("起点还是那一次", started, again.startedAt)
@@ -288,6 +299,100 @@ class SessionPersistenceTest {
             }
         }
     }
+
+    @Test
+    fun `saveReview 按主键单行更新并在轮次已删时返回假`() = runBlocking {
+        withMemoryStore { store ->
+            store.insertTurn(Turn(id = "u1", speaker = Speaker.User, text = "I go yesterday", sessionId = "s1", seq = 1))
+            store.insertTurn(Turn(id = "u2", speaker = Speaker.User, text = "Second turn", sessionId = "s1", seq = 2))
+
+            val updated = store.saveReview("u1", sampleReview())
+            assertTrue(updated)
+
+            val turns = store.loadTurns()
+            val first = turns.first { it.id == "u1" }
+            val second = turns.first { it.id == "u2" }
+            assertEquals(AnalysisStatus.Ready, first.analysis)
+            assertEquals(75, first.review?.grammar?.score)
+            assertEquals(84, first.review?.pronunciation?.score)
+            assertEquals("s1", first.sessionId)
+            assertEquals(AnalysisStatus.None, second.analysis)
+            assertNull(second.review)
+
+            store.deleteTurn("u1")
+            assertFalse("已删轮次不能再写入评测", store.saveReview("u1", sampleReview()))
+            assertEquals(listOf("u2"), store.loadTurns().map { it.id })
+        }
+    }
+
+    @Test
+    fun `updateTurn 只更新在库轮次，已删轮次的迟到写回不会复活`() = runBlocking {
+        withMemoryStore { store ->
+            val turn = Turn(id = "e1", speaker = Speaker.Echo, text = "How is your morning?", sessionId = "s1", seq = 1)
+            store.insertTurn(turn)
+
+            assertTrue(store.updateTurn(turn.copy(translation = "早上怎么样？")))
+            assertEquals("早上怎么样？", store.loadTurns().single().translation)
+
+            store.deleteTurn("e1")
+            assertFalse("已删轮次的迟到译文不能重新插回", store.updateTurn(turn.copy(translation = "迟到的译文")))
+            assertTrue(store.loadTurns().isEmpty())
+        }
+    }
+
+    @Test
+    fun `closeSession 对空会话或已删会话返回 null，不写零轮记录且不串入他段轮次`() = runBlocking {
+        withMemoryStore { store ->
+            val t0 = System.currentTimeMillis() - 10_000L
+            assertNull(store.closeSession("empty-session", t0, System.currentTimeMillis()))
+            assertTrue(store.loadSessions().isEmpty())
+
+            store.insertTurn(Turn(id = "s-del-1", speaker = Speaker.User, text = "要删掉的一段", sessionId = "s-del", seq = 1))
+            assertNotNull(store.closeSession("s-del", t0, System.currentTimeMillis()))
+
+            store.insertTurn(Turn(id = "s-keep-1", speaker = Speaker.User, text = "保留的一段", sessionId = "s-keep", seq = 1))
+            assertNotNull(store.closeSession("s-keep", t0, System.currentTimeMillis()))
+
+            store.deleteSession("s-del")
+            val resurrected = store.closeSession("s-del", t0, System.currentTimeMillis())
+            assertNull("已删会话即使时间窗内有其他会话的轮次也不能复活", resurrected)
+
+            val allIds = store.loadSessions().flatMap { it.sessions }.map { it.id }
+            assertEquals(listOf("s-keep"), allIds)
+            assertEquals(listOf("保留的一段"), store.transcript("s-keep").map { it.text })
+        }
+    }
+
+    @Test
+    fun `响应式流按倒序实时推送会话与生词`() = runBlocking {
+        withMemoryStore { store ->
+            val now = System.currentTimeMillis()
+            store.insertTurn(Turn(id = "t1", speaker = Speaker.User, text = "one", sessionId = "s1", seq = 1))
+            store.closeSession("s1", now - 2_000L, now - 1_000L)
+            store.recordVocab(listOf(card("coffee", repeats = 1), card("commute", repeats = 2)))
+
+            assertEquals(listOf("s1"), store.observeSessions().first().map { it.id })
+            assertEquals(setOf("coffee", "commute"), store.observeVocab().first().map { it.word }.toSet())
+        }
+    }
+
+    private suspend fun withMemoryStore(block: suspend (SessionStore) -> Unit) {
+        val db = Room.inMemoryDatabaseBuilder(app, VocaDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            block(SessionStore(db))
+        } finally {
+            db.close()
+        }
+    }
+
+    private fun sampleReview(): Review = Review(
+        original = "I go yesterday",
+        grammar = GrammarReview(75, "过去动作需要用过去式"),
+        pronunciation = PronunciationReview(84, "整体清晰"),
+        rewrites = listOf(Rewrite(Register.Idiomatic, "I went yesterday.", "用过去式 went")),
+    )
 
     private fun withDatabaseFile(name: String, version: Int? = null, block: (SQLiteDatabase) -> Unit) {
         val path = app.getDatabasePath(name)

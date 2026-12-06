@@ -1,46 +1,46 @@
 package com.voca.speaker.data
 
-import androidx.room.Room
-import com.voca.speaker.data.db.MIGRATION_1_2
-import com.voca.speaker.data.db.MIGRATION_2_3
-import com.voca.speaker.data.db.MIGRATION_3_4
-import com.voca.speaker.data.db.MIGRATION_4_5
-import com.voca.speaker.data.db.MIGRATION_5_6
-import com.voca.speaker.data.db.MIGRATION_6_7
-import com.voca.speaker.data.db.MIGRATION_7_8
-import com.voca.speaker.data.db.MIGRATION_8_9
+import android.content.Context
+import androidx.compose.runtime.Immutable
 import com.voca.speaker.data.db.MemoryRow
-import com.voca.speaker.data.db.VocaDatabase
 import com.voca.speaker.data.db.SessionRow
 import com.voca.speaker.data.db.TurnRow
+import com.voca.speaker.data.db.VocaDatabase
+import com.voca.speaker.data.db.VocaDb
 import com.voca.speaker.data.db.VocabRow
 import com.voca.speaker.domain.AnalysisStatus
 import com.voca.speaker.domain.PracticeSession
-import com.voca.speaker.domain.SpokenTurn
 import com.voca.speaker.domain.Review
 import com.voca.speaker.domain.Speaker
+import com.voca.speaker.domain.SpokenTurn
 import com.voca.speaker.domain.Turn
 import com.voca.speaker.domain.VocabCard
 import com.voca.speaker.domain.withoutAnnotation
-import android.content.Context
 import java.io.File
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
 
 /**
  * 会话与生词的本地存储。全部数据留在设备上，不上传任何服务端。
  */
-class SessionStore(context: Context) {
+class SessionStore(
+    private val db: VocaDatabase,
+) {
+    constructor(context: Context) : this(VocaDb.open(context))
 
-    private val db = Room.databaseBuilder(context, VocaDatabase::class.java, "voca.db")
-        .addMigrations(
-            MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
-            MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9,
-        )
-        .build()
     private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun loadTurns(): List<Turn> = db.turns().all().mapNotNull { it.toTurn() }
+
+    /** 观察全部会话的时间线变化，按开始时间倒序推送。 */
+    fun observeSessions(): Flow<List<SessionRecord>> =
+        db.sessions().observeAll().map { rows -> rows.map { it.toRecord() } }
+
+    /** 观察生词库变化，按最近出现时间倒序推送。 */
+    fun observeVocab(): Flow<List<VocabCard>> =
+        db.vocab().observeAll().map { rows -> rows.map { it.toCard() } }
 
     /** 全局记忆：跨会话保留的那一段。库里没有这一行时返回 null，由调用方拿默认起点顶上。 */
     suspend fun globalMemory(): String? = db.memory().byId(GlobalMemoryId)?.text
@@ -58,42 +58,38 @@ class SessionStore(context: Context) {
         db.memory().put(MemoryRow(id = GlobalMemoryId, text = text, updatedAt = System.currentTimeMillis()))
     }
 
-    /** 只写这一轮：新轮插入时写时间戳与先后，已有轮保留原值；收藏位只走 [setSaved]。 */
-    suspend fun saveTurn(turn: Turn) {
-        val row = TurnRow(
-            id = turn.id,
-            speaker = turn.speaker.name,
-            text = turn.text,
-            reviewJson = turn.review?.let { json.encodeToString(it) },
-            createdAt = System.currentTimeMillis(),
-            audioPath = turn.audioPath,
-            translation = turn.translation,
-            sessionId = turn.sessionId,
-            durationMs = turn.durationMs,
-            seq = turn.seq,
-        )
-        db.turns().insertIfAbsent(row)
-        db.turns().update(
-            row.id,
-            row.speaker,
-            row.text,
-            row.reviewJson,
-            row.audioPath,
-            row.translation,
-            row.sessionId,
-            row.durationMs,
-        )
+    /** 写入一条新轮次；同 id 已存在时忽略，保留首次创建时刻与先后序号。 */
+    suspend fun insertTurn(turn: Turn) {
+        db.turns().insertIfAbsent(turn.toRow())
+    }
+
+    /**
+     * 只更新仍在库里的轮次：迟到的译文、音频路径或回复更新走这条路，
+     * 轮次已被删掉时受影响行数为 0，直接返回假而不重新插回。
+     */
+    suspend fun updateTurn(turn: Turn): Boolean {
+        val row = turn.toRow()
+        return db.turns().update(
+            id = row.id,
+            speaker = row.speaker,
+            text = row.text,
+            reviewJson = row.reviewJson,
+            audioPath = row.audioPath,
+            translation = row.translation,
+            sessionId = row.sessionId,
+            durationMs = row.durationMs,
+        ) > 0
     }
 
     suspend fun setSaved(turnId: String, saved: Boolean) = db.turns().setSaved(turnId, saved)
 
     /**
-     * 只写这一轮的评测结果：收段之后才回来的分析走这条路，不改表也不重新插行。
+     * 只写这一轮的评测结果：收段之后才回来的分析走这条路，按主键单行定位，不扫全表也不重新插行。
      * 这一轮已经被删掉就不写，返回假表示没有落到任何一行上。
      */
     suspend fun saveReview(turnId: String, review: Review): Boolean {
-        val row = db.turns().all().firstOrNull { it.id == turnId } ?: return false
-        db.turns().update(
+        val row = db.turns().byId(turnId) ?: return false
+        return db.turns().update(
             id = row.id,
             speaker = row.speaker,
             text = row.text,
@@ -102,20 +98,13 @@ class SessionStore(context: Context) {
             translation = row.translation,
             sessionId = row.sessionId,
             durationMs = row.durationMs,
-        )
-        return true
+        ) > 0
     }
 
     suspend fun deleteTurn(turnId: String) = db.turns().delete(turnId)
 
-    suspend fun clearTurns() = db.turns().clear()
-
     /** 全部词条按最近出现时间倒序；分组与筛选由 domain 的 vocabPage 统一算，存储层不再自己分天。 */
     suspend fun loadVocab(): List<VocabCard> = db.vocab().all().map { it.toCard() }
-
-    /** 待复习：今天没有露面、复现次数少的先排，同次数里最近一次出现早的在前。 */
-    suspend fun due(now: Long = System.currentTimeMillis()): List<VocabCard> =
-        db.vocab().due(startOfLocalDay(now)).map { it.toCard() }
 
     suspend fun recordVocab(cards: List<VocabCard>) {
         val now = System.currentTimeMillis()
@@ -146,8 +135,6 @@ class SessionStore(context: Context) {
         }
     }
 
-    suspend fun bumpVocab(word: String) = db.vocab().bump(word, System.currentTimeMillis())
-
     /** 左滑删掉的词先落库：界面已经乐观拿掉，库里不删就是下次冷启动又冒出来。 */
     suspend fun deleteVocab(word: String) = db.vocab().delete(word)
 
@@ -168,20 +155,21 @@ class SessionStore(context: Context) {
     /**
      * 会话结束时签到一条记录，轮次、双项均值与新词数从 [startedAt] 到 [endedAt] 的库里算出来。
      * 已经有一行的（接着聊回来的那一段）不另起一行，只把收口时间与重算的读数写回去，
-     * 名字与起点保持第一次的值；这一条也不按时间窗重绑轮次，中间夹着的别的会话不会被圈进来。
+     * 名字与起点保持第一次的值；尚未成行且没有落盘任何轮次时返回 null，避免删当前会话后写出零轮空记录。
      */
     suspend fun closeSession(
         id: String,
         startedAt: Long,
         endedAt: Long = System.currentTimeMillis(),
-    ): SessionRecord {
+    ): SessionRecord? {
         val existing = db.sessions().byId(id)
         val turnsInSession = if (existing != null) {
             db.turns().bySession(id)
         } else {
             db.turns().bindSession(id, startedAt, endedAt)
-            db.turns().bySession(id).ifEmpty { db.turns().between(startedAt, endedAt) }
+            db.turns().bySession(id)
         }
+        if (existing == null && turnsInSession.isEmpty()) return null
         val reviews = turnsInSession.mapNotNull { it.toTurn()?.review }
         val rounds = turnsInSession.count { it.speaker == Speaker.User.name }
         val pronunciationAvg = reviews.mapNotNull { it.pronunciation?.score }.mean()
@@ -246,6 +234,20 @@ class SessionStore(context: Context) {
         db.sessions().delete(sessionId)
     }
 
+    private fun Turn.toRow(createdAt: Long = System.currentTimeMillis()): TurnRow = TurnRow(
+        id = id,
+        speaker = speaker.name,
+        text = text,
+        reviewJson = review?.let { json.encodeToString(it) },
+        createdAt = createdAt,
+        audioPath = audioPath,
+        saved = saved,
+        translation = translation,
+        sessionId = sessionId,
+        durationMs = durationMs,
+        seq = seq,
+    )
+
     private fun TurnRow.toTurn(): Turn? {
         val speaker = runCatching { Speaker.valueOf(speaker) }.getOrNull() ?: return null
         val review = reviewJson?.let { runCatching { json.decodeFromString<Review>(it) }.getOrNull() }
@@ -298,4 +300,5 @@ class SessionStore(context: Context) {
 }
 
 /** 带上次更新时刻的全局记忆记录。 */
+@Immutable
 data class MemoryRecord(val text: String, val updatedAt: Long)

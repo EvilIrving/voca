@@ -1,5 +1,6 @@
 package com.voca.speaker.data
 
+import androidx.compose.runtime.Immutable
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -8,6 +9,7 @@ import java.time.ZoneId
  * 一次已经结束的会话在时间线上的存档。除 [name] 与 [manualName] 由命名链路改写，
  * 其余字段在签到那一刻算定，之后保持原值。
  */
+@Immutable
 data class SessionRecord(
     val id: String,
     val name: String,
@@ -20,6 +22,7 @@ data class SessionRecord(
     val manualName: Boolean,
 )
 
+@Immutable
 data class SessionGroup(
     val label: String,
     val sessions: List<SessionRecord>,

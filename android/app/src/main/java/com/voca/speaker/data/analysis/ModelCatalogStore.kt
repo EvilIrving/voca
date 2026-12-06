@@ -2,6 +2,7 @@ package com.voca.speaker.data.analysis
 
 import com.voca.speaker.data.db.ModelCatalogDao
 import com.voca.speaker.data.db.ModelCatalogRow
+import com.voca.speaker.data.db.VocaDatabase
 import java.security.MessageDigest
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -15,6 +16,12 @@ class ModelCatalogStore(
     private val fetcher: ModelCatalogFetcher = ModelCatalogFetcher(),
     private val now: () -> Long = System::currentTimeMillis,
 ) {
+    /** 供应用图谱直接注入共享 [VocaDatabase]，复用同一数据库实例。 */
+    constructor(
+        db: VocaDatabase,
+        fetcher: ModelCatalogFetcher = ModelCatalogFetcher(),
+        now: () -> Long = System::currentTimeMillis,
+    ) : this(db.modelCatalogs(), fetcher, now)
 
     /** 界面展开一家供应商时读的清单：发布日倒序、每家八条。 */
     suspend fun models(providerId: String): List<TextModel> =

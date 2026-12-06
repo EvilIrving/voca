@@ -1,5 +1,6 @@
 package com.voca.speaker.data.db
 
+import android.content.Context
 import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
@@ -8,9 +9,11 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "turn")
 data class TurnRow(
@@ -82,6 +85,9 @@ interface TurnDao {
     @Query("SELECT * FROM turn ORDER BY seq ASC, createdAt ASC")
     suspend fun all(): List<TurnRow>
 
+    @Query("SELECT * FROM turn WHERE id = :id LIMIT 1")
+    suspend fun byId(id: String): TurnRow?
+
     @Query("SELECT * FROM turn WHERE createdAt BETWEEN :since AND :until ORDER BY seq ASC, createdAt ASC")
     suspend fun between(since: Long, until: Long): List<TurnRow>
 
@@ -103,9 +109,9 @@ interface TurnDao {
     suspend fun bindSession(sessionId: String, startedAt: Long, endedAt: Long)
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insertIfAbsent(row: TurnRow)
+    suspend fun insertIfAbsent(row: TurnRow): Long
 
-    // audioPath 与 translation 都晚于文本到达，重复保存时不能把已经存下的内容抹成空。
+    // audioPath 与 translation 都晚于文本到达，重复保存时不能把已经存下的内容抹成空；返回受影响行数供上层拒绝复活已删轮次。
     @Query(
         "UPDATE turn SET speaker = :speaker, text = :text, reviewJson = :reviewJson, " +
             "audioPath = COALESCE(:audioPath, audioPath), translation = COALESCE(:translation, translation), " +
@@ -122,7 +128,7 @@ interface TurnDao {
         translation: String?,
         sessionId: String?,
         durationMs: Long,
-    )
+    ): Int
 
     @Query("UPDATE turn SET saved = :saved WHERE id = :id")
     suspend fun setSaved(id: String, saved: Boolean)
@@ -133,15 +139,15 @@ interface TurnDao {
     // 删一段会话时连带清掉它的轮次，录音文件由存储层按列逐个删。
     @Query("DELETE FROM turn WHERE sessionId = :sessionId")
     suspend fun deleteBySession(sessionId: String)
-
-    @Query("DELETE FROM turn")
-    suspend fun clear()
 }
 
 @Dao
 interface VocabDao {
     @Query("SELECT * FROM vocab ORDER BY lastSeenAt DESC")
     suspend fun all(): List<VocabRow>
+
+    @Query("SELECT * FROM vocab ORDER BY lastSeenAt DESC")
+    fun observeAll(): Flow<List<VocabRow>>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIfAbsent(row: VocabRow): Long
@@ -160,17 +166,8 @@ interface VocabDao {
         now: Long,
     )
 
-    @Query(
-        "SELECT * FROM vocab WHERE repeats > 0 AND lastSeenAt < :startOfToday " +
-            "ORDER BY repeats ASC, lastSeenAt ASC, word ASC",
-    )
-    suspend fun due(startOfToday: Long): List<VocabRow>
-
     @Query("SELECT COUNT(*) FROM vocab WHERE firstSeenAt >= :since")
     suspend fun countFirstSeenSince(since: Long): Int
-
-    @Query("UPDATE vocab SET repeats = repeats + 1, lastSeenAt = :now WHERE word = :word")
-    suspend fun bump(word: String, now: Long)
 
     // 左滑删掉的词先落库，撤销时按原样插回去：整行都在，复现次数与首次收录时间不能重算。
     @Query("DELETE FROM vocab WHERE word = :word COLLATE NOCASE")
@@ -185,11 +182,14 @@ interface SessionDao {
     @Query("SELECT * FROM `session` ORDER BY startedAt DESC")
     suspend fun all(): List<SessionRow>
 
+    @Query("SELECT * FROM `session` ORDER BY startedAt DESC")
+    fun observeAll(): Flow<List<SessionRow>>
+
     @Query("SELECT * FROM `session` WHERE id = :id")
     suspend fun byId(id: String): SessionRow?
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insertIfAbsent(row: SessionRow)
+    suspend fun insertIfAbsent(row: SessionRow): Long
 
     // 接着聊的那一段收回去：只刷新收口时间与重算出来的数与均值，名字与起点保持第一次的值。
     @Query(
@@ -322,6 +322,9 @@ interface MemoryDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(row: MemoryRow)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIfAbsent(row: MemoryRow): Long
 }
 
 /**
@@ -373,4 +376,65 @@ abstract class VocaDatabase : RoomDatabase() {
     abstract fun sessions(): SessionDao
     abstract fun modelCatalogs(): ModelCatalogDao
     abstract fun memory(): MemoryDao
+}
+
+/**
+ * 进程级单实例 Room 入口：统一收敛库名、迁移链与应用级上下文，
+ * 避免多处各自建库引起 SQLite 锁竞争、漏挂迁移或意外持有 Activity 引用。
+ */
+object VocaDb {
+
+    const val Name = "voca.db"
+
+    val Migrations: Array<Migration> = arrayOf(
+        MIGRATION_1_2,
+        MIGRATION_2_3,
+        MIGRATION_3_4,
+        MIGRATION_4_5,
+        MIGRATION_5_6,
+        MIGRATION_6_7,
+        MIGRATION_7_8,
+        MIGRATION_8_9,
+    )
+
+    @Volatile
+    private var instance: VocaDatabase? = null
+
+    @Volatile
+    private var ownerContext: Context? = null
+
+    fun open(context: Context): VocaDatabase {
+        val appContext = context.applicationContext ?: context
+        val existing = instance
+        if (existing != null && ownerContext === appContext) return existing
+        return synchronized(this) {
+            val cached = instance
+            if (cached != null && ownerContext === appContext) {
+                cached
+            } else {
+                // 单测会在用例之间切换 Application 实例；先断开旧连接再重建，避免沿用已清理目录里的句柄。
+                if (cached != null && ownerContext !== appContext) {
+                    instance = null
+                    runCatching { cached.close() }
+                }
+                val created = Room.databaseBuilder(appContext, VocaDatabase::class.java, Name)
+                    .addMigrations(*Migrations)
+                    .build()
+                ownerContext = appContext
+                instance = created
+                created
+            }
+        }
+    }
+
+    internal fun resetForTest() {
+        synchronized(this) {
+            val cached = instance
+            instance = null
+            ownerContext = null
+            if (cached != null) {
+                runCatching { cached.close() }
+            }
+        }
+    }
 }
