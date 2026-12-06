@@ -21,10 +21,8 @@ class SeedContentTest {
         assertTrue("禁止附带书面点评或 Markdown 符号", prompt.contains("严禁在回复末尾附带书面语法纠错"))
         assertFalse("出厂值不该带换行", prompt.contains("\n"))
 
-        val repoCopy = File("../prompts/system.md")
-        if (repoCopy.isFile) {
-            assertEquals("代码常量与 prompts/system.md 必须保持逐字一致", repoCopy.readText().trim(), prompt)
-        }
+        val repoCopy = repoFile("prompts/system.md")
+        assertEquals("代码常量与 prompts/system.md 必须保持逐字一致", repoCopy.readText(Charsets.UTF_8).trim(), prompt)
     }
 
     @Test
@@ -40,5 +38,25 @@ class SeedContentTest {
         assertTrue(seed.contains("记住"))
         assertTrue("还要说得清怎么改", seed.contains("旧说法被推翻就直接改写"))
         assertTrue("记忆是一段叙述", seed.contains("连贯的中文叙述"))
+
+        val repoCopy = repoFile("prompts/memory.md")
+        assertEquals("代码常量与 prompts/memory.md 必须保持逐字一致", repoCopy.readText(Charsets.UTF_8).trim(), seed)
+    }
+
+    /**
+     * Gradle 在 `:app` 子目录下运行单测，`../prompts/` 会指到不存在的 `android/prompts/`；
+     * 从当前工作目录逐级向上定位仓库根目录，缺失时直接失败，防止一致性校验静默跳过。
+     */
+    private fun repoFile(relativePath: String): File {
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").canonicalFile
+        while (dir != null) {
+            if (File(dir, "AGENTS.md").isFile && File(dir, "android/settings.gradle.kts").isFile) {
+                val file = File(dir, relativePath)
+                assertTrue("未找到仓库出厂副本：$relativePath（${file.path}）", file.isFile)
+                return file
+            }
+            dir = dir.parentFile
+        }
+        throw AssertionError("从 user.dir=${System.getProperty("user.dir")} 向上未找到仓库根目录")
     }
 }
