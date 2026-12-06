@@ -1,5 +1,7 @@
 package com.voca.speaker.audio
 
+import com.voca.speaker.data.DiagLog
+
 /**
  * 一段采集的分段耗时与异常，只进日志。
  *
@@ -64,6 +66,28 @@ class CaptureTrace {
     fun describe(): String =
         "open=${openMs}ms first=${firstFrameMs}ms frames=$frames audio=${frameMs}ms " +
             "gapMax=${maxGapMs}ms interruptions=$interruptions"
+
+    fun toFields(): Map<String, Any?> = mapOf(
+        "openMs" to openMs,
+        "firstFrameMs" to firstFrameMs,
+        "frames" to frames,
+        "audioMs" to frameMs,
+        "gapMaxMs" to maxGapMs,
+        "interruptions" to interruptions,
+    )
+
+    /** 统一经由 DiagLog 留痕：出现采集空档或零帧时升为告警，正常采集记为信息。 */
+    fun logToDiag(tag: String = "CaptureTrace", fields: Map<String, Any?> = emptyMap()) {
+        val merged = LinkedHashMap<String, Any?>(fields.size + 6).apply {
+            putAll(fields)
+            putAll(toFields())
+        }
+        if (interruptions > 0 || frames == 0) {
+            DiagLog.w(tag, "capture", merged)
+        } else {
+            DiagLog.i(tag, "capture", merged)
+        }
+    }
 
     companion object {
         const val GapLimitMs = 500L

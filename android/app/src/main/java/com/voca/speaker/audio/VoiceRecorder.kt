@@ -1,6 +1,7 @@
 package com.voca.speaker.audio
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaCodec
@@ -10,7 +11,7 @@ import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.util.Log
+import com.voca.speaker.data.DiagLog
 import com.voca.speaker.domain.CaptureFailure
 import java.io.BufferedOutputStream
 import java.io.File
@@ -77,7 +78,7 @@ class VoiceRecorder(private val scope: CoroutineScope) {
             val created = createRecord() ?: return false
             val dir = File(cacheDir, Directory)
             if (!dir.isDirectory && !dir.mkdirs()) {
-                Log.w(TAG, "cache dir unavailable: ${dir.absolutePath}")
+                DiagLog.w(TAG, "cache dir unavailable", mapOf("dir" to dir.name))
                 releaseRecord(created)
                 return false
             }
@@ -85,7 +86,7 @@ class VoiceRecorder(private val scope: CoroutineScope) {
             val out = try {
                 BufferedOutputStream(FileOutputStream(file))
             } catch (e: IOException) {
-                Log.w(TAG, "open cache failed: ${e.message}")
+                DiagLog.w(TAG, "open cache failed", error = e)
                 releaseRecord(created)
                 return false
             }
@@ -93,14 +94,14 @@ class VoiceRecorder(private val scope: CoroutineScope) {
             try {
                 writer.writeHeaders()
             } catch (e: IOException) {
-                Log.w(TAG, "write headers failed: ${e.message}")
+                DiagLog.w(TAG, "write headers failed", error = e)
                 closeQuietly(out)
                 file.delete()
                 releaseRecord(created)
                 return false
             }
             val codec = openEncoder()
-            if (codec == null) Log.w(TAG, "opus encoder unavailable, uplink only")
+            if (codec == null) DiagLog.w(TAG, "opus encoder unavailable, uplink only")
             if (!startRecording(created)) {
                 closeCodec(codec)
                 closeQuietly(out)
@@ -118,7 +119,7 @@ class VoiceRecorder(private val scope: CoroutineScope) {
             capturing = true
             smoothed = 0f
             job = scope.launch(Dispatchers.IO) { captureLoop(created, owner) }
-            Log.i(TAG, "recording ${file.name}, encoder=${codec != null}")
+            DiagLog.i(TAG, "recording", mapOf("file" to file.name, "encoder" to (codec != null)))
             return true
         }
     }
@@ -159,7 +160,7 @@ class VoiceRecorder(private val scope: CoroutineScope) {
             capturing = true
             smoothed = 0f
             job = scope.launch(Dispatchers.IO) { captureLoop(created, owner) }
-            Log.i(TAG, "recording resumed")
+            DiagLog.i(TAG, "recording resumed")
             return true
         }
     }
@@ -182,7 +183,7 @@ class VoiceRecorder(private val scope: CoroutineScope) {
                         try {
                             owner.writer.finish()
                         } catch (e: IOException) {
-                            Log.w(TAG, "write eos failed: ${e.message}")
+                            DiagLog.w(TAG, "write eos failed", error = e)
                         }
                         clipOf(owner)
                     }
@@ -217,7 +218,7 @@ class VoiceRecorder(private val scope: CoroutineScope) {
                 try {
                     record?.stop()
                 } catch (e: IllegalStateException) {
-                    Log.w(TAG, "stop failed: ${e.message}")
+                    DiagLog.w(TAG, "stop failed", error = e)
                 }
                 record = null
                 job = null
@@ -246,7 +247,7 @@ class VoiceRecorder(private val scope: CoroutineScope) {
             AudioFormat.ENCODING_PCM_16BIT,
         )
         if (minBuffer <= 0) {
-            Log.w(TAG, "min buffer $minBuffer")
+            DiagLog.w(TAG, "min buffer $minBuffer")
             lastFailure = CaptureFailure.Device
             return null
         }
@@ -259,10 +260,10 @@ class VoiceRecorder(private val scope: CoroutineScope) {
                 maxOf(minBuffer, FRAME_BYTES * 8),
             )
         } catch (e: IllegalArgumentException) {
-            Log.w(TAG, "AudioRecord rejected: ${e.message}")
+            DiagLog.w(TAG, "AudioRecord rejected", error = e)
             return null
         } catch (e: SecurityException) {
-            Log.w(TAG, "no permission: ${e.message}")
+            DiagLog.w(TAG, "no permission", error = e)
             lastFailure = CaptureFailure.Permission
             return null
         }
@@ -278,7 +279,7 @@ class VoiceRecorder(private val scope: CoroutineScope) {
         lastFailure = null
         true
     } catch (e: IllegalStateException) {
-        Log.w(TAG, "startRecording failed: ${e.message}")
+        DiagLog.w(TAG, "startRecording failed", error = e)
         lastFailure = CaptureFailure.Busy
         false
     }
@@ -292,7 +293,7 @@ class VoiceRecorder(private val scope: CoroutineScope) {
         val codec = try {
             MediaCodec.createEncoderByType(MIME_OPUS)
         } catch (e: Exception) {
-            Log.w(TAG, "no opus encoder: ${e.message}")
+            DiagLog.w(TAG, "no opus encoder", error = e)
             return null
         }
         return try {
@@ -300,7 +301,7 @@ class VoiceRecorder(private val scope: CoroutineScope) {
             codec.start()
             codec
         } catch (e: Exception) {
-            Log.w(TAG, "opus encoder rejected: ${e.message}")
+            DiagLog.w(TAG, "opus encoder rejected", error = e)
             closeCodec(codec)
             null
         }
@@ -317,11 +318,11 @@ class VoiceRecorder(private val scope: CoroutineScope) {
                 val read = try {
                     source.read(buffer, 0, buffer.size)
                 } catch (e: IllegalStateException) {
-                    Log.w(TAG, "read after release: ${e.message}")
+                    DiagLog.w(TAG, "read after release", error = e)
                     break
                 }
                 if (read < 0) {
-                    Log.w(TAG, "read error $read")
+                    DiagLog.w(TAG, "read error $read")
                     broken = CaptureFailure.Device
                     break
                 }
@@ -373,7 +374,7 @@ class VoiceRecorder(private val scope: CoroutineScope) {
                 }
             }
         } catch (t: Throwable) {
-            Log.w(TAG, "capture loop failed: ${t.message}")
+            DiagLog.w(TAG, "capture loop failed", error = t)
             broken = CaptureFailure.Device
         } finally {
             // 句柄由持有它的线程释放；字段只在这一段还是当前那一段时才清，免得盖掉后起的一段
@@ -406,17 +407,17 @@ class VoiceRecorder(private val scope: CoroutineScope) {
             val index = try {
                 codec.dequeueInputBuffer(INPUT_TIMEOUT_US)
             } catch (e: IllegalStateException) {
-                Log.w(TAG, "encoder lost: ${e.message}")
+                DiagLog.w(TAG, "encoder lost", error = e)
                 owner.broken = true
                 return
             }
             if (index < 0) {
-                Log.w(TAG, "encoder input starved")
+                DiagLog.w(TAG, "encoder input starved")
                 return
             }
             val input = codec.getInputBuffer(index)
             if (input == null) {
-                Log.w(TAG, "encoder input buffer null")
+                DiagLog.w(TAG, "encoder input buffer null")
                 owner.broken = true
                 return
             }
@@ -448,7 +449,7 @@ class VoiceRecorder(private val scope: CoroutineScope) {
             val index = try {
                 codec.dequeueOutputBuffer(info, if (idleWaits == 0) 0L else WAIT_US)
             } catch (e: IllegalStateException) {
-                Log.w(TAG, "encoder lost: ${e.message}")
+                DiagLog.w(TAG, "encoder lost", error = e)
                 owner.broken = true
                 return
             }
@@ -481,7 +482,7 @@ class VoiceRecorder(private val scope: CoroutineScope) {
         try {
             owner.writer.writePacket(packet, owner.fedSamples)
         } catch (e: IOException) {
-            Log.w(TAG, "write packet failed: ${e.message}")
+            DiagLog.w(TAG, "write packet failed", error = e)
             owner.broken = true
         }
     }
@@ -494,7 +495,7 @@ class VoiceRecorder(private val scope: CoroutineScope) {
             val index = try {
                 codec.dequeueInputBuffer(WAIT_US)
             } catch (e: IllegalStateException) {
-                Log.w(TAG, "encoder lost: ${e.message}")
+                DiagLog.w(TAG, "encoder lost", error = e)
                 return
             }
             if (index >= 0) {
@@ -568,7 +569,12 @@ class VoiceRecorder(private val scope: CoroutineScope) {
     }
 
     private fun clipOf(owner: Session): VoiceClip {
-        Log.i(TAG, "clip ${owner.file.name} ${owner.gain.describe()} ${owner.trace.describe()}")
+        val summary = "clip ${owner.file.name} ${owner.gain.describe()} ${owner.trace.describe()}"
+        if (owner.trace.interruptions > 0 || owner.trace.frames == 0) {
+            DiagLog.w(TAG, summary)
+        } else {
+            DiagLog.i(TAG, summary)
+        }
         flushQuietly(owner.out)
         return VoiceClip(
             path = owner.file.absolutePath,
@@ -586,11 +592,15 @@ class VoiceRecorder(private val scope: CoroutineScope) {
             try {
                 record?.stop()
             } catch (e: IllegalStateException) {
-                Log.w(TAG, "stop failed: ${e.message}")
+                DiagLog.w(TAG, "stop failed", error = e)
             }
             job
         }
         running?.join()
+    }
+
+    private fun activeFilePath(): String? = synchronized(lock) {
+        session?.file?.absolutePath
     }
 
     private fun abandon(owner: Session) {
@@ -612,12 +622,12 @@ class VoiceRecorder(private val scope: CoroutineScope) {
         try {
             codec.stop()
         } catch (e: Exception) {
-            Log.w(TAG, "codec stop failed: ${e.message}")
+            DiagLog.w(TAG, "codec stop failed", error = e)
         }
         try {
             codec.release()
         } catch (e: Exception) {
-            Log.w(TAG, "codec release failed: ${e.message}")
+            DiagLog.w(TAG, "codec release failed", error = e)
         }
     }
 
@@ -625,12 +635,12 @@ class VoiceRecorder(private val scope: CoroutineScope) {
         try {
             if (target.recordingState == AudioRecord.RECORDSTATE_RECORDING) target.stop()
         } catch (e: IllegalStateException) {
-            Log.w(TAG, "record stop failed: ${e.message}")
+            DiagLog.w(TAG, "record stop failed", error = e)
         }
         try {
             target.release()
         } catch (e: Exception) {
-            Log.w(TAG, "record release failed: ${e.message}")
+            DiagLog.w(TAG, "record release failed", error = e)
         }
     }
 
@@ -638,7 +648,7 @@ class VoiceRecorder(private val scope: CoroutineScope) {
         try {
             out.flush()
         } catch (e: IOException) {
-            Log.w(TAG, "flush failed: ${e.message}")
+            DiagLog.w(TAG, "flush failed", error = e)
         }
     }
 
@@ -646,7 +656,7 @@ class VoiceRecorder(private val scope: CoroutineScope) {
         try {
             out.close()
         } catch (e: IOException) {
-            Log.w(TAG, "close failed: ${e.message}")
+            DiagLog.w(TAG, "close failed", error = e)
         }
     }
 
@@ -679,6 +689,46 @@ class VoiceRecorder(private val scope: CoroutineScope) {
         private var active: VoiceRecorder? = null
 
         fun isCapturing(): Boolean = active?.isRunning == true
+
+        const val DefaultOrphanAgeMs: Long = 10L * 60L * 1000L
+
+        /**
+         * 清理缓存目录里残留的孤儿 .ogg 录音文件：
+         * 默认删掉超过十分钟且不属于当前活动/暂停会话的文件；冷启动无录音时可传入 maxAgeMs = 0 一次性清完。
+         */
+        fun pruneOrphanCache(
+            context: Context,
+            maxAgeMs: Long = DefaultOrphanAgeMs,
+            nowMs: Long = System.currentTimeMillis(),
+        ): Int {
+            val dir = File((context.applicationContext ?: context).cacheDir, Directory)
+            return pruneOrphanCacheDir(dir, maxAgeMs = maxAgeMs, nowMs = nowMs)
+        }
+
+        internal fun pruneOrphanCacheDir(
+            dir: File,
+            maxAgeMs: Long = DefaultOrphanAgeMs,
+            nowMs: Long = System.currentTimeMillis(),
+        ): Int {
+            if (!dir.isDirectory) return 0
+            // 暂停态的会话同样还占着文件句柄，按活动会话文件路径排除而不是只看 capturing。
+            val currentPath = active?.activeFilePath()
+            val cutoff = nowMs - maxAgeMs.coerceAtLeast(0L)
+            var removed = 0
+            dir.listFiles()?.forEach { file ->
+                if (!file.isFile || !file.name.endsWith(".ogg", ignoreCase = true)) return@forEach
+                if (currentPath != null && file.absolutePath == currentPath) return@forEach
+                if (maxAgeMs <= 0L || file.lastModified() < cutoff) {
+                    if (runCatching { file.delete() }.getOrDefault(false)) {
+                        removed++
+                    }
+                }
+            }
+            if (removed > 0) {
+                DiagLog.i(TAG, "pruned orphan cache", mapOf("removed" to removed))
+            }
+            return removed
+        }
 
         private const val TAG = "VoiceRecorder"
         const val Directory = "voice"
