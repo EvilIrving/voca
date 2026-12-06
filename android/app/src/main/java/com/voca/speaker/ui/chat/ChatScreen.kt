@@ -1,6 +1,5 @@
 package com.voca.speaker.ui.chat
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -12,7 +11,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,21 +36,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -63,8 +57,6 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.invalidateDraw
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -74,64 +66,75 @@ import com.voca.speaker.domain.Turn
 import com.voca.speaker.ui.component.EchoTurn
 import com.voca.speaker.ui.component.HintCard
 import com.voca.speaker.ui.component.PlaybackState
+import com.voca.speaker.ui.component.VocaBackButton
 import com.voca.speaker.ui.component.VocaIconButton
 import com.voca.speaker.ui.component.Pressable
 import com.voca.speaker.ui.component.UserBubble
 import com.voca.speaker.ui.icon.FluentIcons
-import com.voca.speaker.ui.session.BackButton
 import com.voca.speaker.ui.theme.Palette
 import com.voca.speaker.ui.theme.Radius
 import com.voca.speaker.ui.theme.Spacing
 import com.voca.speaker.ui.theme.Type
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
 
 // 列表底只留这一道 18 加胶囊行的高度：输入条浮在列表之上，只占底下 56，条上方那段留给列表看。
 // 这条 18 是气泡之间的呼吸，不是底栏的占位。
 private val ListBottomPadding = InputBarSpec.RowHeight + 18.dp
 
+/**
+ * 主对话页的全部交互回调：收拢顶栏导航、语音采集、文本发送与气泡操作，
+ * 不提供空实现默认值，避免上层漏接线时在运行期静默失效。
+ */
+@Immutable
+data class ChatActions(
+    val onRecordPressStart: () -> Boolean,
+    val onRecordArmed: (Boolean) -> Unit,
+    val onRecordPressEnd: (cancelled: Boolean) -> Unit,
+    val onRecordHold: (held: Boolean) -> Unit,
+    val onPreviewToggle: () -> Unit,
+    val onSendText: (String) -> Unit,
+    val onStopResponding: () -> Unit,
+    val onPlayTurn: (turnId: String) -> Unit,
+    val onReviewClick: (Turn) -> Unit,
+    val onRetryReply: (userTurnId: String) -> Unit,
+    val onRetryAnalysis: (turnId: String) -> Unit,
+    val onSaveTurn: (turnId: String, saved: Boolean) -> Unit,
+    val onDeleteTurn: (turnId: String) -> Unit,
+    val onTranslateTurn: (turnId: String) -> Unit,
+    val onCopyTurn: (turnId: String) -> Unit,
+    val onVocabClick: () -> Unit,
+    val onNewSession: () -> Unit,
+    val onExitSession: () -> Unit,
+    val onSessionNameTap: () -> Unit,
+)
+
+/** 流式字幕与当前音频播报句柄的打包投影，配合 [ChatActions] 将主对话页入参收敛到 10 个以内。 */
+@Immutable
+data class ChatPlayback(
+    val streamingText: StateFlow<String>,
+    val state: () -> PlaybackState,
+    val sessionId: Long = 0L,
+    val playingTurnId: String? = null,
+)
+
 @Composable
 fun ChatScreen(
     state: ChatState,
-    turns: List<Turn>,
-    onVocabClick: () -> Unit,
-    onSessionNameTap: () -> Unit = {},
-    onReviewClick: (Turn) -> Unit,
-    onRetryAnalysis: (String) -> Unit,
+    playback: ChatPlayback,
+    actions: ChatActions,
     vocabToday: Int,
     elapsedMs: Long,
     levels: FloatArray,
     levelFrame: Long,
-    onRecordPressStart: () -> Boolean,
-    onRecordArmed: (Boolean) -> Unit,
-    onRecordPressEnd: (cancelled: Boolean) -> Unit,
     preview: VoicePreview? = null,
-    onRecordHold: (Boolean) -> Unit = {},
-    onPreviewToggle: () -> Unit = {},
-    onStopResponding: () -> Unit = {},
-    onRetryReply: (String) -> Unit = {},
-    streamingText: StateFlow<String> = remember { MutableStateFlow("") },
-    playbackState: () -> PlaybackState = { PlaybackState.Idle },
-    playbackSessionId: Long = 0L,
-    playingTurnId: String? = null,
-    sessionName: String = "",
-    continuing: Boolean = false,
-    onExitSession: () -> Unit = {},
-    onNewSession: () -> Unit = {},
-    onSendText: (String) -> Unit = {},
-    onSaveTurn: (String, Boolean) -> Unit = { _, _ -> },
-    onPlayTurn: (String) -> Unit = {},
-    onTranslateTurn: (suspend (String) -> String?) = { null },
-    onCopyTurn: (String) -> Unit = {},
-    onDeleteTurn: (String) -> Unit = {},
 ) {
-    // 译文按轮留在组合里，收起只改可见性，同一条再点不会重发请求。
-    val translations = remember { mutableStateMapOf<String, String>() }
-    val expanded = remember { mutableStateMapOf<String, Boolean>() }
-    // 快照集合而不是普通 Set：翻译在飞时 translating 要跟着变，否则整行不会重组。
-    val asking = remember { mutableStateSetOf<String>() }
-    val scope = rememberCoroutineScope()
+    val turns = state.turns
+    val sessionName = state.sessionName.orEmpty()
+    val continuing = state.sessionId != null
+    val streamingText = playback.streamingText
+    val playbackState = playback.state
+    val playbackSessionId = playback.sessionId
+    val playingTurnId = playback.playingTurnId
 
     // 还没出字的草稿轮占的是轮次的位置，不是界面上的一格。
     // 识别文本回来得比回复晚时，它已经带着自己的位置站在那一轮前面了。
@@ -144,25 +147,6 @@ fun ChatScreen(
             for (turn in turns) {
                 if (turn.speaker == Speaker.Echo) {
                     retryTargetOf(turns, turn.id)?.let { put(turn.id, it) }
-                }
-            }
-        }
-    }
-
-    val translate: (Turn) -> Unit = { turn ->
-        when {
-            expanded[turn.id] == true -> expanded[turn.id] = false
-            translations[turn.id] != null -> expanded[turn.id] = true
-            turn.id in asking -> Unit
-            else -> {
-                asking += turn.id
-                scope.launch {
-                    val translated = onTranslateTurn(turn.text)
-                    asking -= turn.id
-                    if (translated != null) {
-                        translations[turn.id] = translated
-                        expanded[turn.id] = true
-                    }
                 }
             }
         }
@@ -181,10 +165,10 @@ fun ChatScreen(
             continuing = continuing,
             canStartNew = showNewSessionAction(continuing, shown.size),
             vocabToday = vocabToday,
-            onExitSession = onExitSession,
-            onNewSession = onNewSession,
-            onVocabClick = onVocabClick,
-            onSessionNameTap = onSessionNameTap,
+            onExitSession = actions.onExitSession,
+            onNewSession = actions.onNewSession,
+            onVocabClick = actions.onVocabClick,
+            onSessionNameTap = actions.onSessionNameTap,
         )
 
         // 列表与输入条叠在同一块里：输入条只占底下胶囊那一条，上方那七十几的留白归列表，
@@ -242,25 +226,25 @@ fun ChatScreen(
                                     streamingText = if (isStreaming) streamingText else null,
                                     playbackState = if (isStreaming || isPlaying) playbackState else null,
                                     playbackSessionId = if (isStreaming || isPlaying) playbackSessionId else 0L,
-                                    translation = translations[turn.id] ?: turn.translation,
-                                    expanded = expanded[turn.id] == true,
-                                    translating = turn.id in asking,
+                                    translation = turn.translation,
+                                    expanded = turn.id in state.expandedTranslations,
+                                    translating = turn.id in state.loadingTranslations,
                                     retryable = retryTarget != null,
-                                    onPlay = { onPlayTurn(turn.id) },
-                                    onTranslate = { translate(turn) },
-                                    onSave = { onSaveTurn(turn.id, !turn.saved) },
-                                    onCopy = { onCopyTurn(turn.id) },
-                                    onRetry = { retryTarget?.let(onRetryAnalysis) },
-                                    onDelete = { onDeleteTurn(turn.id) },
+                                    onPlay = { actions.onPlayTurn(turn.id) },
+                                    onTranslate = { actions.onTranslateTurn(turn.id) },
+                                    onSave = { actions.onSaveTurn(turn.id, !turn.saved) },
+                                    onCopy = { actions.onCopyTurn(turn.id) },
+                                    onRetry = { retryTarget?.let(actions.onRetryAnalysis) },
+                                    onDelete = { actions.onDeleteTurn(turn.id) },
                                 )
                             }
 
                             Speaker.User -> UserBubble(
                                 turn = turn,
-                                onOpenReview = { onReviewClick(turn) },
-                                onRetryAnalysis = { onRetryAnalysis(turn.id) },
+                                onOpenReview = { actions.onReviewClick(turn) },
+                                onRetryAnalysis = { actions.onRetryAnalysis(turn.id) },
                                 replyFailed = state.failedReplyTurnId == turn.id,
-                                onRetryReply = { onRetryReply(turn.id) },
+                                onRetryReply = { actions.onRetryReply(turn.id) },
                             )
                         }
                     }
@@ -278,7 +262,7 @@ fun ChatScreen(
             ) {
                 PhaseStatusPill(
                     phase = state.phase,
-                    onStop = onStopResponding,
+                    onStop = actions.onStopResponding,
                 )
             }
 
@@ -289,12 +273,12 @@ fun ChatScreen(
                 recording = state.recording,
                 acceptsText = true,
                 preview = preview,
-                onPressStart = onRecordPressStart,
-                onArmed = onRecordArmed,
-                onPressEnd = onRecordPressEnd,
-                onHold = onRecordHold,
-                onPreviewToggle = onPreviewToggle,
-                onSendText = onSendText,
+                onPressStart = actions.onRecordPressStart,
+                onArmed = actions.onRecordArmed,
+                onPressEnd = actions.onRecordPressEnd,
+                onHold = actions.onRecordHold,
+                onPreviewToggle = actions.onPreviewToggle,
+                onSendText = actions.onSendText,
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
@@ -497,7 +481,7 @@ private fun TopBar(
         // 接着聊一条历史会话时左上角是返回箭头；对话进行中换成气泡加号，点一下收掉这一段并开新的一段。
         // 空着的新会话已经站在起点，左上角不重复放同一枚。
         when {
-            continuing -> BackButton(onExitSession)
+            continuing -> VocaBackButton(onClick = onExitSession)
             canStartNew -> VocaIconButton(
                 icon = FluentIcons.ChatAdd,
                 contentDescription = "新会话",

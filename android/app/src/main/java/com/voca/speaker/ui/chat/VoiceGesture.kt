@@ -79,7 +79,7 @@ object VoiceGesture {
 
     fun cancelsWhileDragging(left: Float, span: Float = CancelSpan): Boolean = left >= span
 
-    /** 抬手时的锁定补判，门槛与拖动时同一套：纵向五十七，左滑没超过三成。 */
+    /** 抬手时的锁定补判，门槛与拖动时同一套：纵向 96 dp，左滑没超过三成。 */
     fun locksOnRelease(up: Float, progress: Float): Boolean =
         up >= LockSpan && progress >= LockableProgress
 

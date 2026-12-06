@@ -776,6 +776,7 @@ private fun DraftRow(
         contentAlignment = Alignment.CenterStart,
     ) {
         if (editing) {
+            @Suppress("DEPRECATION")
             BasicTextField(
                 value = draft,
                 onValueChange = onChange,

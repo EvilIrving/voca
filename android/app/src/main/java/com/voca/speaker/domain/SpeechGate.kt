@@ -122,7 +122,7 @@ object SpeechGate {
         val sorted = levels.clone()
         sorted.sort()
         val floor = sorted[(levels.size * FloorPercentile).toInt().coerceAtMost(levels.size - 1)]
-        val threshold = maxOf(floor.toDouble() * LoudOverFloor, MinLoudLevel.toDouble())
+        val threshold = maxOf(floor.toDouble() * LoudOverFloor, MinLoudLevel)
         // 采集开头那一秒半是麦克风上电的噪声，比底噪高三十分贝，先从序列里切掉再判。
         val from = if (levels.size * frameMs > HeadMs + KeepMs) (HeadMs / frameMs).toInt() else 0
         var best = 0L
