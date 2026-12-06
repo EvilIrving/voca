@@ -1,18 +1,12 @@
 package com.voca.speaker.ui.vocab
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +18,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -33,7 +29,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -64,9 +59,10 @@ import com.voca.speaker.domain.VocabFilter
 import com.voca.speaker.domain.vocabPage
 import com.voca.speaker.ui.component.FlagChip
 import com.voca.speaker.ui.component.Pressable
+import com.voca.speaker.ui.component.VocaBackButton
+import com.voca.speaker.ui.component.VocaTextField
 import com.voca.speaker.ui.component.highlighted
 import com.voca.speaker.ui.icon.FluentIcons
-import com.voca.speaker.ui.session.BackButton
 import com.voca.speaker.ui.theme.Palette
 import com.voca.speaker.ui.theme.Radius
 import com.voca.speaker.ui.theme.Spacing
@@ -91,6 +87,7 @@ fun VocabScreen(
     onSpeak: (VocabCard) -> Unit = {},
     onDelete: (String) -> Unit = {},
     onRestore: (VocabCard) -> Unit = {},
+    onShowUndo: (String, () -> Unit) -> Unit = { _, _ -> },
 ) {
     var filter by remember { mutableStateOf(VocabFilter.All) }
     var query by remember { mutableStateOf("") }
@@ -100,171 +97,114 @@ fun VocabScreen(
     val scope = rememberCoroutineScope()
     var undoJob by remember { mutableStateOf<Job?>(null) }
 
+    fun performUndo(target: VocabCard) {
+        if (undoCard?.id != target.id) return
+        undoJob?.cancel()
+        undoJob = null
+        undoCard = null
+        onRestore(target)
+    }
+
     fun scheduleDelete(card: VocabCard) {
         if (openWord == card.word) openWord = null
         onDelete(card.word)
         undoCard = card
         undoJob?.cancel()
         undoJob = scope.launch {
-            delay(5000L)
-            undoCard = null
+            delay(5_000L)
+            if (undoCard?.id == card.id) undoCard = null
         }
+        onShowUndo("已删除生词") { performUndo(card) }
     }
 
-    fun performUndo() {
-        undoJob?.cancel()
-        undoJob = null
-        val restored = undoCard ?: return
-        undoCard = null
-        onRestore(restored)
+    val todayStartMs = startOfLocalDay(System.currentTimeMillis())
+    val page = remember(cards, todayStartMs, filter, query) {
+        vocabPage(
+            cards = cards,
+            todayStart = todayStartMs,
+            filter = filter,
+            query = query,
+        )
     }
 
-    val page = vocabPage(
-        cards = cards,
-        todayStart = startOfLocalDay(System.currentTimeMillis()),
-        filter = filter,
-        query = query,
-    )
-
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .background(Palette.paper)
-            .windowInsetsPadding(WindowInsets.statusBars),
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .navigationBarsPadding()
+            .imePadding(),
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Spacing.screen)
-                    .height(44.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                BackButton(onDismiss)
-                Spacer(Modifier.width(4.dp))
-                Text("生词库", style = Type.display)
-            }
-            Spacer(Modifier.height(12.dp))
-            Surface(
-                color = Palette.card,
-                shape = RoundedCornerShape(Radius.control),
-                border = BorderStroke(1.dp, Palette.hairSoft),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Spacing.screen)
-                    .height(40.dp),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        FluentIcons.Search,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = Palette.ink4,
-                    )
-                    Spacer(Modifier.width(Spacing.iconText))
-                    Box(Modifier.weight(1f)) {
-                        if (query.isEmpty()) {
-                            Text("搜索词或音标", style = Type.ui.copy(color = Palette.ink4))
-                        }
-                        BasicTextField(
-                            value = query,
-                            onValueChange = { query = it },
-                            singleLine = true,
-                            textStyle = Type.ui.copy(color = Palette.ink),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(14.dp))
-            Row(
-                modifier = Modifier.padding(horizontal = Spacing.screen),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                VocabFilter.entries.forEach { option ->
-                    FlagChip(
-                        "${option.label} ${page.counts[option]}",
-                        selected = filter == option,
-                        onClick = { filter = option },
-                    )
-                }
-            }
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(
-                    start = Spacing.screen,
-                    end = Spacing.screen,
-                    top = Spacing.screen,
-                    bottom = Spacing.screen,
-                ),
-                verticalArrangement = Arrangement.spacedBy(Spacing.block),
-            ) {
-                if (page.sections.isEmpty()) {
-                    item(key = "empty") {
-                        Text(
-                            text = emptyHint(query, filter),
-                            style = Type.caption.copy(color = Palette.ink4),
-                            modifier = Modifier.padding(top = Spacing.screen),
-                        )
-                    }
-                }
-                page.sections.forEach { section ->
-                    item(key = "label-${section.bucket.name}") {
-                        Text(section.bucket.label, style = Type.caption.copy(color = Palette.ink3))
-                    }
-                    items(section.cards, key = { "card-${it.id}" }) { card ->
-                        SwipeableVocabCard(
-                            card = card,
-                            isOpen = openWord == card.word,
-                            onOpen = { openWord = card.word },
-                            onClose = { if (openWord == card.word) openWord = null },
-                            onDelete = { scheduleDelete(card) },
-                            onSpeak = onSpeak,
-                        )
-                    }
-                }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.screen)
+                .height(44.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            VocaBackButton(onClick = onDismiss)
+            Spacer(Modifier.width(4.dp))
+            Text("生词库", style = Type.display)
+        }
+        Spacer(Modifier.height(12.dp))
+        VocaTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = "搜索词或音标",
+            singleLine = true,
+            textStyle = Type.uiInk,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.screen),
+        )
+        Spacer(Modifier.height(14.dp))
+        Row(
+            modifier = Modifier.padding(horizontal = Spacing.screen),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            VocabFilter.entries.forEach { option ->
+                FlagChip(
+                    "${option.label} ${page.counts[option]}",
+                    selected = filter == option,
+                    onClick = { filter = option },
+                )
             }
         }
-
-        // 乐观删除撤销胶囊浮层（5秒窗口）：居中浮在顶栏下方
-        AnimatedVisibility(
-            visible = undoCard != null,
-            enter = fadeIn() + slideInVertically { -it },
-            exit = fadeOut() + slideOutVertically { -it },
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = 52.dp),
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(
+                start = Spacing.screen,
+                end = Spacing.screen,
+                top = Spacing.screen,
+                bottom = Spacing.screen,
+            ),
+            verticalArrangement = Arrangement.spacedBy(Spacing.block),
         ) {
-            Surface(
-                color = Palette.card,
-                shape = RoundedCornerShape(Radius.pill),
-                border = BorderStroke(1.dp, Palette.hairSoft),
-                shadowElevation = 4.dp,
-                modifier = Modifier.clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = { performUndo() },
-                ),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+            if (page.sections.isEmpty()) {
+                item(key = "empty", contentType = "empty") {
                     Text(
-                        "已删除生词",
-                        style = Type.caption.copy(fontSize = 12.5.sp, color = Palette.ink2),
+                        text = emptyHint(query, filter),
+                        style = Type.caption.copy(color = Palette.ink4),
+                        modifier = Modifier.padding(top = Spacing.screen),
                     )
-                    Spacer(Modifier.width(12.dp))
-                    Text(
-                        "撤销",
-                        style = Type.caption.copy(
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Palette.clay,
-                        ),
+                }
+            }
+            page.sections.forEach { section ->
+                item(key = "label-${section.bucket.name}", contentType = "label") {
+                    Text(section.bucket.label, style = Type.caption.copy(color = Palette.ink3))
+                }
+                items(
+                    items = section.cards,
+                    key = { "card-${it.id}" },
+                    contentType = { "card" },
+                ) { card ->
+                    SwipeableVocabCard(
+                        card = card,
+                        isOpen = openWord == card.word,
+                        onOpen = { openWord = card.word },
+                        onClose = { if (openWord == card.word) openWord = null },
+                        onDelete = { scheduleDelete(card) },
+                        onSpeak = onSpeak,
                     )
                 }
             }
