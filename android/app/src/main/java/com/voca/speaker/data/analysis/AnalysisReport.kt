@@ -1,9 +1,14 @@
 package com.voca.speaker.data.analysis
 
+import com.voca.speaker.data.net.arrayField
+import com.voca.speaker.data.net.boolField
+import com.voca.speaker.data.net.nonBlankStringField
+import com.voca.speaker.data.net.objField
+import com.voca.speaker.data.net.parseJsonObject
+import com.voca.speaker.data.net.primitiveField
 import com.voca.speaker.domain.Register
 import com.voca.speaker.domain.VocabCard
 import com.voca.speaker.domain.withoutAnnotation
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -14,25 +19,24 @@ import kotlinx.serialization.json.intOrNull
  * 分析返回体的解析层：不联网、不打日志，输入是一段模型返回的 JSON 文本。
  * 提示词里的 schema 与这里的字段名是同一份约定，改一处必须改另一处。
  */
-private val wire = Json { ignoreUnknownKeys = true; isLenient = true }
 
 /** 从一家供应商的响应体里抠出正文。OpenAI 兼容层给 choices，Gemini 原生层给 candidates。 */
 internal fun replyText(raw: String): String? {
-    val root = runCatching { wire.parseToJsonElement(raw) }.getOrNull() as? JsonObject ?: return null
-    val choice = root.array("choices")?.firstOrNull() as? JsonObject
-    val message = choice?.obj("message")
+    val root = parseJsonObject(raw) ?: return null
+    val choice = root.arrayField("choices")?.firstOrNull() as? JsonObject
+    val message = choice?.objField("message")
     message?.content()?.let { return it }
-    choice?.text("text")?.let { return it }
-    val candidate = root.array("candidates")?.firstOrNull() as? JsonObject
-    val part = candidate?.obj("content")?.array("parts")
-        ?.firstOrNull { (it as? JsonObject)?.flag("thought") != true } as? JsonObject
-    return part?.text("text")
+    choice?.nonBlankStringField("text")?.let { return it }
+    val candidate = root.arrayField("candidates")?.firstOrNull() as? JsonObject
+    val part = candidate?.objField("content")?.arrayField("parts")
+        ?.firstOrNull { (it as? JsonObject)?.boolField("thought") != true } as? JsonObject
+    return part?.nonBlankStringField("text")
 }
 
 /** content 可能是纯字符串，也可能是分段数组，两种都读。 */
 private fun JsonObject.content(): String? = when (val value = this["content"]) {
     is JsonPrimitive -> value.contentOrNull
-    is JsonArray -> value.mapNotNull { (it as? JsonObject)?.text("text") }
+    is JsonArray -> value.mapNotNull { (it as? JsonObject)?.nonBlankStringField("text") }
         .joinToString("")
         .takeIf { it.isNotBlank() }
     else -> null
@@ -47,18 +51,18 @@ fun parseAnalysisReport(raw: String, original: String, turnId: String): TurnAnal
     val rewrites = listOfNotNull(
         rewriteOf(
             Register.Idiomatic,
-            report.obj("idiomatic")?.text("text"),
-            report.obj("idiomatic")?.text("gloss"),
+            report.objField("idiomatic")?.nonBlankStringField("text"),
+            report.objField("idiomatic")?.nonBlankStringField("gloss"),
         ),
         rewriteOf(
             Register.Advanced,
-            report.obj("advanced")?.text("text"),
-            report.obj("advanced")?.text("gloss"),
+            report.objField("advanced")?.nonBlankStringField("text"),
+            report.objField("advanced")?.nonBlankStringField("gloss"),
         ),
     )
     return TurnAnalysis(
-        review = reviewOf(original, score, report.text("note").orEmpty(), rewrites),
-        vocab = vocabCards(report.array("vocab"), turnId),
+        review = reviewOf(original, score, report.nonBlankStringField("note").orEmpty(), rewrites),
+        vocab = vocabCards(report.arrayField("vocab"), turnId),
     )
 }
 
@@ -67,7 +71,7 @@ private fun objectOf(raw: String): JsonObject? {
     val start = raw.indexOf('{')
     val end = raw.lastIndexOf('}')
     if (start < 0 || end <= start) return null
-    return runCatching { wire.parseToJsonElement(raw.substring(start, end + 1)) as? JsonObject }.getOrNull()
+    return parseJsonObject(raw.substring(start, end + 1))
 }
 
 /**
@@ -78,7 +82,7 @@ internal fun parseMemory(raw: String): String? {
     val text = raw.trim()
     if (text.startsWith("{")) {
         val report = objectOf(text)
-        val unwrapped = listOf("memory", "text", "content").firstNotNullOfOrNull { report?.text(it) }
+        val unwrapped = listOf("memory", "text", "content").firstNotNullOfOrNull { report?.nonBlankStringField(it) }
         if (unwrapped != null) return unwrapped
     }
     return text.takeIf { it.isNotEmpty() }
@@ -88,15 +92,15 @@ internal fun vocabCards(items: JsonArray?, turnId: String): List<VocabCard> {
     if (items == null) return emptyList()
     return items.mapNotNull { element ->
         val item = element as? JsonObject ?: return@mapNotNull null
-        val word = item.text("word") ?: return@mapNotNull null
-        val example = item.text("example").orEmpty()
+        val word = item.nonBlankStringField("word") ?: return@mapNotNull null
+        val example = item.nonBlankStringField("example").orEmpty()
         VocabCard(
             id = "$turnId-$word",
             word = word,
-            phonetic = item.text("phonetic").orEmpty(),
-            meaning = item.text("meaning").orEmpty().withoutAnnotation(),
+            phonetic = item.nonBlankStringField("phonetic").orEmpty(),
+            meaning = item.nonBlankStringField("meaning").orEmpty().withoutAnnotation(),
             example = example,
-            highlight = highlightOf(item.text("highlight"), word, example),
+            highlight = highlightOf(item.nonBlankStringField("highlight"), word, example),
             repeats = 1,
         )
     }.distinctBy { it.word.lowercase() }
@@ -114,21 +118,9 @@ internal fun highlightOf(highlight: String?, word: String, example: String): Str
 }
 
 private fun JsonObject.score(): Int? {
-    primitive("score")?.scoreValue()?.let { return it }
-    return obj("grammar")?.primitive("score")?.scoreValue()
+    primitiveField("score")?.scoreValue()?.let { return it }
+    return objField("grammar")?.primitiveField("score")?.scoreValue()
 }
 
 private fun JsonPrimitive.scoreValue(): Int? =
     intOrNull ?: contentOrNull?.toDoubleOrNull()?.toInt()
-
-private fun JsonObject.primitive(key: String): JsonPrimitive? = this[key] as? JsonPrimitive
-
-private fun JsonObject.obj(key: String): JsonObject? = this[key] as? JsonObject
-
-private fun JsonObject.array(key: String): JsonArray? = this[key] as? JsonArray
-
-private fun JsonObject.text(key: String): String? =
-    (this[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
-
-private fun JsonObject.flag(key: String): Boolean? =
-    (this[key] as? JsonPrimitive)?.contentOrNull?.toBooleanStrictOrNull()
