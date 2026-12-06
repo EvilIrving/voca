@@ -6,7 +6,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
-import android.util.Log
+import com.voca.speaker.data.DiagLog
 
 /** 播放器瞬时时钟快照：以硬件播放头和已入队音频的毫秒数为真源。 */
 data class PlaybackClock(
@@ -58,7 +58,7 @@ class AudioPlayer(context: Context) {
                     AudioManager.AUDIOFOCUS_GAIN -> current.play()
                 }
             } catch (e: IllegalStateException) {
-                Log.w(TAG, "focus change on dead track: ${e.message}")
+                DiagLog.w(TAG, "focus change on dead track", error = e)
             }
         }
     }
@@ -134,7 +134,7 @@ class AudioPlayer(context: Context) {
                 .setBufferSizeInBytes(bufferSize)
                 .build()
         } catch (e: Exception) {
-            Log.w(TAG, "无法创建播放器: ${e.message}")
+            DiagLog.w(TAG, "无法创建播放器", error = e)
             return null
         }
         enqueuedBytes = 0L
@@ -145,7 +145,7 @@ class AudioPlayer(context: Context) {
         try {
             created.play()
         } catch (e: IllegalStateException) {
-            Log.w(TAG, "play failed: ${e.message}")
+            DiagLog.w(TAG, "play failed", error = e)
         }
         fresh.session.start()
         return fresh
@@ -182,12 +182,12 @@ class AudioPlayer(context: Context) {
             target.pause()
             target.flush()
         } catch (e: IllegalStateException) {
-            Log.w(TAG, "pause on dead track: ${e.message}")
+            DiagLog.w(TAG, "pause on dead track", error = e)
         }
         try {
             target.release()
         } catch (e: Exception) {
-            Log.w(TAG, "release failed: ${e.message}")
+            DiagLog.w(TAG, "release failed", error = e)
         }
     }
 

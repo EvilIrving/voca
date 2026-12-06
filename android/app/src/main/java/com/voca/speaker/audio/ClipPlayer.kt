@@ -1,7 +1,7 @@
 package com.voca.speaker.audio
 
 import android.media.MediaPlayer
-import android.util.Log
+import com.voca.speaker.data.DiagLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -26,7 +26,7 @@ class ClipPlayer {
                         prepare()
                     }
                 } catch (e: Exception) {
-                    Log.w(TAG, "prepare failed: ${e.message}")
+                    DiagLog.w(TAG, "prepare failed", error = e)
                     null
                 }
                 if (created == null) return@synchronized false
@@ -38,7 +38,7 @@ class ClipPlayer {
                 if (!current.isPlaying) current.seekTo(0)
                 true
             } catch (e: IllegalStateException) {
-                Log.w(TAG, "seek failed: ${e.message}")
+                DiagLog.w(TAG, "seek failed", error = e)
                 false
             }
         }
@@ -50,7 +50,7 @@ class ClipPlayer {
             current.start()
             true
         } catch (e: IllegalStateException) {
-            Log.w(TAG, "start failed: ${e.message}")
+            DiagLog.w(TAG, "start failed", error = e)
             false
         }
     }
@@ -60,7 +60,7 @@ class ClipPlayer {
             try {
                 player?.pause()
             } catch (e: IllegalStateException) {
-                Log.w(TAG, "pause failed: ${e.message}")
+                DiagLog.w(TAG, "pause failed", error = e)
             }
         }
     }
@@ -96,7 +96,7 @@ class ClipPlayer {
         try {
             player?.release()
         } catch (e: IllegalStateException) {
-            Log.w(TAG, "release failed: ${e.message}")
+            DiagLog.w(TAG, "release failed", error = e)
         }
         player = null
         loaded = null
