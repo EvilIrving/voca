@@ -5,10 +5,15 @@ import android.content.SharedPreferences
 import com.voca.speaker.data.SeedContent
 import com.voca.speaker.domain.AsrSettings
 import com.voca.speaker.domain.AsrVendor
+import com.voca.speaker.domain.HostedSettings
 import com.voca.speaker.domain.TtsSettings
 import com.voca.speaker.domain.TtsVendor
+import java.security.GeneralSecurityException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -111,5 +116,71 @@ class SpeechSettingsStoreTest {
 
         prefs.edit().putString("prompt", "我自定义的角色提示词").commit()
         assertEquals("我自定义的角色提示词", readPrompt(prefs, SeedContent.DefaultPrompt))
+    }
+
+    @Test
+    fun `托管令牌过期时间读写往返与过期判定口径一致`() {
+        val noExpiry = HostedSettings(
+            enabled = true,
+            baseUrl = "https://hosted.voca.test",
+            sessionToken = "voca_tok_1",
+            expiresAt = null,
+        )
+        assertFalse(noExpiry.isExpired(nowMs = 1_900_000_000_000L))
+        assertFalse(noExpiry.copy(expiresAt = 0L).isExpired(nowMs = 1_900_000_000_000L))
+        assertFalse(noExpiry.copy(expiresAt = -1L).isExpired(nowMs = 1_900_000_000_000L))
+
+        val expMs = 1_893_456_000_000L
+        val withExpiry = noExpiry.copy(expiresAt = expMs)
+        assertFalse(withExpiry.isExpired(nowMs = expMs - 1L))
+        assertTrue(withExpiry.isExpired(nowMs = expMs))
+        assertTrue(withExpiry.isExpired(nowMs = expMs + 1_000L))
+
+        prefs.edit().putHosted(withExpiry).commit()
+        assertEquals(expMs, prefs.getLong("hosted_expires_at", -1L))
+        assertEquals(expMs, readHosted(prefs).expiresAt)
+
+        // 清空或写 0 时落盘移除过期键，读回 null。
+        prefs.edit().putHosted(withExpiry.copy(expiresAt = null)).commit()
+        assertFalse(prefs.contains("hosted_expires_at"))
+        assertNull(readHosted(prefs).expiresAt)
+
+        prefs.edit().putLong("hosted_expires_at", 0L).commit()
+        assertNull(readHosted(prefs).expiresAt)
+    }
+
+    @Test
+    fun `Keystore 损坏时清理坏配置与密钥别名后重建且不崩溃`() {
+        val app = RuntimeEnvironment.getApplication()
+        var attempts = 0
+        var deleted = false
+        var clearedKeystore = false
+
+        val recovered = openEncryptedPrefs(
+            context = app,
+            createPrefs = {
+                attempts += 1
+                if (attempts == 1) throw GeneralSecurityException("AEADBadTagException")
+                prefs
+            },
+            deletePrefs = {
+                deleted = true
+                true
+            },
+            clearKeystore = {
+                clearedKeystore = true
+            },
+        )
+
+        assertSame(prefs, recovered)
+        assertEquals(2, attempts)
+        assertTrue(deleted)
+        assertTrue(clearedKeystore)
+
+        val store = SettingsStore(recovered)
+        val expMs = 1_900_000_000_000L
+        store.update { it.copy(hosted = it.hosted.copy(sessionToken = "tok-after-reset", expiresAt = expMs)) }
+        assertEquals("tok-after-reset", store.settings.value.hosted.sessionToken)
+        assertEquals(expMs, store.settings.value.hosted.expiresAt)
     }
 }

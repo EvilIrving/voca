@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.voca.speaker.BuildConfig
+import com.voca.speaker.data.DiagLog
 import com.voca.speaker.data.SeedContent
 import com.voca.speaker.data.analysis.TextProviderCatalog
 import com.voca.speaker.domain.AnalysisCredentials
@@ -20,6 +21,7 @@ import com.voca.speaker.domain.HostedVoiceCatalog
 import com.voca.speaker.domain.TtsSettings
 import com.voca.speaker.domain.TtsVendor
 import com.voca.speaker.domain.TtsVoiceCatalog
+import java.security.KeyStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,20 +29,15 @@ import kotlinx.coroutines.flow.asStateFlow
 /**
  * 凭证与模型选择的本地存储，密钥走 AES 加密，全部留在设备上。
  */
-@Suppress("DEPRECATION")
-class SettingsStore(context: Context) {
-
-    private val prefs: SharedPreferences = EncryptedSharedPreferences.create(
-        context,
-        FILE_NAME,
-        MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-    )
+class SettingsStore internal constructor(
+    private val prefs: SharedPreferences,
+) {
+    constructor(context: Context) : this(openEncryptedPrefs(context))
 
     // 出厂提示词要在 _settings 之前就位：read() 一上来就拿它当 fallback。
     val defaultPrompt: String = SeedContent.DefaultPrompt
 
+    private val updateLock = Any()
     private val _settings = MutableStateFlow(read())
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
 
@@ -308,13 +305,15 @@ class SettingsStore(context: Context) {
     }
 
     fun update(transform: (AppSettings) -> AppSettings) {
-        val next = transform(_settings.value)
-        write(next)
-        _settings.value = next
+        // 后台刷新模型目录或回写托管余额与主线程设置编辑并发，串行化读改写避免覆盖丢失。
+        synchronized(updateLock) {
+            val next = transform(_settings.value)
+            write(next)
+            _settings.value = next
+        }
     }
 
     private companion object {
-        const val FILE_NAME = "voca_secure"
         const val KEY_SEEDED = "seeded"
 
         val AsrDefaultOrder = listOf(AsrVendor.Qwen, AsrVendor.Doubao, AsrVendor.Tencent, AsrVendor.Gemini, AsrVendor.OpenAi)
@@ -325,6 +324,44 @@ class SettingsStore(context: Context) {
             TextProviderCatalog.GeminiId,
         )
     }
+}
+
+private const val SETTINGS_FILE_NAME = "voca_secure"
+private const val ANDROID_KEYSTORE = "AndroidKeyStore"
+
+@Suppress("DEPRECATION")
+private fun createEncryptedPrefs(context: Context): SharedPreferences = EncryptedSharedPreferences.create(
+    context,
+    SETTINGS_FILE_NAME,
+    MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
+    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+)
+
+@Suppress("DEPRECATION")
+private fun deleteMasterKeyEntry() {
+    val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+    if (keyStore.containsAlias(MasterKey.DEFAULT_MASTER_KEY_ALIAS)) {
+        keyStore.deleteEntry(MasterKey.DEFAULT_MASTER_KEY_ALIAS)
+    }
+}
+
+/**
+ * 打开加密配置并立即触发一次全量验签：Keystore 密钥损坏、跨机备份还原错位或 AEAD 验签失败时，
+ * 清理坏文件与损坏密钥别名后重建，保证冷启动不崩溃。
+ */
+internal fun openEncryptedPrefs(
+    context: Context,
+    createPrefs: () -> SharedPreferences = { createEncryptedPrefs(context) },
+    deletePrefs: () -> Boolean = { context.deleteSharedPreferences(SETTINGS_FILE_NAME) },
+    clearKeystore: () -> Unit = ::deleteMasterKeyEntry,
+): SharedPreferences = try {
+    createPrefs().also { it.all }
+} catch (e: Exception) {
+    DiagLog.log("SETTINGS", "keystore reset: ${e.javaClass.simpleName}: ${e.message.orEmpty().take(120)}")
+    runCatching { deletePrefs() }
+    runCatching { clearKeystore() }
+    createPrefs()
 }
 
 private const val KEY_PROMPT = "prompt"
@@ -474,13 +511,16 @@ private const val LEGACY_ANALYSIS_AUTH = "analysis_auth_kind"
 private const val LEGACY_ANALYSIS_AUTH_NAME = "analysis_auth_name"
 private const val LEGACY_ANALYSIS_AUTH_PREFIX = "analysis_auth_prefix"
 
+private const val LEGACY_GEMINI_OPENAI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/openai"
+private const val LEGACY_ANTHROPIC_ID = "anthropic"
+
 private fun slotKey(id: String, field: String): String = "analysis.$id.$field"
 
 internal fun readAnalysis(prefs: SharedPreferences): AnalysisSettings {
-    val provider = prefs.getString(KEY_ANALYSIS_PROVIDER, null) ?: TextProviderCatalog.deepseek.id
+    val rawProvider = prefs.getString(KEY_ANALYSIS_PROVIDER, null) ?: TextProviderCatalog.deepseek.id
     val thinking = prefs.getBoolean(KEY_ANALYSIS_THINKING, false)
     if (prefs.contains(KEY_ANALYSIS_SAVED)) {
-        val saved = prefs.getStringSet(KEY_ANALYSIS_SAVED, null).orEmpty().associateWith { id ->
+        val rawSaved = prefs.getStringSet(KEY_ANALYSIS_SAVED, null).orEmpty().associateWith { id ->
             AnalysisCredentials(
                 apiKey = prefs.getString(slotKey(id, "key"), "").orEmpty(),
                 model = prefs.getString(slotKey(id, "model"), "").orEmpty(),
@@ -490,18 +530,38 @@ internal fun readAnalysis(prefs: SharedPreferences): AnalysisSettings {
                 authPrefix = prefs.getString(slotKey(id, "auth_prefix"), "").orEmpty(),
             )
         }
-        return AnalysisSettings(provider, saved.filterValues { it != AnalysisCredentials() }, thinking)
+        val normalizedSaved = rawSaved
+            .filterKeys { it != LEGACY_ANTHROPIC_ID }
+            .mapValues { (id, creds) -> normalizeAnalysisCredentials(id, creds) }
+            .filterValues { it != AnalysisCredentials() }
+        val provider = resolveAnalysisProvider(rawProvider, normalizedSaved)
+        val settings = AnalysisSettings(provider, normalizedSaved, thinking)
+        val changed = provider != rawProvider ||
+            rawSaved.containsKey(LEGACY_ANTHROPIC_ID) ||
+            normalizedSaved.any { (id, creds) -> rawSaved[id] != creds }
+        if (changed) {
+            prefs.edit().putAnalysis(settings).apply()
+        }
+        return settings
     }
 
-    val legacy = AnalysisCredentials(
-        apiKey = prefs.getString(LEGACY_ANALYSIS_KEY, "").orEmpty(),
-        model = prefs.getString(LEGACY_ANALYSIS_MODEL, "").orEmpty(),
-        endpoint = prefs.getString(LEGACY_ANALYSIS_ENDPOINT, "").orEmpty(),
-        authKind = prefs.getString(LEGACY_ANALYSIS_AUTH, null)?.let(::authKindOf),
-        authName = prefs.getString(LEGACY_ANALYSIS_AUTH_NAME, "").orEmpty(),
-        authPrefix = prefs.getString(LEGACY_ANALYSIS_AUTH_PREFIX, "").orEmpty(),
+    val legacy = normalizeAnalysisCredentials(
+        rawProvider,
+        AnalysisCredentials(
+            apiKey = prefs.getString(LEGACY_ANALYSIS_KEY, "").orEmpty(),
+            model = prefs.getString(LEGACY_ANALYSIS_MODEL, "").orEmpty(),
+            endpoint = prefs.getString(LEGACY_ANALYSIS_ENDPOINT, "").orEmpty(),
+            authKind = prefs.getString(LEGACY_ANALYSIS_AUTH, null)?.let(::authKindOf),
+            authName = prefs.getString(LEGACY_ANALYSIS_AUTH_NAME, "").orEmpty(),
+            authPrefix = prefs.getString(LEGACY_ANALYSIS_AUTH_PREFIX, "").orEmpty(),
+        ),
     )
-    val migrated = if (legacy == AnalysisCredentials()) emptyMap() else mapOf(provider to legacy)
+    val migrated = if (rawProvider == LEGACY_ANTHROPIC_ID || legacy == AnalysisCredentials()) {
+        emptyMap()
+    } else {
+        mapOf(rawProvider to legacy)
+    }
+    val provider = resolveAnalysisProvider(rawProvider, migrated)
     val settings = AnalysisSettings(provider, migrated, thinking)
     prefs.edit()
         .putAnalysis(settings)
@@ -513,6 +573,32 @@ internal fun readAnalysis(prefs: SharedPreferences): AnalysisSettings {
         .remove(LEGACY_ANALYSIS_AUTH_PREFIX)
         .apply()
     return settings
+}
+
+/** 迁掉旧版 Gemini 的 /v1beta/openai 兼容端点与 Bearer 鉴权，老设备升级后无需重填密钥。 */
+private fun normalizeAnalysisCredentials(id: String, creds: AnalysisCredentials): AnalysisCredentials {
+    if (id != TextProviderCatalog.GeminiId) return creds
+    val trimmedEndpoint = creds.endpoint.trim().trimEnd('/')
+    if (trimmedEndpoint.equals(LEGACY_GEMINI_OPENAI_ENDPOINT, ignoreCase = true) ||
+        trimmedEndpoint.equals("$LEGACY_GEMINI_OPENAI_ENDPOINT/chat/completions", ignoreCase = true)
+    ) {
+        return creds.copy(
+            endpoint = TextProviderCatalog.gemini.endpoint,
+            authKind = AuthKind.Header,
+            authName = "x-goog-api-key",
+            authPrefix = "",
+        )
+    }
+    return creds
+}
+
+/** 已移除的 anthropic 配置不能留作当前生效供应商，按目录序顺延到第一家已配齐的合法供应商，否则退回 gemini。 */
+private fun resolveAnalysisProvider(rawProvider: String, saved: Map<String, AnalysisCredentials>): String {
+    if (rawProvider != LEGACY_ANTHROPIC_ID && (rawProvider.isBlank() || TextProviderCatalog.of(rawProvider) != null)) {
+        return rawProvider
+    }
+    return TextProviderCatalog.all.firstOrNull { saved[it.id]?.ready == true }?.id
+        ?: TextProviderCatalog.GeminiId
 }
 
 private fun authKindOf(name: String): AuthKind? = AuthKind.entries.firstOrNull { it.name == name }
@@ -589,6 +675,7 @@ private const val KEY_HOSTED_TOKEN = "hosted_token"
 private const val KEY_HOSTED_EMAIL = "hosted_email"
 private const val KEY_HOSTED_VOICE = "hosted_voice"
 private const val KEY_HOSTED_CREDITS = "hosted_credits"
+private const val KEY_HOSTED_EXPIRES_AT = "hosted_expires_at"
 private const val LEGACY_HOSTED_BALANCE_MICRO = "hosted_balance_micro"
 private const val LEGACY_MICRO_PER_CREDIT = 6_400L
 
@@ -602,6 +689,7 @@ internal fun readHosted(prefs: SharedPreferences, defaultBaseUrl: String = ""): 
             prefs.getLong(LEGACY_HOSTED_BALANCE_MICRO, 0L) / LEGACY_MICRO_PER_CREDIT
         else -> 0L
     }.coerceAtLeast(0L)
+    val expiresAt = prefs.getLong(KEY_HOSTED_EXPIRES_AT, 0L).takeIf { it > 0L }
     return HostedSettings(
         enabled = prefs.getBoolean(KEY_HOSTED_ENABLED, false),
         baseUrl = defaultBaseUrl.trim().ifBlank { storedUrl },
@@ -609,6 +697,7 @@ internal fun readHosted(prefs: SharedPreferences, defaultBaseUrl: String = ""): 
         email = prefs.getString(KEY_HOSTED_EMAIL, "").orEmpty(),
         voice = voice,
         credits = credits,
+        expiresAt = expiresAt,
     )
 }
 
@@ -619,4 +708,8 @@ internal fun SharedPreferences.Editor.putHosted(hosted: HostedSettings): SharedP
         .putString(KEY_HOSTED_EMAIL, hosted.email.trim())
         .putString(KEY_HOSTED_VOICE, hosted.resolvedVoice)
         .putLong(KEY_HOSTED_CREDITS, hosted.credits.coerceAtLeast(0L))
+        .apply {
+            val expiresAt = hosted.expiresAt?.takeIf { it > 0L }
+            if (expiresAt != null) putLong(KEY_HOSTED_EXPIRES_AT, expiresAt) else remove(KEY_HOSTED_EXPIRES_AT)
+        }
         .remove(LEGACY_HOSTED_BALANCE_MICRO)
