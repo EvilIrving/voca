@@ -23,13 +23,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.voca.speaker.data.analysis.TextModel
 import com.voca.speaker.data.analysis.TextProvider
@@ -43,6 +38,7 @@ import com.voca.speaker.domain.TtsVoiceCatalog
 import com.voca.speaker.ui.component.FloatingPanel
 import com.voca.speaker.ui.component.FloatingShadowInset
 import com.voca.speaker.ui.component.Pressable
+import com.voca.speaker.ui.component.VocaAnchorPositionProvider
 import com.voca.speaker.ui.icon.FluentIcons
 import com.voca.speaker.ui.theme.Palette
 import com.voca.speaker.ui.theme.Radius
@@ -140,7 +136,7 @@ fun ModelMenu(spec: MenuSpec, onPick: (String) -> Unit, onDismiss: () -> Unit) {
     val inset = FloatingShadowInset
     val gap = with(LocalDensity.current) { (4.dp - inset).roundToPx() }
     Popup(
-        popupPositionProvider = remember(gap) { UnderAnchor(gap) },
+        popupPositionProvider = remember(gap) { VocaAnchorPositionProvider(gapPx = gap) },
         onDismissRequest = onDismiss,
         properties = PopupProperties(focusable = true),
     ) {
@@ -216,24 +212,5 @@ private fun MenuRow(option: MenuOption, selected: Boolean, onPick: (String) -> U
                 )
             }
         }
-    }
-}
-
-private class UnderAnchor(private val gap: Int) : PopupPositionProvider {
-    override fun calculatePosition(
-        anchorBounds: IntRect,
-        windowSize: IntSize,
-        layoutDirection: LayoutDirection,
-        popupContentSize: IntSize,
-    ): IntOffset {
-        val centered = anchorBounds.left + (anchorBounds.width - popupContentSize.width) / 2
-        val x = centered.coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0))
-        val below = anchorBounds.bottom + gap
-        val y = if (below + popupContentSize.height > windowSize.height) {
-            (anchorBounds.top - gap - popupContentSize.height).coerceAtLeast(0)
-        } else {
-            below
-        }
-        return IntOffset(x, y)
     }
 }
