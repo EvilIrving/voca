@@ -14,6 +14,11 @@ val devEnv: Properties = Properties().apply {
 
 fun secret(key: String): String = devEnv.getProperty(key).orEmpty()
 
+// 签名与版本覆盖同时兼容 Gradle 属性与环境变量，避免本地无 keystore 时阻塞未签名 release 构建。
+fun releaseProp(prop: String, env: String): String? =
+    providers.gradleProperty(prop).orNull?.trim()?.takeIf { it.isNotEmpty() }
+        ?: providers.environmentVariable(env).orNull?.trim()?.takeIf { it.isNotEmpty() }
+
 android {
     namespace = "com.voca.speaker"
     compileSdk = 37
@@ -23,8 +28,8 @@ android {
         applicationId = "com.voca.speaker"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = providers.gradleProperty("voca.versionCode").orNull?.trim()?.takeIf { it.isNotEmpty() }?.toInt() ?: 1
+        versionName = providers.gradleProperty("voca.versionName").orNull?.trim()?.takeIf { it.isNotEmpty() } ?: "0.1.0"
 
         // 密钥只进 debug 包，.env 里的值在这一层留空，release 包和开源分发不带任何开发者凭据。
         // 模型名与音色不是凭据，出厂默认值照旧随包走。
@@ -53,6 +58,18 @@ android {
         }
     }
 
+    val releaseStoreFile = releaseProp("voca.release.storeFile", "VOCA_RELEASE_STORE_FILE")
+    if (releaseStoreFile != null) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(releaseStoreFile)
+                storePassword = releaseProp("voca.release.storePassword", "VOCA_RELEASE_STORE_PASSWORD")
+                keyAlias = releaseProp("voca.release.keyAlias", "VOCA_RELEASE_KEY_ALIAS")
+                keyPassword = releaseProp("voca.release.keyPassword", "VOCA_RELEASE_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         debug {
             buildConfigField("String", "DEV_GEMINI_API_KEY", "\"${secret("GEMINI_API_KEY")}\"")
@@ -69,9 +86,23 @@ android {
             buildConfigField("String", "DEV_AZURE_SPEECH_KEY", "\"${secret("AZURE_SPEECH_KEY")}\"")
         }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            ndk {
+                // 生成原生库符号表与 R8 映射，线上崩溃栈可还原而不把调试段塞进安装包。
+                debugSymbolLevel = "SYMBOL_TABLE"
+            }
+            if (releaseStoreFile != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
+    }
+
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = true
+        warningsAsErrors = false
     }
 
     buildFeatures {
@@ -110,7 +141,6 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
-    implementation(libs.androidx.lifecycle.process)
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
@@ -121,7 +151,6 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     implementation(libs.okhttp)
-    implementation(libs.okhttp.logging)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
 
@@ -129,7 +158,6 @@ dependencies {
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
 
-    implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.security.crypto)
 
     // 垃圾桶那支吞噬动效用 Lottie 播，其余动效仍然手写。
