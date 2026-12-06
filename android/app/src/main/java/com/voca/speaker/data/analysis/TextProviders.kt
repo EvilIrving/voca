@@ -46,8 +46,15 @@ enum class ThinkingOffMode {
     EnableThinkingFalse,
 }
 
+/** 文本引擎走的底层协议：OpenAI 走 Responses，Gemini 走 GenerateContent，其余兼容端点走 Chat Completions。 */
+enum class TextProtocol {
+    OpenAiResponses,
+    OpenAiChat,
+    GeminiNative,
+}
+
 /**
- * 一个供应商的接入参数。endpoint 是基地址，请求地址由 [chatUrl] 补路径得到。
+ * 一个供应商的接入参数。endpoint 是基地址，请求地址由对应协议引擎补路径得到。
  * models 不再带出厂种子，界面从 [ModelCatalogStore] 的缓存填进来。
  */
 data class TextProvider(
@@ -60,20 +67,28 @@ data class TextProvider(
     val jsonMode: Boolean = true,
     val custom: Boolean = false,
     val thinkingOff: ThinkingOffMode = ThinkingOffMode.None,
+    val protocol: TextProtocol = TextProtocol.OpenAiChat,
 ) {
     val chatUrl: String get() = appendPath(endpoint, "chat/completions")
     val modelsUrl: String get() = modelsUrl(endpoint)
 }
 
-/** 端点可能已经是完整的 chat 地址，重复补路径会拼出 chat/completions/chat/completions。 */
+/** 端点可能已经是完整的子路径地址，重复补路径会拼出重复段。 */
 internal fun appendPath(base: String, path: String): String {
     val trimmed = base.trimEnd('/')
     return if (trimmed.endsWith("/$path")) trimmed else "$trimmed/$path"
 }
 
-/** 清单地址落在基地址上：手填成完整 chat 地址时先摘掉那一段，免得拼出 chat/completions/models。 */
-internal fun modelsUrl(base: String): String =
-    appendPath(base.trimEnd('/').removeSuffix("/chat/completions"), "models")
+/** 清单地址落在基地址上：手填成完整 chat 或 responses 地址时先摘掉那一段，免得拼出错误路径。 */
+internal fun modelsUrl(base: String): String {
+    val trimmed = base.trimEnd('/')
+    val root = when {
+        trimmed.endsWith("/chat/completions") -> trimmed.removeSuffix("/chat/completions")
+        trimmed.endsWith("/responses") -> trimmed.removeSuffix("/responses")
+        else -> trimmed
+    }
+    return appendPath(root, "models")
+}
 
 /**
  * 六家预置供应商加一个自定义端点。目录只管端点、鉴权与展示名，模型清单全部来自接口与缓存。
@@ -102,8 +117,9 @@ object TextProviderCatalog {
     val gemini = TextProvider(
         id = GeminiId,
         label = "Gemini",
-        endpoint = "https://generativelanguage.googleapis.com/v1beta/openai",
-        auth = AuthSpec.bearer(),
+        endpoint = "https://generativelanguage.googleapis.com/v1beta",
+        auth = AuthSpec.header("x-goog-api-key"),
+        protocol = TextProtocol.GeminiNative,
     )
 
     val openai = TextProvider(
@@ -111,15 +127,7 @@ object TextProviderCatalog {
         label = "OpenAI",
         endpoint = "https://api.openai.com/v1",
         auth = AuthSpec.bearer(),
-    )
-
-    val anthropic = TextProvider(
-        id = "anthropic",
-        label = "Anthropic",
-        endpoint = "https://api.anthropic.com/v1",
-        auth = AuthSpec.header("x-api-key"),
-        headers = mapOf("anthropic-version" to "2023-06-01"),
-        jsonMode = false,
+        protocol = TextProtocol.OpenAiResponses,
     )
 
     val kimi = TextProvider(
@@ -144,7 +152,7 @@ object TextProviderCatalog {
         custom = true,
     )
 
-    val all: List<TextProvider> = listOf(deepseek, qwen, gemini, openai, anthropic, kimi, glm, custom)
+    val all: List<TextProvider> = listOf(deepseek, qwen, gemini, openai, kimi, glm, custom)
 
     fun of(id: String): TextProvider? = all.firstOrNull { it.id == id }
 
@@ -157,7 +165,6 @@ object TextProviderCatalog {
         qwen.id to "alibaba",
         gemini.id to "google",
         openai.id to "openai",
-        anthropic.id to "anthropic",
         kimi.id to "moonshotai",
         glm.id to "zhipuai",
     )

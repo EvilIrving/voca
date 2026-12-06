@@ -1,11 +1,14 @@
 package com.voca.speaker.data.analysis
 
-import android.util.Log
+import com.voca.speaker.data.DiagLog
+import com.voca.speaker.data.net.VocaNet
+import com.voca.speaker.data.net.useCancellable
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.util.concurrent.TimeUnit
 
 /**
  * 两张清单的取数：供应商自己的 /models 与 models.dev 的公开目录。
@@ -27,29 +30,40 @@ class ModelCatalogFetcher(
         body(request)?.let { ModelCatalog.directory(it, key) }.orEmpty()
     }
 
-    private fun body(request: Request): String? = try {
-        client.newCall(request).execute().use { response ->
-            val text = response.body.string()
-            if (response.isSuccessful) {
-                text
-            } else {
-                Log.w(TAG, "models ${response.code}: ${text.take(160)}")
-                null
+    private suspend fun body(request: Request): String? = try {
+        VocaNet.withRetry(
+            maxAttempts = 2,
+            shouldRetry = { it is IOException || it is TransientHttpException },
+        ) {
+            client.newCall(request).useCancellable { response ->
+                val text = response.body.string()
+                when {
+                    response.isSuccessful -> text
+                    isTransientHttpStatus(response.code) -> {
+                        DiagLog.log(TAG, "models transient ${response.code}: ${text.take(160)}")
+                        throw TransientHttpException(response.code, text)
+                    }
+                    else -> {
+                        DiagLog.log(TAG, "models ${response.code}: ${text.take(160)}")
+                        null
+                    }
+                }
             }
         }
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
-        Log.w(TAG, "models request failed: ${e.message}")
+        DiagLog.log(TAG, "models request failed: ${e.message}")
         null
     }
 
     companion object {
         const val DirectoryUrl = "https://models.dev/api.json"
 
-        private const val TAG = "ModelCatalog"
+        private const val TAG = "ModelCatalogFetcher"
 
-        internal val catalogClient: OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(8, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
-            .build()
+        internal val catalogClient: OkHttpClient by lazy {
+            VocaNet.client(connectSec = 8, readSec = 20, writeSec = 15)
+        }
     }
 }

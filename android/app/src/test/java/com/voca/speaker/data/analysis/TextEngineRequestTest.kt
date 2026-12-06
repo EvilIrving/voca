@@ -88,7 +88,7 @@ class TextEngineRequestTest {
     @Test
     fun `三种鉴权各落各处`() {
         val bearer = TextEngineConfig.of(TextProviderCatalog.deepseek, "deepseek-chat", "sk-1")
-        val header = TextEngineConfig.of(TextProviderCatalog.anthropic, "claude-sonnet-4-5", "sk-2")
+        val header = TextEngineConfig.of(TextProviderCatalog.gemini, "gemini-2.5-flash", "sk-2")
         val custom = TextEngineConfig(
             provider = TextProviderCatalog.custom,
             model = "local",
@@ -98,7 +98,7 @@ class TextEngineRequestTest {
         )
 
         assertEquals("Bearer sk-1", bearer.authHeader()?.second)
-        assertEquals("x-api-key", header.authHeader()?.first)
+        assertEquals("x-goog-api-key", header.authHeader()?.first)
         assertEquals("sk-2", header.authHeader()?.second)
         assertNull(custom.authHeader())
         assertEquals("sk-3", custom.signed(custom.chatUrl)?.queryParameter("api_key"))
@@ -106,13 +106,19 @@ class TextEngineRequestTest {
     }
 
     @Test
-    fun `Anthropic 的版本头随请求带上`() {
-        val config = TextEngineConfig.of(TextProviderCatalog.anthropic, "claude-sonnet-4-5", "sk-2")
+    fun `自定义附加头随请求带上且禁用 jsonMode 时不发 response_format`() {
+        val customNoJson = TextProviderCatalog.custom.copy(
+            endpoint = "https://llm.example.com/v1",
+            auth = AuthSpec.header("x-api-key"),
+            headers = mapOf("x-api-version" to "2026-01"),
+            jsonMode = false,
+        )
+        val config = TextEngineConfig.of(customNoJson, "custom-chat", "sk-2")
         val request = config.request("hi", TextTask.Analysis)!!
 
-        assertEquals("2023-06-01", request.header("anthropic-version"))
+        assertEquals("2026-01", request.header("x-api-version"))
         assertEquals("sk-2", request.header("x-api-key"))
-        assertFalse("这家不认 response_format", bodyOf(request).contains("response_format"))
+        assertFalse("禁了 jsonMode 就不发 response_format", bodyOf(request).contains("response_format"))
     }
 
     @Test
@@ -204,8 +210,9 @@ class TextEngineRequestTest {
         val config = TextEngineConfig.of(settings)
 
         assertEquals("gemini", config.provider.id)
-        assertEquals("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", config.chatUrl)
-        assertEquals("Bearer sk-gem", config.authHeader()?.second)
+        assertEquals(TextProtocol.GeminiNative, config.provider.protocol)
+        assertEquals("https://generativelanguage.googleapis.com/v1beta", config.endpoint)
+        assertEquals("x-goog-api-key" to "sk-gem", config.authHeader())
     }
 
     @Test

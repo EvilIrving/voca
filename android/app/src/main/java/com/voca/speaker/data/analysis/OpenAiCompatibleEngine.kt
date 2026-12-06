@@ -1,8 +1,14 @@
 package com.voca.speaker.data.analysis
 
-import android.util.Log
+import com.voca.speaker.data.DiagLog
 import com.voca.speaker.data.ProviderFault
-import com.voca.speaker.data.speech.useCancellable
+import com.voca.speaker.data.net.VocaNet
+import com.voca.speaker.data.net.arrayField
+import com.voca.speaker.data.net.forEachLineCancellable
+import com.voca.speaker.data.net.objField
+import com.voca.speaker.data.net.parseJsonObject
+import com.voca.speaker.data.net.stringField
+import com.voca.speaker.data.net.useCancellable
 import com.voca.speaker.domain.AnalysisCredentials
 import com.voca.speaker.domain.AnalysisSettings
 import com.voca.speaker.domain.AuthKind
@@ -10,43 +16,37 @@ import com.voca.speaker.domain.MemoryMaxChars
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import java.util.concurrent.TimeUnit
-
-private val JsonMedia = "application/json".toMediaType()
+import okhttp3.Response
 
 /** 估算窗口时一个 token 折两字符，中英混说偏保守，宁可少裁不裁过头。 */
 internal const val CharsPerToken = 2
 
-/** 一份分析报告加三条词卡不到一千 token，译文与取名更短，四千已绦绦有余。 */
-private const val AnalysisMaxOutput = 4_096
+/** 一份分析报告加三条词卡不到一千 token，译文与取名更短，四千已绰绰有余。 */
+internal const val AnalysisMaxOutput = 4_096
 
 /** 口语回复固定两到四句话，上限 512 token 足够覆盖完整回应又防止长篇大论。 */
-private const val DialogueMaxOutput = 512
+internal const val DialogueMaxOutput = 512
+
+/** 会话短语上限：截在十二字内避免侧边栏标题折行。 */
+internal const val TextMaxNameChars = 12
 
 /** 多轮对话最多保留最近 24 条消息（12 个来回），超出窗口时按字符预算继续裁。 */
 private const val DialogueMaxMessages = 24
 private const val DialogueFallbackChars = 12_000
-
-private val SseJson = Json { ignoreUnknownKeys = true; isLenient = true }
 
 /**
  * 文本引擎的两类任务：结构化分析允许按用户开关开启思考并要求 JSON；
@@ -69,10 +69,9 @@ internal enum class TextTask(
     ),
 }
 
-internal val defaultEngineClient: OkHttpClient = OkHttpClient.Builder()
-    .connectTimeout(8, TimeUnit.SECONDS)
-    .readTimeout(45, TimeUnit.SECONDS)
-    .build()
+internal val defaultEngineClient: OkHttpClient by lazy {
+    VocaNet.client(connectSec = 8, readSec = 45, writeSec = 30)
+}
 
 /**
  * 一次文本请求需要的全部参数。供应商差异只落在端点、鉴权与请求体的可选段上，
@@ -90,6 +89,7 @@ data class TextEngineConfig(
     val modelMeta: TextModel? = null,
 ) {
     val chatUrl: String get() = appendPath(endpoint, "chat/completions")
+    val responsesUrl: String get() = appendPath(endpoint, "responses")
 
     /** 模型名空着不是一条能发的请求，边界只在这里判一次。 */
     val ready: Boolean get() = apiKey.isNotBlank() && endpoint.isNotBlank() && model.isNotBlank()
@@ -178,7 +178,7 @@ internal fun TextEngineConfig.request(prompt: String, task: TextTask): Request? 
             putThinkingOff(provider.thinkingOff)
         }
     }
-    return builder(url).post(body.toString().toRequestBody(JsonMedia)).build()
+    return builder(url).post(body.toString().toRequestBody(VocaNet.JSON_MEDIA_TYPE)).build()
 }
 
 private fun JsonObjectBuilder.putThinkingOff(mode: ThinkingOffMode) {
@@ -237,7 +237,7 @@ internal fun TextEngineConfig.dialogueRequest(
     }
     return builder(url)
         .header("Accept", "text/event-stream")
-        .post(body.toString().toRequestBody(JsonMedia))
+        .post(body.toString().toRequestBody(VocaNet.JSON_MEDIA_TYPE))
         .build()
 }
 
@@ -274,15 +274,14 @@ internal fun parseSseLine(rawLine: String): SseLine {
     val payload = line.removePrefix("data:").trim()
     if (payload.isEmpty()) return SseLine.Skip
     if (payload == "[DONE]") return SseLine.Done
-    val root = runCatching { SseJson.parseToJsonElement(payload) }.getOrNull() as? JsonObject
-        ?: return SseLine.Skip
+    val root = parseJsonObject(payload) ?: return SseLine.Skip
     val error = root["error"]
-    if (error != null && error !is kotlinx.serialization.json.JsonNull) {
+    if (error != null && error !is JsonNull) {
         return SseLine.Error(payload)
     }
-    val choice = (root["choices"] as? JsonArray)?.firstOrNull() as? JsonObject ?: return SseLine.Skip
-    val deltaObj = choice["delta"] as? JsonObject ?: return SseLine.Skip
-    val delta = (deltaObj["content"] as? JsonPrimitive)?.contentOrNull
+    val choice = root.arrayField("choices")?.firstOrNull() as? JsonObject ?: return SseLine.Skip
+    val deltaObj = choice.objField("delta") ?: return SseLine.Skip
+    val delta = deltaObj.stringField("content")
     return if (delta.isNullOrEmpty()) SseLine.Skip else SseLine.Delta(delta)
 }
 
@@ -292,15 +291,16 @@ internal fun TextEngineConfig.modelsRequest(): Request? {
     return builder(url).get().build()
 }
 
-private fun TextEngineConfig.builder(url: HttpUrl): Request.Builder {
+internal fun TextEngineConfig.builder(url: HttpUrl): Request.Builder {
     val builder = Request.Builder().url(url)
     headers.forEach { (name, value) -> builder.header(name, value) }
     authHeader()?.let { (name, value) -> builder.header(name, value) }
     return builder
 }
 
-/** Query 鉴权把密钥拼在地址上，其余两种走头部。 */
+/** Query 鉴权把密钥拼在地址上，其余两种走头部；同时拦截非 HTTPS 自定义地址。 */
 internal fun TextEngineConfig.signed(raw: String): HttpUrl? {
+    if (!VocaNet.isSafeEndpointUrl(raw)) return null
     val url = raw.toHttpUrlOrNull() ?: return null
     if (auth.kind != AuthKind.Query) return url
     return url.newBuilder().addQueryParameter(auth.name.ifBlank { "key" }, apiKey).build()
@@ -319,6 +319,8 @@ internal fun TextEngineConfig.authHeader(): Pair<String, String>? = when (auth.k
 class OpenAiCompatibleEngine(
     private val config: TextEngineConfig,
     private val client: OkHttpClient = defaultEngineClient,
+    private val onResponse: ((Response) -> Unit)? = null,
+    private val onSseComment: ((String) -> Unit)? = null,
 ) : TurnAnalyzer {
 
     override suspend fun streamReply(
@@ -328,13 +330,18 @@ class OpenAiCompatibleEngine(
     ): DialogueOutcome = withContext(Dispatchers.IO) {
         if (!config.ready) return@withContext DialogueOutcome.Failed("请先在设置中配置对话与分析模型")
         if (history.isEmpty()) return@withContext DialogueOutcome.Failed("对话内容为空")
+        val chatUrl = config.chatUrl
+        if (chatUrl.toHttpUrlOrNull() != null && !VocaNet.isSafeEndpointUrl(chatUrl)) {
+            return@withContext DialogueOutcome.Failed(ProviderFault.UNSAFE_ENDPOINT)
+        }
         val request = config.dialogueRequest(systemPrompt, history)
             ?: return@withContext DialogueOutcome.Failed(ProviderFault.Config)
         try {
             client.newCall(request).useCancellable { response ->
+                onResponse?.invoke(response)
                 if (!response.isSuccessful) {
                     val body = response.body.string()
-                    Log.w(TAG, "${config.provider.id} stream ${response.code}: ${body.take(240)}")
+                    DiagLog.log(TAG, "${config.provider.id} stream ${response.code}: ${body.take(240)}")
                     return@useCancellable DialogueOutcome.Failed("对话模型：${textFault(response.code, body)}")
                 }
                 val contentType = response.header("Content-Type").orEmpty()
@@ -342,43 +349,55 @@ class OpenAiCompatibleEngine(
                     contentType.contains("application/json", ignoreCase = true)
                 ) {
                     val full = replyText(response.body.string())?.trim().orEmpty()
-                    if (full.isEmpty()) return@useCancellable DialogueOutcome.Failed("对话模型返回为空，请重试")
+                    if (full.isEmpty()) return@useCancellable DialogueOutcome.Failed(ProviderFault.CHAT_EMPTY)
                     onDelta(full)
                     return@useCancellable DialogueOutcome.Done(full)
                 }
-                val source = response.body.source()
                 val full = StringBuilder()
-                while (true) {
-                    coroutineContext.ensureActive()
-                    val line = source.readUtf8Line() ?: break
+                var doneSeen = false
+                var streamError: String? = null
+                response.body.source().forEachLineCancellable { line ->
+                    val trimmed = line.trim()
+                    if (trimmed.startsWith(":")) {
+                        onSseComment?.invoke(trimmed.removePrefix(":").trim())
+                        return@forEachLineCancellable true
+                    }
+                    if (doneSeen) return@forEachLineCancellable true
                     when (val parsed = parseSseLine(line)) {
                         is SseLine.Delta -> {
                             full.append(parsed.text)
                             onDelta(parsed.text)
                         }
                         is SseLine.Error -> {
-                            Log.w(TAG, "${config.provider.id} sse error: ${parsed.raw.take(240)}")
-                            return@useCancellable DialogueOutcome.Failed("对话模型：${textFault(0, parsed.raw)}")
+                            DiagLog.log(TAG, "${config.provider.id} sse error: ${parsed.raw.take(240)}")
+                            streamError = "对话模型：${textFault(0, parsed.raw)}"
+                            return@forEachLineCancellable false
                         }
-                        SseLine.Done -> break
+                        SseLine.Done -> {
+                            // 托管流在 [DONE] 后附带 : voca-credits=... 注释行，需读到流尾以同步最新额度。
+                            if (onSseComment == null) return@forEachLineCancellable false
+                            doneSeen = true
+                        }
                         SseLine.Skip -> Unit
                     }
+                    true
+                }
+                val err = streamError
+                if (err != null) {
+                    return@useCancellable DialogueOutcome.Failed(err)
                 }
                 val text = full.toString().trim()
                 if (text.isEmpty()) {
-                    DialogueOutcome.Failed("对话模型返回为空，请重试")
+                    DialogueOutcome.Failed(ProviderFault.CHAT_EMPTY)
                 } else {
                     DialogueOutcome.Done(text)
                 }
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (e: IOException) {
-            Log.w(TAG, "${config.provider.id} stream io: ${e.message}")
-            DialogueOutcome.Failed("未连通，请检查网络")
         } catch (e: Exception) {
-            Log.w(TAG, "${config.provider.id} stream err: ${e.message}")
-            DialogueOutcome.Failed("对话服务异常，请稍后重试")
+            DiagLog.log(TAG, "${config.provider.id} stream failed: ${e.message}")
+            DialogueOutcome.Failed(ProviderFault.classifyException(e, ProviderFault.NETWORK_FAILED, ProviderFault.CHAT_FAILED))
         }
     }
 
@@ -387,6 +406,10 @@ class OpenAiCompatibleEngine(
 
     override suspend fun analyzeOutcome(text: String, turnId: String, context: String?): AnalysisOutcome = withContext(Dispatchers.IO) {
         if (!config.ready || text.isBlank()) return@withContext AnalysisOutcome.Failed("")
+        val chatUrl = config.chatUrl
+        if (chatUrl.toHttpUrlOrNull() != null && !VocaNet.isSafeEndpointUrl(chatUrl)) {
+            return@withContext AnalysisOutcome.Failed(ProviderFault.UNSAFE_ENDPOINT)
+        }
         val request = config.request(analysisPrompt(text, context), TextTask.Analysis)
             ?: return@withContext AnalysisOutcome.Failed(ProviderFault.Config)
         val body = when (val res = postResult(request)) {
@@ -414,7 +437,7 @@ class OpenAiCompatibleEngine(
             ?.trim()
             ?.trim('"', '「', '」', '。', '\n')
             ?.takeIf { it.isNotEmpty() }
-            ?.take(MaxNameChars)
+            ?.take(TextMaxNameChars)
     }
 
     override suspend fun memorize(memory: String, material: String): String? = withContext(Dispatchers.IO) {
@@ -428,24 +451,36 @@ class OpenAiCompatibleEngine(
             ?.takeIf { it.isNotEmpty() }
     }
 
-    private fun post(request: Request): String? = (postResult(request) as? PostResult.Ok)?.body
+    private suspend fun post(request: Request): String? = (postResult(request) as? PostResult.Ok)?.body
 
-    private fun postResult(request: Request): PostResult = try {
-        client.newCall(request).execute().use { response ->
-            val body = response.body.string()
-            if (response.isSuccessful) {
-                PostResult.Ok(body)
-            } else {
-                Log.w(TAG, "${config.provider.id} ${response.code}: ${body.take(200)}")
-                PostResult.Err(textFault(response.code, body))
+    private suspend fun postResult(request: Request): PostResult = try {
+        VocaNet.withRetry(
+            maxAttempts = 2,
+            shouldRetry = { it is IOException || it is TransientHttpException },
+        ) {
+            client.newCall(request).useCancellable { response ->
+                onResponse?.invoke(response)
+                val body = response.body.string()
+                when {
+                    response.isSuccessful -> PostResult.Ok(body)
+                    isTransientHttpStatus(response.code) -> {
+                        DiagLog.log(TAG, "${config.provider.id} transient ${response.code}: ${body.take(200)}")
+                        throw TransientHttpException(response.code, body)
+                    }
+                    else -> {
+                        DiagLog.log(TAG, "${config.provider.id} ${response.code}: ${body.take(200)}")
+                        PostResult.Err(classifyTextFault(response.code, body))
+                    }
+                }
             }
         }
-    } catch (e: IOException) {
-        Log.w(TAG, "${config.provider.id} request failed: ${e.message}")
-        PostResult.Err("未连通，请检查网络")
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: TransientHttpException) {
+        PostResult.Err(classifyTextFault(e.code, e.responseBody))
     } catch (e: Exception) {
-        Log.w(TAG, "${config.provider.id} request failed: ${e.message}")
-        PostResult.Err("服务异常，请稍后重试")
+        DiagLog.log(TAG, "${config.provider.id} request failed: ${e.message}")
+        PostResult.Err(ProviderFault.classifyException(e))
     }
 
     private sealed interface PostResult {
@@ -453,18 +488,10 @@ class OpenAiCompatibleEngine(
         data class Err(val notice: String) : PostResult
     }
 
-    private fun textFault(code: Int, body: String): String =
-        ProviderFault.message("$code", body) ?: when {
-            code == 401 || code == 403 -> ProviderFault.Key
-            code == 402 -> ProviderFault.Quota
-            code == 429 -> ProviderFault.Busy
-            code == 400 || code == 404 -> ProviderFault.Config
-            else -> "服务异常，请稍后重试"
-        }
+    private fun textFault(code: Int, body: String): String = classifyTextFault(code, body)
 
     private companion object {
-        const val TAG = "TurnAnalyzer"
-        const val MaxNameChars = 12
+        const val TAG = "OpenAiCompatibleEngine"
     }
 }
 
@@ -474,7 +501,7 @@ class OpenAiCompatibleEngine(
  */
 object TurnAnalyzerFactory {
     fun of(settings: AnalysisSettings, models: List<TextModel> = emptyList()): TurnAnalyzer =
-        OpenAiCompatibleEngine(TextEngineConfig.of(settings, models))
+        TextEngineFactory.create(TextEngineConfig.of(settings, models))
 }
 
 /**

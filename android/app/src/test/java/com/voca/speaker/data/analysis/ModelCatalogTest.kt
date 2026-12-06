@@ -189,7 +189,7 @@ class ModelCatalogTest {
         assertEquals("deepseek", TextProviderCatalog.catalogKeyOf("deepseek"))
         assertEquals("gemini 在目录里叫 google", "google", TextProviderCatalog.catalogKeyOf("gemini"))
         assertEquals("openai", TextProviderCatalog.catalogKeyOf("openai"))
-        assertEquals("anthropic", TextProviderCatalog.catalogKeyOf("anthropic"))
+        assertNull("Anthropic 已从目录移除", TextProviderCatalog.catalogKeyOf("anthropic"))
         assertEquals("kimi 在目录里叫 moonshotai", "moonshotai", TextProviderCatalog.catalogKeyOf("kimi"))
         assertEquals("glm 在目录里叫 zhipuai", "zhipuai", TextProviderCatalog.catalogKeyOf("glm"))
         assertNull("自定义端点没有目录", TextProviderCatalog.catalogKeyOf(TextProviderCatalog.CustomId))

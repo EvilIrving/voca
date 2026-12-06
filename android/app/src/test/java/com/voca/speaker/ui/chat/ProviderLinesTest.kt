@@ -55,7 +55,7 @@ class ProviderLinesTest {
     }
 
     @Test
-    fun `对话与分析八家一行不落，包含千问与自定义端点`() {
+    fun `对话与分析七家一行不落，包含千问与自定义端点`() {
         val settings = AppSettings(
             analysis = AnalysisSettings(
                 provider = "deepseek",
@@ -64,9 +64,9 @@ class ProviderLinesTest {
         )
         val lines = group(settings, ProviderGroup.Text)
 
-        assertEquals(8, lines.size)
+        assertEquals(7, lines.size)
         assertEquals(
-            listOf("deepseek", "qwen", "gemini", "openai", "anthropic", "kimi", "glm", "custom"),
+            listOf("deepseek", "qwen", "gemini", "openai", "kimi", "glm", "custom"),
             lines.map { it.key },
         )
         assertEquals("deepseek-chat", lines.first { it.key == "deepseek" }.detail)
