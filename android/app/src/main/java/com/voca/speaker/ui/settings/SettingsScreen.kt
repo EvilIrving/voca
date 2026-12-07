@@ -312,7 +312,7 @@ private fun SettingsAboutList(
     onUploadDiagLog: (() -> Unit)?,
     onCheckUpdate: (() -> Unit)?,
 ) {
-    val version = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+    val version = "v${BuildConfig.VERSION_NAME}"
     val rows = buildList {
         if (onOpenFeedback != null) add(SettingsRowItem("意见反馈", onClick = onOpenFeedback))
         if (onUploadDiagLog != null) add(SettingsRowItem("上传诊断日志", onClick = onUploadDiagLog))
