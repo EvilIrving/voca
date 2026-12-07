@@ -114,6 +114,9 @@ class SpeechSettingsStoreTest {
         prefs.edit().putString("prompt", SeedContent.LegacyPureChatPrompt).commit()
         assertEquals(SeedContent.DefaultPrompt, readPrompt(prefs, SeedContent.DefaultPrompt))
 
+        prefs.edit().putString("prompt", SeedContent.LegacyRecastPrompt).commit()
+        assertEquals(SeedContent.DefaultPrompt, readPrompt(prefs, SeedContent.DefaultPrompt))
+
         prefs.edit().putString("prompt", "我自定义的角色提示词").commit()
         assertEquals("我自定义的角色提示词", readPrompt(prefs, SeedContent.DefaultPrompt))
     }

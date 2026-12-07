@@ -45,8 +45,8 @@ fun transcriptLine(turn: Turn): String =
     "${if (turn.speaker == Speaker.User) "学生" else "助教"}：${turn.text}"
 
 /**
- * 每日记忆的单行材料：用户轮次附带评测抽屉查出的语法点评与地道改写，
- * 让全局记忆在对话本身不输出书面纠错时依然能持续捕捉反复出错的语法弱项。
+ * 每日记忆的单行材料：用户轮次附带评测抽屉查出的语法点评、地道改写与声学发音偏误，
+ * 让全局记忆持续捕捉高频语法弱项与易错音素。
  */
 internal fun memoryLine(turn: Turn): String {
     val base = transcriptLine(turn)
@@ -58,22 +58,38 @@ internal fun memoryLine(turn: Turn): String {
         ?.text
         ?.trim()
         ?.takeIf { it.isNotEmpty() && !it.equals(turn.text.trim(), ignoreCase = true) }
-    if (note.isEmpty() && idiomatic == null) return base
-    return buildString {
-        append(base)
-        append("（语法")
-        append(review.grammar.score)
-        append("分")
-        if (note.isNotEmpty()) {
-            append("：")
-            append(note)
+    val pron = review.pronunciation
+    if (note.isEmpty() && idiomatic == null && pron == null) return base
+    val segments = mutableListOf<String>()
+    if (note.isNotEmpty() || idiomatic != null) {
+        segments += buildString {
+            append("语法")
+            append(review.grammar.score)
+            append("分")
+            if (note.isNotEmpty()) {
+                append("：")
+                append(note)
+            }
         }
-        if (idiomatic != null) {
-            append("；地道说法：")
-            append(idiomatic)
-        }
-        append("）")
     }
+    if (idiomatic != null) {
+        segments += "地道说法：$idiomatic"
+    }
+    if (pron != null) {
+        val issues = pron.phonemes.take(2)
+            .mapNotNull { issue ->
+                val word = issue.word.trim()
+                if (word.isEmpty()) return@mapNotNull null
+                val ipa = issue.phonetic.trim()
+                if (ipa.isEmpty()) word else "$word $ipa"
+            }
+        segments += if (issues.isEmpty()) {
+            "发音${pron.score}分"
+        } else {
+            "发音${pron.score}分，易错音素：${issues.joinToString("、")}"
+        }
+    }
+    return "$base（${segments.joinToString("；")}）"
 }
 
 /** 每日一次记忆刷新的准入：上次更新早于今天零点才触发，当天之内绝不重复改写。 */

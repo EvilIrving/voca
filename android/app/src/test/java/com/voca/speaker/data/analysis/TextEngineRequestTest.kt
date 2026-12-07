@@ -242,6 +242,9 @@ class TextEngineRequestTest {
         assertTrue(prompt.contains("不限制字数"))
         assertFalse(prompt.contains("不超过二十字"))
         assertTrue(prompt.contains("空数组"))
+        assertTrue(prompt.contains("语块"))
+        assertTrue(prompt.contains("register"))
+        assertTrue(prompt.contains("严禁为了显得高级而堆砌生僻词"))
     }
 
     private fun bodyOf(request: Request): String {

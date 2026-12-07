@@ -122,6 +122,36 @@ class MemoryTest {
     }
 
     @Test
+    fun `每日材料同时纳入声学发音分与最多两条易错音素`() {
+        val turn = Turn(
+            id = "u3",
+            speaker = Speaker.User,
+            text = "I think the world is changing.",
+            review = Review(
+                original = "I think the world is changing.",
+                grammar = GrammarReview(92, "语法准确。"),
+                pronunciation = PronunciationReview(
+                    score = 74,
+                    note = "准确度 75 · 流利度 73",
+                    phonemes = listOf(
+                        PhonemeIssue("think", "/θɪŋk/", "咬舌音偏 s"),
+                        PhonemeIssue("world", "/wɜːrld/", "卷舌与尾音 l 丢失"),
+                        PhonemeIssue("changing", "/ˈtʃeɪndʒɪŋ/", "重音偏后"),
+                    ),
+                ),
+                rewrites = emptyList(),
+            ),
+        )
+
+        val line = dailyMemoryMaterial(listOf(turn))
+
+        assertEquals(
+            "学生：I think the world is changing.（语法92分：语法准确。；发音74分，易错音素：think /θɪŋk/、world /wɜːrld/）",
+            line,
+        )
+    }
+
+    @Test
     fun `跨天准入严格对比本地零点`() {
         val today = 1_700_000_000_000L
         assertTrue(shouldRefreshDailyMemory(today - 1L, today))

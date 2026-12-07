@@ -16,7 +16,7 @@ class SeedContentTest {
         val prompt = SeedContent.DefaultPrompt
 
         assertTrue("这段是给陪练的行为说明", prompt.contains("可理解性输入"))
-        assertTrue(prompt.contains("雅思六点五"))
+        assertTrue("强调动态融入高频语块", prompt.contains("高频语块"))
         assertTrue("对话中自然给出更合适的口语表达建议", prompt.contains("更合适的表达"))
         assertTrue("禁止附带书面点评或 Markdown 符号", prompt.contains("严禁在回复末尾附带书面语法纠错"))
         assertFalse("出厂值不该带换行", prompt.contains("\n"))
