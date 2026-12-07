@@ -8,12 +8,12 @@ const fonts = [F.serif, F.serifMd, F.serifCn, F.serifCnMd, F.sans, F.sansMd, F.c
 for (const f of fonts) { try { await figma.loadFontAsync(f); } catch (e) {} }
 
 const X = 40, W = 820;
-const top = frame(page, 'SPK 输入条规范', { w: W, h: 1960, x: X, y: 3060, fill: C.card, stroke: C.hair, radius: 20 });
+const top = frame(page, 'SPK 输入条规范', { w: W, h: 1960, x: X, y: 3400, fill: C.card, stroke: C.hair, radius: 20 });
 top.clipsContent = true;
 frame(top, 'inner', { w: 1, h: 32 });
 const title = t(top, '输入条规范', { font: F.serifCnMd, size: 26, color: C.ink, lh: 36 });
 title.x = 32; title.y = 32;
-const sub = t(top, '三层容器三百六乘一百二十：贴底的胶囊行在最下，双层 blob 光晕压在胶囊之上，八十二的圆钮再压光晕，锁条与提示气泡最上。几何按画板定稿与真机实测（1080×2376、密度 3x，单位 dp），手势进度、锁定行程与动效曲线取自 `ChatActivityEnterView.java`。', { font: F.cn, size: 12, color: C.ink3, lh: 20, width: W - 64 });
+const sub = t(top, '视觉容器 360×120 dp，常态占位仅底部 56 dp（48 dp 胶囊行加 8 dp 贴底留白，手势层仅挂在这 56 dp 上），上方 64 dp 留给膨胀圆钮、双层光晕、锁条、提示气泡与暂停恢复键向上溢出，对话列表滚动直接穿过上方留白不挤压胶囊行。几何依据画板 164:2 与真机实测（1080×2376、密度 3x，单位 dp），阈值唯一收在 VoiceGesture.kt。', { font: F.cn, size: 12, color: C.ink3, lh: 20, width: W - 64 });
 sub.x = 32; sub.y = 74;
 
 /* ---------- 尺寸图 ---------- */
@@ -51,7 +51,7 @@ function bars(parent, x, y, count, w, step, min, max, color, alpha, seed) {
   }
 }
 
-let y = 112;
+let y = 152;
 
 y = diagRow(y, '① 空态 / 文字态：胶囊 288×48 贴底，四十八的陶土圆钮收在右侧，两者间隔十', c => {
   const pl = pillBox(c);
@@ -66,7 +66,7 @@ y = diagRow(y, '② 按住：圆钮一百毫秒长到八十二，外面两层 bl
   const clock = t(pl, '0:04,6', { font: F.sansSb, size: 15, color: C.ink, lh: 18 });
   clock.x = 36; clock.y = 15;
   const chev = icon(pl, 'chevRight', 14, C.ink3);
-  chev.x = 156; chev.y = 17;
+  chev.x = 156 + 14; chev.y = 17 + 14;
   chev.rotation = 180;
   const hint = t(pl, '滑动以取消', { font: F.cn, size: 14, color: C.ink3, lh: 18 });
   hint.x = 174; hint.y = 15;
@@ -202,4 +202,4 @@ y = table(y, ['元素', '取值', '说明'], [
 const last = t(top, '组件对应：Speaker/InputBar 五态（空、录音、作废、锁定、暂停）、Speaker/IconButton/48 与 /82、Speaker/LockChip、Speaker/Tooltip、Speaker/Pause/40、Speaker/Resume/36、Speaker/Timeline/236。', { font: F.cn, size: 11, color: C.ink3, lh: 19, width: W - 64 });
 last.x = 32; last.y = y;
 top.resize(W, Math.ceil(y + last.height + 40));
-return { specH: Math.round(top.height), specY: 3060 };
+return { specH: Math.round(top.height), specY: 3400 };

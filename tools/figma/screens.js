@@ -11,13 +11,13 @@ await figma.setCurrentPageAsync(lib);
 const C_ = {};
 for (const n of lib.children) { if (n.type === 'COMPONENT' || n.type === 'COMPONENT_SET') C_[String(n.name)] = n; }
 await figma.setCurrentPageAsync(page);
-const need = ['Speaker/TopBar', 'Speaker/TopBar/Chat', 'Speaker/TopBar/Review', 'Speaker/Indicator/DoubleChevronDown', 'Speaker/InputBar', 'Speaker/InputBar/Text', 'Speaker/InputBar/Recording', 'Speaker/InputBar/Cancel', 'Speaker/InputBar/Locked', 'Speaker/InputBar/Preview', 'Speaker/LockChip', 'Speaker/Actions/Message', 'Speaker/Menu/Message', 'Speaker/Bubble/Echo', 'Speaker/Bubble/Echo/Translated', 'Speaker/Bubble/User', 'Speaker/Score/Badge', 'Speaker/HintCard', 'Speaker/Heatmap', 'Speaker/Heatmap/Selected', 'Speaker/Field/Search', 'Speaker/Chip/Filter/On', 'Speaker/Chip/Filter/Off', 'Speaker/VocabCard/Collocation', 'Speaker/VocabCard/Word', 'Speaker/VocabCard/New', 'Speaker/VocabCard/SwipeOpen', 'Speaker/Score/Value', 'Speaker/SectionLabel', 'Speaker/SectionLabel/Mic', 'Speaker/Chip/Word', 'Speaker/Panel/Original', 'Speaker/Panel/Rewrite', 'Speaker/Tab/On', 'Speaker/Tab/Off', 'Speaker/Button/Ghost', 'Speaker/Button/Primary/Label', 'Speaker/IconButton/30/dismiss', 'Speaker/IconButton/30/edit', 'Speaker/IconButton/32/arrowLeft', 'Speaker/IconButton/32/chatAdd', 'Speaker/IconButton/30/checkMark', 'Speaker/Select/Menu', 'Speaker/Select/Menu/Voice', 'Speaker/Row/Voice', 'Speaker/Row/Voice/Open', 'Speaker/Row/Provider', 'Speaker/Row/Provider/Off', 'Speaker/Row/Provider/Open', 'Speaker/Toast', 'Speaker/Toast/Undo', 'Speaker/Row/DrawerSession', 'Speaker/Row/DrawerSession/Current', 'Speaker/Button/NewSession', 'Speaker/IconButton/36/search', 'Speaker/IconButton/44/settings'];
+const need = ['Speaker/TopBar', 'Speaker/TopBar/Chat', 'Speaker/TopBar/Review', 'Speaker/Indicator/DoubleChevronDown', 'Speaker/InputBar', 'Speaker/InputBar/Text', 'Speaker/InputBar/Recording', 'Speaker/InputBar/Cancel', 'Speaker/InputBar/Locked', 'Speaker/InputBar/Preview', 'Speaker/LockChip', 'Speaker/Actions/Message', 'Speaker/Menu/Message', 'Speaker/Bubble/Echo', 'Speaker/Bubble/Echo/Translated', 'Speaker/Bubble/User', 'Speaker/Score/Badge', 'Speaker/HintCard', 'Speaker/Heatmap', 'Speaker/Heatmap/Selected', 'Speaker/Field/Search', 'Speaker/Chip/Filter/On', 'Speaker/Chip/Filter/Off', 'Speaker/Chip/BlindTest', 'Speaker/VocabCard/Collocation', 'Speaker/VocabCard/Word', 'Speaker/VocabCard/New', 'Speaker/VocabCard/SwipeOpen', 'Speaker/Score/Value', 'Speaker/SectionLabel', 'Speaker/SectionLabel/Mic', 'Speaker/Chip/Word', 'Speaker/Panel/Original', 'Speaker/Panel/Rewrite', 'Speaker/Panel/Rewrite/Shadow', 'Speaker/Tab/On', 'Speaker/Tab/Off', 'Speaker/Button/Ghost', 'Speaker/Button/Primary/Label', 'Speaker/IconButton/30/dismiss', 'Speaker/IconButton/30/edit', 'Speaker/IconButton/32/arrowLeft', 'Speaker/IconButton/32/chatAdd', 'Speaker/IconButton/30/checkMark', 'Speaker/Select/Menu', 'Speaker/Select/Menu/Voice', 'Speaker/Row/Voice', 'Speaker/Row/Voice/Open', 'Speaker/Row/Provider', 'Speaker/Row/Provider/Off', 'Speaker/Row/Provider/Open', 'Speaker/Toast', 'Speaker/Toast/Undo', 'Speaker/Row/DrawerSession', 'Speaker/Row/DrawerSession/Current', 'Speaker/Button/NewSession', 'Speaker/IconButton/36/search', 'Speaker/IconButton/44/settings'];
 const missing = need.filter(n => !C_[n]);
 if (missing.length) return { error: 'missing components', missing };
 
-// 组件齐了才清上一轮的产物。先清后查，中途缺一个组件就会把界面页清空，
-// 那一轮白跑、画板还光着——这一条顺序不能换。
-page.children.filter(n => n.name.indexOf('SPK') === 0 || n.name.indexOf('cap ') === 0).forEach(n => n.remove());
+// 组件齐了才清本脚本管理的上一轮产物，保留手动维护的账号状态帧（SPK 10e / SPK 10f）。
+const keep = ['SPK 10e', 'SPK 10f'];
+page.children.filter(n => (n.name.indexOf('SPK') === 0 || n.name.indexOf('cap ') === 0) && !keep.some(k => n.name.indexOf(k) === 0)).forEach(n => n.remove());
 
 const TOP = 44, BAR_Y = 653, LIST_H = 653 - TOP;
 
@@ -146,58 +146,83 @@ inst(ev, C_['Speaker/TopBar/Chat']);
 const list8 = frame(ev, 'transcript', { w: 360, h: LIST_H, dir: 'VERTICAL', main: 'MAX', pl: 20, pr: 20, pt: 6, pb: 10, gap: 16, clip: true });
 echoRow(list8, 'Good morning! How did you start your day? Are you craving an Americano or something else?');
 frame(ev, 'scrim', { w: 360, h: 792, fill: C.ink, fillA: 0.18, x: 0, y: 0, absolute: true });
-const sheet = frame(ev, 'eval sheet', { w: 360, dir: 'VERTICAL', pl: 20, pr: 20, pt: 12, pb: 24, x: 0, y: 0, absolute: true, fill: C.card, corners: [26, 26, 0, 0], clip: true });
+const sheet = frame(ev, 'eval sheet', { w: 360, dir: 'VERTICAL', pl: 20, pr: 20, pt: 16, pb: 20, x: 0, y: 0, absolute: true, fill: C.card, corners: [26, 26, 0, 0], clip: true });
 sheet.effects = [{ type: 'DROP_SHADOW', color: { ...hx('#141413'), a: 0.07 }, offset: { x: 0, y: -4 }, radius: 20, spread: 0, blendMode: 'NORMAL', visible: true }];
-/* 抽屉顶部不放拖拽把手：安卓的评测抽屉固定 602 高，没有下拉手势，横条只会承诺一个不存在的动作。 */
-frame(sheet, 'sp 1', { w: 1, h: 8 });
 const head = frame(sheet, 'head', { w: 320, dir: 'HORIZONTAL', cross: 'CENTER', gap: 8 });
 t(head, '本轮评测', { font: F.serifCnMd, size: 18, color: C.ink, lh: 26 });
 frame(head, 'gap', { w: 1, h: 1, grow: 1 });
 inst(head, C_['Speaker/IconButton/30/dismiss']);
 frame(sheet, 'sp 2', { w: 1, h: 12 });
-inst(sheet, C_['Speaker/Panel/Original'], { text: 'I get up early today. Actually, I… 嗯… 没睡好, so I want a cup of hot Americano.' });
-frame(sheet, 'sp 3', { w: 1, h: 18 });
+const origStr = 'I get up early today. Actually I… 嗯… 没睡好, so I want a cup of hot Americano.';
+const origPanel = inst(sheet, C_['Speaker/Panel/Original'], { text: origStr });
+const origTxt = origPanel.findOne(n => n.type === 'TEXT' && n.name === 'text');
+if (origTxt) {
+  ['get up', '嗯… 没睡好'].forEach(seg => {
+    const i = origStr.indexOf(seg);
+    if (i >= 0) {
+      origTxt.setRangeFills(i, i + seg.length, [p(C.danger)]);
+      origTxt.setRangeTextDecoration(i, i + seg.length, 'STRIKETHROUGH');
+    }
+  });
+}
+frame(sheet, 'sp 3', { w: 1, h: 14 });
 const scores = frame(sheet, 'scores', { w: 320, dir: 'HORIZONTAL', cross: 'MIN', gap: 18 });
-const s1 = inst(scores, C_['Speaker/Score/Value'], { label: '发音', value: '86', note: '元音偏扁，收尾略赶' });
+const s1 = inst(scores, C_['Speaker/Score/Value'], { label: '发音', value: '86', note: '准确 88 · 流利 84 · 韵律 85' });
 s1.layoutGrow = 1;
-const s2 = inst(scores, C_['Speaker/Score/Value'], { label: '语法', value: '82', note: '时态与冠词两处需要收紧' });
+const s2 = inst(scores, C_['Speaker/Score/Value'], { label: '语法', value: '82', note: '' });
 s2.layoutGrow = 1;
-frame(sheet, 'sp 4', { w: 1, h: 18 });
+const s2Val = s2.findOne(n => n.type === 'TEXT' && n.name === 'value');
+if (s2Val) s2Val.fills = [p(C.olive)];
+const s2Note = s2.findOne(n => n.type === 'TEXT' && n.name === 'note');
+if (s2Note) s2Note.visible = false;
+frame(sheet, 'sp 3b', { w: 1, h: 10 });
+const gCard = frame(sheet, 'grammar note', { w: 320, dir: 'VERTICAL', pl: 14, pr: 14, pt: 10, pb: 10, fill: C.oliveTint, radius: 14 });
+t(gCard, '今天早上起床已发生，动词改为过去式 got up；表达非常想喝热美式，换用 is exactly what I need 更自然。', { font: F.cn, size: 12, lh: 18, color: C.ink2, width: 292 });
+frame(sheet, 'sp 4', { w: 1, h: 14 });
 inst(sheet, C_['Speaker/SectionLabel/Mic'], { label: '音素建议', trailing: '' });
 frame(sheet, 'sp 4b', { w: 1, h: 8 });
-const ph = frame(sheet, 'phoneme row', { w: 320, dir: 'HORIZONTAL', cross: 'CENTER', gap: 8 });
-inst(ph, C_['Speaker/Chip/Word'], { label: 'early' });
-t(ph, '／əː／ 读成了 ／e／，嘴型再圆一点', { font: F.cn, size: 12, color: C.ink3, lh: 18 });
-frame(ph, 'gap', { w: 1, h: 1, grow: 1 });
-frame(sheet, 'sp 5', { w: 1, h: 18 });
-frame(sheet, 'rule', { w: 320, h: 1, fill: C.hair });
-frame(sheet, 'sp 6', { w: 1, h: 18 });
+const ph = frame(sheet, 'phoneme row', { w: 320, dir: 'HORIZONTAL', cross: 'CENTER', gap: 10 });
+inst(ph, C_['Speaker/Chip/Word'], { label: 'early  /ˈɜːrli/' });
+t(ph, '／ɜːr／ 读成了 ／e／，卷舌收圆', { font: F.cn, size: 12, color: C.ink3, lh: 18, grow: 1 });
+frame(sheet, 'sp 6', { w: 1, h: 14 });
 const tabs = frame(sheet, 'tabs', { h: 30, dir: 'HORIZONTAL', gap: 8 });
 inst(tabs, C_['Speaker/Tab/On']);
 inst(tabs, C_['Speaker/Tab/Off']);
 frame(sheet, 'sp 8', { w: 1, h: 10 });
-inst(sheet, C_['Speaker/Panel/Rewrite'], { text: 'I got up early, but I slept badly — so a hot Americano is exactly what I need.' });
-frame(sheet, 'sp 9', { w: 1, h: 18 });
-const cta = frame(sheet, 'cta', { w: 320, h: 48, dir: 'HORIZONTAL', cross: 'CENTER', gap: 10 });
-inst(cta, C_['Speaker/Button/Ghost']);
-inst(cta, C_['Speaker/Button/Primary/Label'], { label: '继续对话' }).layoutGrow = 1;
+const rwStr = 'I got up early, but I slept badly — so a hot Americano is exactly what I need.';
+const rwPanel = inst(sheet, C_['Speaker/Panel/Rewrite/Shadow'], { text: rwStr });
+const rwTxt = rwPanel.findOne(n => n.type === 'TEXT' && n.name === 'text');
+if (rwTxt) {
+  ['got up', 'slept badly', 'is exactly what I need'].forEach(seg => {
+    const i = rwStr.indexOf(seg);
+    if (i >= 0) {
+      rwTxt.setRangeFills(i, i + seg.length, [p(C.olive)]);
+      rwTxt.setRangeFontName(i, i + seg.length, F.serifMd);
+    }
+  });
+}
+frame(sheet, 'sp 9', { w: 1, h: 14 });
+const cta = frame(sheet, 'cta', { w: 320, h: 48, dir: 'HORIZONTAL', cross: 'CENTER', gap: 12 });
+inst(cta, C_['Speaker/Button/Ghost'], { label: '继续对话' });
+inst(cta, C_['Speaker/Button/Primary/Label'], { label: '收进生词本' }).layoutGrow = 1;
 sheet.y = 792 - sheet.height;
 list8.resize(360, BAR_Y - TOP - 0);
 
 /* ---------------- 09 生词库系列（常态、滑动删除、删除撤销） ---------------- */
 function buildVocabScreen(screenName, screenX, mode) {
   const vo = screen(screenName, screenX);
-  const vh = frame(vo, 'header', { w: 360, h: TOP, dir: 'HORIZONTAL', cross: 'CENTER', pl: 20, pr: 20, gap: 10 });
+  const vh = frame(vo, 'header', { w: 360, h: TOP, dir: 'HORIZONTAL', cross: 'CENTER', pl: 20, pr: 20, gap: 8 });
   inst(vh, C_['Speaker/IconButton/32/arrowLeft']);
-  t(vh, '生词库', { font: F.serifCnMd, size: 20, color: C.ink, lh: 27 });
+  t(vh, '生词库', { font: F.serifCnMd, size: 20, color: C.ink, lh: 27, grow: 1 });
+  inst(vh, C_['Speaker/Chip/BlindTest']);
 
   const vs = frame(vo, 'search wrap', { w: 360, dir: 'VERTICAL', pl: 20, pr: 20, pb: 12 });
   inst(vs, C_['Speaker/Field/Search']);
 
   const vf = frame(vo, 'filters', { w: 360, h: 44, dir: 'HORIZONTAL', cross: 'CENTER', pl: 20, pr: 20, gap: 8 });
-  inst(vf, C_['Speaker/Chip/Filter/On'], { label: mode === 'undo' ? '今天 2' : '今天 3' });
+  inst(vf, C_['Speaker/Chip/Filter/Off'], { label: mode === 'undo' ? '今天 2' : '今天 3' });
   inst(vf, C_['Speaker/Chip/Filter/Off'], { label: '待复习 1' });
-  inst(vf, C_['Speaker/Chip/Filter/Off'], { label: mode === 'undo' ? '全部 8' : '全部 9' });
+  inst(vf, C_['Speaker/Chip/Filter/On'], { label: mode === 'undo' ? '全部 8' : '全部 9' });
 
   const vlist = frame(vo, 'list', { w: 360, h: 792 - TOP - 52 - 44, dir: 'VERTICAL', pl: 20, pr: 20, pt: 6, gap: 12, clip: true });
 
@@ -231,11 +256,7 @@ buildVocabScreen('09 · 生词库', 3200, 'normal');
 buildVocabScreen('09b · 生词滑动删除', 3600, 'swipe');
 buildVocabScreen('09c · 生词删除撤销', 4000, 'undo');
 
-/* ---------------- 10 设置：3 组各收 1 行，选完供应商就地填表 ---------------- */
-/* 三组都只有 1 张卡。收起只留生效那 1 行；点开在卡内展开同组全部几家；
-   已配置那家展开后只有音色与行尾清除，没配过的就地铺凭据、音色与保存。
-   已连通这 1 档随连接自检一起退场，状态只剩未配置与已配置。 */
-/* 顶栏加滚动体，设置页的 4 帧与系统提示词那帧弹窗底下的那层共用这一份。 */
+/* ---------------- 10 设置：账号 + 四组独立供应商 + 打卡统计 + 提示词与记忆 ---------------- */
 function settingsPageBody(root) {
   const hd = frame(root, 'header', { w: 360, h: TOP, dir: 'HORIZONTAL', cross: 'CENTER', pl: 20, pr: 20, gap: 10 });
   inst(hd, C_['Speaker/IconButton/32/arrowLeft']);
@@ -258,14 +279,20 @@ function settingsGroup(parent) {
 }
 
 function settingsRule(parent) {
-  const r = frame(parent, 'rule', { w: 292, h: 1, fill: C.hair, fillA: 0.5 });
-  r.layoutAlign = 'CENTER';
+  const wrap = frame(parent, 'rule wrap', { w: 320, h: 1, dir: 'HORIZONTAL', pl: 14, pr: 14 });
+  frame(wrap, 'rule', { w: 292, h: 1, fill: C.hair, fillA: 0.5 });
 }
 
-/* 1 家 1 行：单选点填实是生效中，第二行是这家的模型号；
-   open 有值时带开合箭头，clear 为真时行尾多 1 枚清除。 */
+function settingsAccountCollapsed(body) {
+  settingsSection(body, '账号');
+  const card = settingsGroup(body);
+  const row = frame(card, 'account row', { w: 320, h: 52, dir: 'HORIZONTAL', cross: 'CENTER', pl: 14, pr: 14, gap: 8 });
+  t(row, 'Voca 账号', { font: F.cnMd, size: 13.5, color: C.ink, lh: 19, grow: 1 });
+  t(row, '登录', { font: F.cnMd, size: 12.5, color: C.clayDeep, lh: 18 });
+}
+
 function settingsProviderRow(parent, o) {
-  const row = frame(parent, 'row ' + o.name, { w: 320, h: 54, dir: 'HORIZONTAL', cross: 'CENTER', pl: 14, pr: 14, gap: 12 });
+  const row = frame(parent, 'row ' + o.name, { w: 320, h: 54, dir: 'HORIZONTAL', cross: 'CENTER', pl: 14, pr: 14, gap: 10 });
   const radio = frame(row, 'radio', { w: 18, h: 18, fill: C.card, stroke: o.on ? C.clay : C.hairStrong, radius: 999, dir: 'HORIZONTAL', main: 'CENTER', cross: 'CENTER' });
   if (o.on) frame(radio, 'dot', { w: 9, h: 9, fill: C.clay, radius: 999 });
   const texts = frame(row, 'texts', { dir: 'VERTICAL', gap: 2, grow: 1 });
@@ -276,6 +303,10 @@ function settingsProviderRow(parent, o) {
   const state = frame(row, 'state', { h: 20, dir: 'HORIZONTAL', cross: 'CENTER', gap: 5 });
   if (o.dot) frame(state, 'dot', { w: 5, h: 5, fill: C.clay, radius: 9 });
   t(state, o.status, { font: F.cn, size: 10.5, color: o.dot ? C.ink2 : C.ink4, lh: 14, name: 'status' });
+  if (o.probe) {
+    const pb = frame(row, 'probe', { h: 22, dir: 'HORIZONTAL', main: 'CENTER', cross: 'CENTER', pl: 8, pr: 8, fill: C.tint, radius: 999 });
+    t(pb, '测试', { font: F.cn, size: 10.5, color: C.clayDeep, lh: 14 });
+  }
   if (o.clear) {
     const btn = frame(row, 'clear', { w: 24, h: 24, dir: 'HORIZONTAL', main: 'CENTER', cross: 'CENTER' });
     icon(btn, 'dismiss', 13, C.ink4);
@@ -283,7 +314,6 @@ function settingsProviderRow(parent, o) {
   return row;
 }
 
-/* 表单里 1 格：标签在上，浅底输入框在下，与弹窗里那套字段同构。 */
 function settingsField(parent, label, value) {
   const col = frame(parent, 'field ' + label, { w: 292, dir: 'VERTICAL', gap: 6 });
   t(col, label, { font: F.cn, size: 11, color: C.ink3, lh: 15 });
@@ -292,7 +322,6 @@ function settingsField(parent, label, value) {
   return col;
 }
 
-/* 音色这类只挑不填的项：标签在上，浅底 1 行，右端开合箭头。中文名落等宽字体上会掉字，用中文字体。 */
 function settingsPicker(parent, label, value) {
   const col = frame(parent, 'picker ' + label, { w: 292, dir: 'VERTICAL', gap: 6 });
   t(col, label, { font: F.cn, size: 11, color: C.ink3, lh: 15 });
@@ -308,103 +337,100 @@ function settingsSave(parent) {
   t(b, '保存', { font: F.cnMd, size: 13.5, color: C.card, lh: 19 });
 }
 
-function settingsPrompt(parent) {
-  const card = frame(parent, 'prompt card', { w: 320, dir: 'VERTICAL', gap: 8, pl: 14, pr: 14, pt: 12, pb: 12, fill: C.paper, stroke: C.hair, strokeA: 0.5, radius: 16 });
-  t(card, '你是一位精通二语习得机制与可理解性输入理论的英语口语陪练，对话对象具备大学英语四级基础，排斥死记硬背单词与语法条文，希望通过每日自然交流逐步提升至雅思六点五分以上的流利度。在每次对话中…', { font: F.serifCn, size: 13, lh: 21, color: C.ink2, width: 292 });
-  const row = frame(card, 'prompt actions', { w: 292, h: 20, dir: 'HORIZONTAL', cross: 'CENTER', gap: 6 });
+function settingsProseCard(parent, text, actionLabel) {
+  const card = frame(parent, 'prose card', { w: 320, dir: 'VERTICAL', gap: 8, pl: 14, pr: 14, pt: 12, pb: 12, fill: C.card, stroke: C.hair, strokeA: 0.5, radius: 16 });
+  t(card, text, { font: F.serifCn, size: 12.5, lh: 20, color: C.ink2, width: 292 });
+  const row = frame(card, 'prose actions', { w: 292, h: 20, dir: 'HORIZONTAL', cross: 'CENTER', gap: 6 });
   frame(row, 'gap', { w: 1, h: 1, grow: 1 });
   icon(row, 'edit', 13, C.clayDeep);
-  t(row, '编辑提示词', { font: F.cnMd, size: 11, color: C.clayDeep, lh: 15 });
+  t(row, actionLabel, { font: F.cnMd, size: 11, color: C.clayDeep, lh: 15 });
 }
 
-/* 三组收起：每张卡只有生效那 1 行，整屏铺到系统提示词，不用滚。 */
+const DEFAULT_PROMPT_PREVIEW = '你是一位精通二语习得机制、可理解性输入与语块习得的英语口语陪练。每次对话全程使用自然地道的纯口语英语交流，每次回复控制在两至四句话以内以留足对方表达空间，并在结尾提出一个顺承语境的开放式问题推动对话延续…';
+const DEFAULT_MEMORY_PREVIEW = '记住这一场里对方讲过的每件事：他的身份、当前口语水平、想练的方向、提过的人名与地点、正在准备的事情，以及他说不顺的语块、高频语法弱项与易错音素。每轮说完就把新内容并进去…';
+
 function settingsCollapsed(body) {
-  settingsSection(body, '实时对话');
-  const live = settingsGroup(body);
-  settingsProviderRow(live, { name: 'Gemini Live', meta: 'gemini-4-live', on: true, open: false, status: '已配置', dot: true });
+  settingsAccountCollapsed(body);
+  settingsSection(body, '语音识别');
+  settingsProviderRow(settingsGroup(body), { name: '千问语音识别', meta: 'qwen-audio-3.1-asr-flash', on: true, open: false, status: '已配置', dot: true });
+  settingsSection(body, '对话与分析');
+  settingsProviderRow(settingsGroup(body), { name: 'DeepSeek', meta: 'deepseek-flash', on: true, open: false, status: '已配置', dot: true });
+  settingsSection(body, '语音合成');
+  settingsProviderRow(settingsGroup(body), { name: '豆包语音合成', meta: 'Lisa', on: true, open: false, status: '已配置', dot: true });
   settingsSection(body, '发音评测');
-  const asr = settingsGroup(body);
-  settingsProviderRow(asr, { name: '微软 Azure 语音评测', meta: 'japaneast', on: true, open: false, status: '已配置', dot: true });
-  settingsSection(body, '文本分析');
-  const txt = settingsGroup(body);
-  settingsProviderRow(txt, { name: 'DeepSeek', meta: 'deepseek-chat', on: true, open: false, status: '已配置', dot: true });
+  settingsProviderRow(settingsGroup(body), { name: '微软 Azure 语音评测', meta: 'japaneast', on: true, open: false, status: '已配置', dot: true });
   settingsSection(body, '打卡统计');
   inst(body, C_['Speaker/Heatmap']);
   settingsSection(body, '系统提示词');
-  settingsPrompt(body);
+  settingsProseCard(body, DEFAULT_PROMPT_PREVIEW, '编辑提示词');
 }
 
-/* 另两组收着，只留生效那 1 行。 */
-function settingsOtherGroups(body) {
+function settingsLowerHalf(body) {
   settingsSection(body, '发音评测');
-  const asr = settingsGroup(body);
-  settingsProviderRow(asr, { name: '微软 Azure 语音评测', meta: 'japaneast', on: true, open: false, status: '已配置', dot: true });
-  settingsSection(body, '文本分析');
-  const txt = settingsGroup(body);
-  settingsProviderRow(txt, { name: 'DeepSeek', meta: 'deepseek-chat', on: true, open: false, status: '已配置', dot: true });
+  settingsProviderRow(settingsGroup(body), { name: '微软 Azure 语音评测', meta: 'japaneast', on: true, open: false, status: '已配置', dot: true });
+  settingsSection(body, '打卡统计');
+  inst(body, C_['Speaker/Heatmap']);
+  settingsSection(body, '系统提示词');
+  settingsProseCard(body, DEFAULT_PROMPT_PREVIEW, '编辑提示词');
+  settingsSection(body, '全局记忆');
+  settingsProseCard(body, DEFAULT_MEMORY_PREVIEW, '编辑记忆');
 }
 
-/* 展开已配置那家：音色 1 行接在生效那行下面，另两家仍是未配置；密钥不再出现，换密钥走行尾清除。 */
-function settingsConfigured(body, vendor) {
-  vendor = vendor || { name: 'Gemini Live', meta: 'gemini-4-live', voice: 'Aoede', others: [
-    { name: 'OpenAI Realtime', meta: 'gpt-realtime-2.1' },
-    { name: '豆包实时语音', meta: '1.2.6.1' }
-  ] };
-  settingsSection(body, '实时对话');
-  const live = settingsGroup(body);
-  settingsProviderRow(live, { name: vendor.name, meta: vendor.meta, on: true, open: true, status: '已配置', dot: true, clear: true });
-  const voice = inst(live, C_['Speaker/Row/Voice']);
-  const value = voice.findOne(n => n.type === 'TEXT' && n.name === 'value');
-  if (value) {
-    value.characters = vendor.voice;
-    value.fontName = F.cnMd;
-    value.fontSize = 13;
-    value.lineHeight = { unit: 'PIXELS', value: 18 };
-  }
-  vendor.others.forEach(other => {
-    settingsRule(live);
-    settingsProviderRow(live, { name: other.name, meta: other.meta, on: false, open: false, status: '未配置' });
+function settingsConfiguredTts(body, voiceOpen) {
+  settingsAccountCollapsed(body);
+  settingsSection(body, '语音识别');
+  settingsProviderRow(settingsGroup(body), { name: '千问语音识别', meta: 'qwen-audio-3.1-asr-flash', on: true, open: false, status: '已配置', dot: true });
+  settingsSection(body, '对话与分析');
+  settingsProviderRow(settingsGroup(body), { name: 'DeepSeek', meta: 'deepseek-flash', on: true, open: false, status: '已配置', dot: true });
+  settingsSection(body, '语音合成');
+  const tts = settingsGroup(body);
+  settingsProviderRow(tts, { name: '豆包语音合成', meta: 'Lisa', on: true, open: true, status: '已配置', dot: true, probe: true, clear: true });
+  const voice = inst(tts, C_[voiceOpen ? 'Speaker/Row/Voice/Open' : 'Speaker/Row/Voice']);
+  [
+    { name: '千问语音合成', meta: 'longanhuan_v3.1' },
+    { name: '腾讯云语音合成', meta: '402000' },
+    { name: 'Gemini 语音合成', meta: 'Aoede' }
+  ].forEach(other => {
+    settingsRule(tts);
+    settingsProviderRow(tts, { name: other.name, meta: other.meta, on: false, open: false, status: '未配置' });
   });
-  settingsOtherGroups(body);
+  settingsSection(body, '发音评测');
+  settingsProviderRow(settingsGroup(body), { name: '微软 Azure 语音评测', meta: 'japaneast', on: true, open: false, status: '已配置', dot: true });
   return voice;
 }
 
-/* 展开没配过那家：凭据、音色、保存就地铺在这行下面；存下来才重建连接，不边填边存。 */
-function settingsUnconfigured(body) {
-  settingsSection(body, '实时对话');
-  const live = settingsGroup(body);
-  settingsProviderRow(live, { name: 'Gemini Live', meta: 'gemini-4-live', on: true, open: false, status: '已配置', dot: true, clear: true });
-  settingsRule(live);
-  settingsProviderRow(live, { name: '豆包实时语音', meta: '1.2.6.1', on: false, open: true, status: '未配置' });
-  const form = frame(live, 'form 豆包', { w: 320, dir: 'VERTICAL', pl: 14, pr: 14, pb: 14, gap: 12 });
+function settingsUnconfiguredText(body) {
+  settingsAccountCollapsed(body);
+  settingsSection(body, '语音识别');
+  settingsProviderRow(settingsGroup(body), { name: '千问语音识别', meta: 'qwen-audio-3.1-asr-flash', on: true, open: false, status: '已配置', dot: true });
+  settingsSection(body, '对话与分析');
+  const txt = settingsGroup(body);
+  settingsProviderRow(txt, { name: 'DeepSeek', meta: 'deepseek-flash', on: true, open: false, status: '已配置', dot: true, clear: true });
+  settingsRule(txt);
+  settingsProviderRow(txt, { name: '千问', meta: 'qwen3.8-flash', on: false, open: true, status: '未配置' });
+  const form = frame(txt, 'form 千问', { w: 320, dir: 'VERTICAL', pl: 14, pr: 14, pb: 14, gap: 12 });
   settingsField(form, 'API Key', '');
-  settingsPicker(form, '音色', '小何');
+  settingsPicker(form, '模型', 'qwen3.8-flash');
   settingsSave(form);
-  settingsRule(live);
-  settingsProviderRow(live, { name: 'OpenAI Realtime', meta: 'gpt-realtime-2.1', on: false, open: false, status: '未配置' });
-  settingsOtherGroups(body);
+  settingsRule(txt);
+  settingsProviderRow(txt, { name: 'Gemini', meta: 'gemini-2.5-flash', on: false, open: false, status: '未配置' });
+  settingsSection(body, '语音合成');
+  settingsProviderRow(settingsGroup(body), { name: '豆包语音合成', meta: 'Lisa', on: true, open: false, status: '已配置', dot: true });
 }
 
 const sg1 = settingsShell('10 · 设置', 4400);
 settingsCollapsed(sg1.body);
 const sg2 = settingsShell('10b · 设置 · 展开已配置', 4800);
-settingsConfigured(sg2.body);
+settingsConfiguredTts(sg2.body, false);
 const sg3 = settingsShell('10c · 设置 · 展开未配置', 7600);
-settingsUnconfigured(sg3.body);
-/* 音色下拉：豆包那 4 个 O 系列音色，第 1 行是当前这只，中文名配 1 行风格词。 */
+settingsUnconfiguredText(sg3.body);
 const sg4 = settingsShell('10d · 设置 · 音色下拉', 8000);
-const sg4Voice = settingsConfigured(sg4.body, {
-  name: '豆包实时语音',
-  meta: '1.2.6.1',
-  voice: '小何',
-  others: [{ name: 'Gemini Live', meta: 'gemini-4-live' }, { name: 'OpenAI Realtime', meta: 'gpt-realtime-2.1' }]
-});
-/* 下拉第 1 行是选中那只，与上面那行的读音色对齐，菜单里不再另标勾。 */
+const sg4Voice = settingsConfiguredTts(sg4.body, true);
 const sg4Menu = dropdown(sg4.screen, sg4Voice, 'Select/Menu/Voice', 320, [
-  ['小何', '中文女声 · 温柔，长对话陪伴'],
-  ['vivi', '中文女声 · 多情感，日常对话'],
-  ['云舟', '中文男声 · 沉稳，讲解与叙事'],
-  ['小天', '中文男声 · 活泼，日常闲聊']
+  ['Lisa', '豆包 3.0 · 亲切自然'],
+  ['Tim', '豆包 3.0 · 沉稳清晰'],
+  ['Stokie', '豆包 3.0 · 轻快流畅'],
+  ['小何', '豆包 3.0 · 温和双语']
 ]);
 if (sg4Menu) {
   sg4Menu.children.forEach(row => {
@@ -513,16 +539,14 @@ toast.x = Math.round((360 - toast.width) / 2);
 toast.y = TOP + 8;
 
 /* ---------------- 15 系统提示词 ------------- */
-/* 全局共享的一段提示词：所有会话建连接时都带上它，编辑入口只有设置页这一张卡。
-   弹窗里只放正文与两个动作，全局记忆不进界面，所以这里也没有它的一行。 */
 const pr = screen('15 · 系统提示词', 7200);
-settingsCollapsed(settingsPageBody(pr));
+settingsLowerHalf(settingsPageBody(pr));
 frame(pr, 'scrim', { w: 360, h: 792, fill: C.ink, fillA: 0.18, x: 0, y: 0, absolute: true });
-const dlg = frame(pr, 'dialog', { w: 320, dir: 'VERTICAL', fill: C.card, radius: 26, pl: 20, pr: 20, pt: 20, pb: 20, gap: 12, x: 20, y: 130, absolute: true });
+const dlg = frame(pr, 'dialog', { w: 320, dir: 'VERTICAL', fill: C.card, radius: 26, pl: 20, pr: 20, pt: 20, pb: 20, gap: 12, x: 20, y: 120, absolute: true });
 dlg.effects = [{ type: 'DROP_SHADOW', color: { ...hx('#3A2F26'), a: 0.13 }, offset: { x: 0, y: 8 }, radius: 28, spread: 0, blendMode: 'NORMAL', visible: true }];
 t(dlg, '系统提示词', { font: F.serifCnMd, size: 20, lh: 27, color: C.ink });
-const field = frame(dlg, 'field', { w: 280, h: 232, dir: 'VERTICAL', fill: C.tint, radius: 12, pl: 12, pr: 12, pt: 12, pb: 12, clip: true });
-t(field, '你是一位精通二语习得机制与可理解性输入理论的英语口语陪练，对话对象具备大学英语四级基础，排斥死记硬背单词与语法条文，希望通过每日自然交流逐步提升至雅思六点五分以上的流利度。在每次对话中，请全程使用自然地道的英语与对方展开日常或深度话题交流，每次回复控制在两至四句话以内以保证对方拥有充足的表达空间，并在结尾提出一个顺承语境的开放式问题推动对话延续。…', { font: F.serifCn, size: 12.5, lh: 20, color: C.ink2, width: 256 });
+const field = frame(dlg, 'field', { w: 280, h: 256, dir: 'VERTICAL', fill: C.tint, radius: 12, pl: 12, pr: 12, pt: 12, pb: 12, clip: true });
+t(field, '你是一位精通二语习得机制、可理解性输入与语块习得的英语口语陪练。每次对话全程使用自然地道的纯口语英语交流，每次回复控制在两至四句话以内以留足对方表达空间，并在结尾提出一个顺承语境的开放式问题推动对话延续。请根据对方当下的实际表达流畅度动态维持略高于当前水平的可理解性输入，以高频现代口语为主体，每轮自然融入一至两个可跨场景迁移的高频语块并在后续对话中主动复现…', { font: F.serifCn, size: 12.5, lh: 20, color: C.ink2, width: 256 });
 const prRow = frame(dlg, 'actions', { w: 280, h: 20, dir: 'HORIZONTAL', cross: 'CENTER', gap: 6 });
 t(prRow, '恢复默认', { font: F.cnMd, size: 11.5, color: C.clayDeep, lh: 16 });
 const prSave = frame(dlg, 'save', { w: 280, h: 44, dir: 'HORIZONTAL', main: 'CENTER', cross: 'CENTER', fill: C.clay, radius: 22 });

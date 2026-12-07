@@ -1,7 +1,7 @@
 let page = figma.root.children.find(pn => pn.name === '00 · 规范');
 if (!page) { page = figma.createPage(); page.name = '00 · 规范'; }
 await figma.setCurrentPageAsync(page);
-page.children.filter(n => n.name.indexOf('spec') === 0 || n.name.indexOf('SPK') === 0).forEach(n => n.remove());
+page.children.filter(n => n.name === 'SPK 00 · 设计规范' || n.name.indexOf('spec') === 0).forEach(n => n.remove());
 
 const fonts = [F.serif, F.serifIt, F.serifMd, F.serifSb, F.serifCn, F.serifCnMd, F.sans, F.sansMd, F.sansSb, F.cn, F.cnMd, F.mono, F.monoMd];
 for (const f of fonts) { try { await figma.loadFontAsync(f); } catch (e) {} }
@@ -90,7 +90,7 @@ const types = [
   ['Display / Newsreader · Noto Serif SC 500', '说点什么', 20, F.serifCnMd, C.ink],
   ['Prose / Newsreader Regular 15·23', 'An Americano on a tired morning — that is a very honest choice.', 15, F.serif, C.ink],
   ['Prose Italic / Newsreader Italic 14·21', 'Actually, I didn’t sleep a wink last night.', 14, F.serifIt, C.ink2],
-  ['UI / Inter Medium 13.5·19', 'Gemini Live · gemini-4-live', 13.5, F.sansMd, C.ink],
+  ['UI / Inter Medium 13.5·19', 'DeepSeek · deepseek-flash', 13.5, F.sansMd, C.ink],
   ['Caption / Inter Regular 11·15 · 字距 +6%', '音素建议 · 仅 1 处', 11, F.sans, C.ink4],
   ['Mono / IBM Plex Mono 11·15', '/slept ˈbædli/ · 00:06', 11, F.mono, C.ink3]
 ];
@@ -122,7 +122,7 @@ for (const [v, use] of spaces) {
   t(row, String(v) + ' px', { font: F.monoMd, size: 11, color: C.ink2, lh: 16, width: 56 });
   t(row, use, { font: F.cn, size: 11, color: C.ink4, lh: 16 });
 }
-t(spaceCol, '列表与底栏宽 320，左右外边距 20；底栏胶囊 208×48；半屏抽屉 26，被推走的主卡片推开后 32。', { font: F.cn, size: 11, color: C.ink4, lh: 18, width: 320 });
+t(spaceCol, '列表宽 320，左右外边距 20；底栏胶囊 288×48（常态占位 56，向上溢出 64）；半屏抽屉 26，被推走的主卡片推开后 32。', { font: F.cn, size: 11, color: C.ink4, lh: 18, width: 320 });
 frame(root, 'sp', { w: 1, h: 32 });
 
 /* interaction states */
@@ -183,28 +183,27 @@ const groups = [
     'IconButton/32/arrowLeft', 'IconButton/32/chatAdd', 'IconButton/32/book', 'IconButton/36/search', 'IconButton/44/settings',
     'Mic/48', 'Mic/82', 'Send/48', 'Pause/40', 'Resume/36', 'Trash/22', 'LockChip', 'Tooltip', 'Timeline/236',
     'Button/Primary/Label', 'Button/Ghost', 'Chip/Filter/On', 'Chip/Filter/Off',
-    'Chip/Tag/Olive', 'Chip/Tag/Neutral', 'Chip/Word', 'Score/Value',
-    'Select/Option/On', 'Select/Option/Off', 'Toast'
+    'Chip/Tag/Olive', 'Chip/Tag/Neutral', 'Chip/Word', 'Chip/BlindTest', 'Score/Value',
+    'Select/Option/On', 'Select/Option/Off', 'Toast', 'Toast/Undo'
   ]],
   ['复合层 molecules', [
-    'Bubble/Echo', 'Bubble/Echo/Translated', 'Bubble/User', 'Score/Badge', 'HintCard',
+    'Bubble/Echo', 'Bubble/Echo/Translated', 'Bubble/User', 'Score/Badge', 'HintCard', 'Heatmap', 'Heatmap/Selected',
     'SectionLabel', 'SectionLabel/Mic', 'Field/Search',
     'Row/Provider', 'Row/Provider/Open', 'Row/Provider/Off', 'Row/Voice', 'Row/Voice/Open',
     'Row/DrawerSession', 'Row/DrawerSession/Current', 'Button/NewSession',
-    'Row/Menu/Speak', 'Row/Menu/Translate', 'Row/Menu/Save', 'Row/Menu/Copy', 'Row/Menu/Retry', 'Row/Menu/Delete',
+    'Menu/Session', 'Bar/DrawerBatch',
     'Select/Menu', 'Select/Menu/Voice', 'Actions/Message',
-    'VocabCard/Collocation', 'VocabCard/Word', 'VocabCard/New',
-    'Panel/Original', 'Panel/Rewrite', 'Tab/On', 'Tab/Off'
+    'VocabCard/Collocation', 'VocabCard/Word', 'VocabCard/New', 'VocabCard/SwipeOpen',
+    'Panel/Original', 'Panel/Rewrite', 'Panel/Rewrite/Shadow', 'Tab/On', 'Tab/Off'
   ]],
   ['组织层 organisms', [
     'TopBar', 'TopBar/Chat', 'TopBar/Named', 'TopBar/Review',
-    'InputBar', 'InputBar/Text', 'InputBar/Recording', 'InputBar/Cancel', 'InputBar/Locked', 'InputBar/Preview',
-    'LockBar'
+    'InputBar', 'InputBar/Text', 'InputBar/Recording', 'InputBar/Cancel', 'InputBar/Locked', 'InputBar/Preview'
   ]],
   ['界面 screens', [
     '01 对话', '02 有草稿', '03 按住录音', '04 左滑取消', '05 锁定录音', '06 暂停预览',
-    '07 消息操作', '08 评测抽屉', '09 生词库', '10 设置', '11 模型下拉',
-    '12 侧边抽屉', '13 译文展开', '14 轻提示', '15 系统提示词'
+    '07 消息操作', '08 评测抽屉', '09 / 09b / 09c 生词库', '10 / 10b–10f 设置',
+    '12 / 12b / 12c 侧边抽屉', '13 译文展开', '14 轻提示', '15 系统提示词'
   ]]
 ];
 for (const [title, lines] of groups) {

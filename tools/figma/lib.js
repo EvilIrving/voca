@@ -94,7 +94,7 @@ function t(parent, chars, o) {
 function icon(parent, name, size, color, opacity) {
   const fl = FLUENT[name];
   if (!fl) throw new Error('missing icon ' + name);
-  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + size + '" height="' + size + '" viewBox="' + fl.vb + '" fill="' + color + '">' + fl.d + '</svg>';
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + size + '" height="' + size + '" viewBox="' + fl.vb + '" fill="' + color + '">' + fl.d.replace(/currentColor/g, color) + '</svg>';
   const n = figma.createNodeFromSvg(svg);
   parent.appendChild(n);
   n.name = 'icon/' + name;

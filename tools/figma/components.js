@@ -135,12 +135,11 @@ await makeDoubleChevronDown();
 
 
 put(comp(page, 'Speaker/Button/Primary/Label', { h: 48, dir: 'HORIZONTAL', main: 'CENTER', cross: 'CENTER', pl: 20, pr: 20, fill: C.clay, radius: 999 }, c => {
-  t(c, '继续对话', { font: F.cnMd, size: 14, color: C.card, lh: 20, ls: 6, name: 'label' });
+  t(c, '收进生词本', { font: F.cnMd, size: 14, color: C.card, lh: 20, ls: 6, name: 'label' });
 }), 'Speaker/Button/Primary/Label', 'A');
 
-put(comp(page, 'Speaker/Button/Ghost', { h: 48, dir: 'HORIZONTAL', main: 'CENTER', cross: 'CENTER', gap: 6, pl: 16, pr: 16, fill: C.card, stroke: C.hair, strokeA: 0.5, radius: 999 }, c => {
-  icon(c, 'bookmark', 15, C.clayDeep);
-  t(c, '收进生词本', { font: F.cnMd, size: 13, color: C.ink2, lh: 18, ls: 2, name: 'label' });
+put(comp(page, 'Speaker/Button/Ghost', { h: 48, dir: 'HORIZONTAL', main: 'CENTER', cross: 'CENTER', pl: 18, pr: 18, fill: C.card, stroke: C.hair, strokeA: 0.5, radius: 999 }, c => {
+  t(c, '继续对话', { font: F.cnMd, size: 13.5, color: C.ink2, lh: 19, ls: 2, name: 'label' });
 }), 'Speaker/Button/Ghost', 'A');
 
 put(comp(page, 'Speaker/Chip/Filter/On', { h: 28, dir: 'HORIZONTAL', main: 'CENTER', cross: 'CENTER', pl: 12, pr: 12, fill: C.clay, radius: 999 }, c => {
@@ -158,6 +157,10 @@ put(comp(page, 'Speaker/Chip/Tag/Neutral', { h: 22, dir: 'HORIZONTAL', main: 'CE
 put(comp(page, 'Speaker/Chip/Word', { h: 26, dir: 'HORIZONTAL', main: 'CENTER', cross: 'CENTER', pl: 9, pr: 9, fill: C.paper, stroke: C.hair, strokeA: 0.5, radius: 8 }, c => {
   t(c, 'early', { font: F.monoMd, size: 12, color: C.ink2, lh: 16, name: 'label' });
 }), 'Speaker/Chip/Word', 'A');
+
+put(comp(page, 'Speaker/Chip/BlindTest', { h: 28, dir: 'HORIZONTAL', main: 'CENTER', cross: 'CENTER', pl: 12, pr: 12, fill: C.clayTint, radius: 999 }, c => {
+  t(c, '语块盲测', { font: F.cnMd, size: 11.5, color: C.clayDeep, lh: 16, name: 'label' });
+}), 'Speaker/Chip/BlindTest', 'A');
 
 put(comp(page, 'Speaker/Score/Value', { dir: 'VERTICAL', gap: 2 }, c => {
   t(c, '发音', { font: F.cn, size: 11, color: C.ink4, lh: 15, ls: 6, name: 'label' });
@@ -319,21 +322,27 @@ put(comp(page, 'Speaker/SectionLabel/Mic', { w: 320, h: 18, dir: 'HORIZONTAL', c
 
 put(comp(page, 'Speaker/Field/Search', { w: 320, h: 40, dir: 'HORIZONTAL', cross: 'CENTER', pl: 12, pr: 12, gap: 8, fill: C.card, stroke: C.hair, strokeA: 0.5, radius: 12 }, c => {
   icon(c, 'search', 15, C.ink4);
-  t(c, '搜单词或例句', { font: F.cn, size: 12.5, color: C.ink4, lh: 18, grow: 1, name: 'placeholder' });
+  t(c, '搜索词或音标', { font: F.cn, size: 12.5, color: C.ink4, lh: 18, grow: 1, name: 'placeholder' });
 }), 'Speaker/Field/Search', 'B');
 
 function providerRow(suffix, open) {
-  return put(comp(page, 'Speaker/Row/Provider' + suffix, { w: 320, h: 54, dir: 'HORIZONTAL', cross: 'CENTER', pl: 14, pr: 14, gap: 12 }, c => {
-    const radio = frame(c, 'radio', { w: 18, h: 18, fill: C.card, stroke: C.hairStrong, radius: 999, dir: 'HORIZONTAL', main: 'CENTER', cross: 'CENTER' });
+  return put(comp(page, 'Speaker/Row/Provider' + suffix, { w: 320, h: 54, dir: 'HORIZONTAL', cross: 'CENTER', pl: 14, pr: 14, gap: 10 }, c => {
+    const radio = frame(c, 'radio', { w: 18, h: 18, fill: C.card, stroke: C.clay, radius: 999, dir: 'HORIZONTAL', main: 'CENTER', cross: 'CENTER' });
     frame(radio, 'dot', { w: 9, h: 9, fill: C.clay, radius: 999 });
     const txts = frame(c, 'texts', { dir: 'VERTICAL', gap: 2, grow: 1 });
-    t(txts, 'Gemini Live', { font: F.cnMd, size: 13.5, color: C.ink, lh: 19, name: 'name' });
+    t(txts, 'DeepSeek', { font: F.cnMd, size: 13.5, color: C.ink, lh: 19, name: 'name' });
     const metaRow = frame(txts, 'meta row', { dir: 'HORIZONTAL', cross: 'CENTER', gap: 4 });
-    t(metaRow, 'gemini-4-live', { font: F.mono, size: 10.5, color: open ? C.clayDeep : C.ink4, lh: 14, name: 'meta' });
+    t(metaRow, 'deepseek-flash', { font: F.mono, size: 10.5, color: open ? C.clayDeep : C.ink4, lh: 14, name: 'meta' });
     icon(metaRow, open ? 'chevUp' : 'chevDown', 12, open ? C.clayDeep : C.ink4);
     const state = frame(c, 'state', { h: 20, dir: 'HORIZONTAL', cross: 'CENTER', gap: 5 });
-    frame(state, 'dot', { w: 5, h: 5, fill: C.olive, radius: 9 });
-    t(state, '已连通', { font: F.cn, size: 10.5, color: C.olive, lh: 14, name: 'status' });
+    frame(state, 'dot', { w: 5, h: 5, fill: C.clay, radius: 9 });
+    t(state, '已配置', { font: F.cn, size: 10.5, color: C.ink2, lh: 14, name: 'status' });
+    if (open) {
+      const probe = frame(c, 'probe', { h: 22, dir: 'HORIZONTAL', main: 'CENTER', cross: 'CENTER', pl: 8, pr: 8, fill: C.tint, radius: 999 });
+      t(probe, '测试', { font: F.cn, size: 10.5, color: C.clayDeep, lh: 14, name: 'probe' });
+      const clr = frame(c, 'clear', { w: 24, h: 24, dir: 'HORIZONTAL', main: 'CENTER', cross: 'CENTER' });
+      icon(clr, 'dismiss', 13, C.ink4);
+    }
   }), 'Speaker/Row/Provider' + suffix, 'B');
 }
 providerRow('', false);
@@ -380,8 +389,8 @@ put(comp(page, 'Speaker/VocabCard/SwipeOpen', { w: 320, h: 108, radius: 16, clip
 put(comp(page, 'Speaker/Row/Provider/Off', { w: 320, h: 54, dir: 'HORIZONTAL', cross: 'CENTER', pl: 14, pr: 14, gap: 12 }, c => {
   const radio = frame(c, 'radio', { w: 18, h: 18, fill: C.card, stroke: C.hairStrong, radius: 999 });
   const txts = frame(c, 'texts', { dir: 'VERTICAL', gap: 2, grow: 1 });
-  t(txts, 'OpenAI Realtime', { font: F.cnMd, size: 13.5, color: C.ink3, lh: 19, name: 'name' });
-  t(txts, 'gpt-realtime', { font: F.mono, size: 10.5, color: C.ink4, lh: 14, name: 'meta' });
+  t(txts, '千问', { font: F.cnMd, size: 13.5, color: C.ink3, lh: 19, name: 'name' });
+  t(txts, 'qwen3.8-flash', { font: F.mono, size: 10.5, color: C.ink4, lh: 14, name: 'meta' });
   const state = frame(c, 'state', { h: 20, dir: 'HORIZONTAL', cross: 'CENTER', gap: 5 });
   t(state, '未配置', { font: F.cn, size: 10.5, color: C.ink4, lh: 14, name: 'status' });
 }), 'Speaker/Row/Provider/Off', 'B');
@@ -389,8 +398,8 @@ put(comp(page, 'Speaker/Row/Provider/Off', { w: 320, h: 54, dir: 'HORIZONTAL', c
 function selectOption(suffix, on) {
   return comp(page, 'Speaker/Select/Option' + suffix, { w: 292, h: 44, dir: 'HORIZONTAL', cross: 'CENTER', pl: 10, pr: 10, gap: 8, fill: on ? C.clayTint : undefined, radius: 8 }, c => {
     const col = frame(c, 'texts', { dir: 'VERTICAL', gap: 2, grow: 1 });
-    t(col, on ? 'gemini-4-live' : 'gemini-3.1-flash-live-preview', { font: F.monoMd, size: 11.5, color: on ? C.ink : C.ink2, lh: 16, name: 'name' });
-    t(col, on ? '手动回合 · 首包 450 毫秒' : '更快首包 · 预览', { font: F.cn, size: 10.5, color: C.ink4, lh: 14, name: 'note' });
+    t(col, on ? 'deepseek-flash' : 'deepseek-v4-pro', { font: F.monoMd, size: 11.5, color: on ? C.ink : C.ink2, lh: 16, name: 'name' });
+    t(col, on ? '1M 上下文 · 393K 输出' : '1M 上下文 · 393K 输出 · 思考', { font: F.cn, size: 10.5, color: C.ink4, lh: 14, name: 'note' });
     if (on) icon(c, 'checkMark', 13, C.clayDeep);
   });
 }
@@ -402,7 +411,7 @@ function voiceRow(suffix, open) {
   return put(comp(page, 'Speaker/Row/Voice' + suffix, { w: 320, h: 44, dir: 'HORIZONTAL', cross: 'CENTER', pl: 44, pr: 14, gap: 8 }, c => {
     t(c, '音色', { font: F.cn, size: 12, color: C.ink4, lh: 17, name: 'label' });
     frame(c, 'gap', { w: 1, h: 1, grow: 1 });
-    t(c, 'Aoede', { font: F.monoMd, size: 11.5, color: open ? C.clayDeep : C.ink2, lh: 16, name: 'value' });
+    t(c, 'Lisa', { font: F.cnMd, size: 13, color: open ? C.clayDeep : C.ink2, lh: 18, name: 'value' });
     icon(c, open ? 'chevUp' : 'chevDown', 12, open ? C.clayDeep : C.ink4);
   }), 'Speaker/Row/Voice' + suffix, 'B');
 }
@@ -431,13 +440,13 @@ drawerRow('/Current', true);
 
 put(comp(page, 'Speaker/Select/Menu/Voice', { w: 320, dir: 'VERTICAL', pl: 6, pr: 6, pt: 6, pb: 6, fill: C.card, stroke: C.hair, radius: 14 }, c => {
   c.effects = [{ type: 'DROP_SHADOW', color: { ...hx('#141413'), a: 0.07 }, offset: { x: 0, y: 6 }, radius: 18, spread: 0, blendMode: 'NORMAL', visible: true }];
-  [['Aoede', '轻快 · 默认'], ['Puck', '活泼'], ['Charon', '稳重'], ['Sulafat', '温暖']].forEach(([name, note], i) => {
+  [['Lisa', '豆包 3.0 · 亲切自然'], ['Tim', '豆包 3.0 · 沉稳清晰'], ['Stokie', '豆包 3.0 · 轻快流畅'], ['小何', '豆包 3.0 · 温和双语']].forEach(([name, note], i) => {
     const row = (i === 0 ? optOn : optOff).createInstance();
     c.appendChild(row);
     row.layoutAlign = 'STRETCH';
     const n = row.findOne(x => x.type === 'TEXT' && x.name === 'name');
     const d = row.findOne(x => x.type === 'TEXT' && x.name === 'note');
-    if (n) n.characters = name;
+    if (n) { n.fontName = F.cnMd; n.fontSize = 13; n.lineHeight = { unit: 'PIXELS', value: 18 }; n.characters = name; }
     if (d) d.characters = note;
   });
 }), 'Speaker/Select/Menu/Voice', 'B');
@@ -472,19 +481,36 @@ put(comp(page, 'Speaker/Tab/Off', { h: 30, dir: 'HORIZONTAL', main: 'CENTER', cr
   t(c, '高级表达', { font: F.cnMd, size: 12, color: C.ink3, lh: 16, ls: 4, name: 'label' });
 }), 'Speaker/Tab/Off', 'B');
 
-put(comp(page, 'Speaker/Panel/Original', { w: 320, dir: 'HORIZONTAL', cross: 'CENTER', gap: 12, pl: 14, pr: 14, pt: 12, pb: 12, fill: C.paper, radius: 14 }, c => {
-  t(c, 'I get up early today. Actually I… 嗯… 没睡好, so I want a cup of hot Americano.', { font: F.cn, size: 13.5, lh: 21, color: C.ink2, width: 232, grow: 1, name: 'text' });
-  const b = frame(c, 'btn play', { w: 32, h: 32, fill: C.card, stroke: C.hair, radius: 999, dir: 'HORIZONTAL', main: 'CENTER', cross: 'CENTER' });
-  icon(b, 'play', 14, C.clayDeep);
+put(comp(page, 'Speaker/Panel/Original', { w: 320, dir: 'HORIZONTAL', cross: 'CENTER', gap: 12, pl: 14, pr: 14, pt: 12, pb: 12, fill: C.tint, radius: 14 }, c => {
+  const b = frame(c, 'btn play', { w: 32, h: 32, fill: C.card, stroke: C.hairStrong, radius: 999, dir: 'HORIZONTAL', main: 'CENTER', cross: 'CENTER' });
+  icon(b, 'play', 12, C.ink);
+  t(c, 'I get up early today. Actually I… 嗯… 没睡好, so I want a cup of hot Americano.', { font: F.cn, size: 14, lh: 22, color: C.ink, width: 248, grow: 1, name: 'text' });
 }), 'Speaker/Panel/Original', 'B');
 
-put(comp(page, 'Speaker/Panel/Rewrite', { w: 320, dir: 'VERTICAL', gap: 8, pl: 15, pr: 15, pt: 13, pb: 12, fill: C.paper, radius: 14 }, c => {
-  t(c, 'I got up early, but I slept badly — so a hot Americano is exactly what I need.', { font: F.serif, size: 15, lh: 23, color: C.ink, width: 290, name: 'text' });
-  const acts = frame(c, 'actions', { w: 290, h: 24, dir: 'HORIZONTAL', cross: 'CENTER', gap: 16 });
-  icon(acts, 'speaker', 15, C.ink4);
-  icon(acts, 'translate', 15, C.ink4);
-  icon(acts, 'bookmark', 15, C.ink4);
-}), 'Speaker/Panel/Rewrite', 'B');
+function rewritePanel(suffix, withShadow) {
+  return put(comp(page, 'Speaker/Panel/Rewrite' + suffix, { w: 320, dir: 'VERTICAL', gap: 6, pl: 14, pr: 14, pt: 12, pb: 12, fill: C.tint, radius: 14 }, c => {
+    t(c, 'I got up early, but I slept badly — so a hot Americano is exactly what I need.', { font: F.serif, size: 15, lh: 23, color: C.ink, width: 292, name: 'text' });
+    t(c, '今早起得早但没睡好，一杯热美式正合我意。', { font: F.cn, size: 11.5, lh: 17, color: C.ink3, width: 292, name: 'gloss' });
+    const acts = frame(c, 'actions', { w: 292, h: 28, dir: 'HORIZONTAL', cross: 'CENTER', gap: 12 });
+    const sp = frame(acts, 'btn speak', { w: 28, h: 28, dir: 'HORIZONTAL', main: 'CENTER', cross: 'CENTER', radius: 8 });
+    icon(sp, 'speaker', 16, C.ink3);
+    const pill = frame(acts, 'shadow pill', { h: 26, dir: 'HORIZONTAL', cross: 'CENTER', gap: 4, pl: 10, pr: 10, fill: C.card, stroke: C.hair, strokeA: 0.5, radius: 999 });
+    icon(pill, 'mic', 13, C.ink2);
+    t(pill, '跟读', { font: F.cnMd, size: 11.5, color: C.ink2, lh: 16, name: 'shadow' });
+    if (withShadow) {
+      frame(c, 'rule', { w: 292, h: 1, fill: C.hair, fillA: 0.5 });
+      const sr = frame(c, 'shadow score', { w: 292, dir: 'HORIZONTAL', cross: 'CENTER', gap: 8 });
+      t(sr, '89 分', { font: F.monoMd, size: 12, color: C.olive, lh: 16, name: 'shadowScore' });
+      t(sr, '准确度 91 · 流利度 86 · 韵律 88', { font: F.cn, size: 11, color: C.ink3, lh: 16, name: 'shadowNote' });
+      const ph = frame(c, 'shadow phoneme', { w: 292, dir: 'HORIZONTAL', cross: 'CENTER', gap: 10 });
+      const chip = frame(ph, 'chip', { h: 24, dir: 'HORIZONTAL', main: 'CENTER', cross: 'CENTER', pl: 8, pr: 8, fill: C.paper, stroke: C.hair, strokeA: 0.5, radius: 8 });
+      t(chip, 'badly  /ˈbædli/', { font: F.monoMd, size: 11, color: C.ink2, lh: 15, name: 'shadowWord' });
+      t(ph, '尾音 /i/ 略短，收尾放稳', { font: F.cn, size: 11, color: C.ink3, lh: 16, grow: 1, name: 'shadowTip' });
+    }
+  }), 'Speaker/Panel/Rewrite' + suffix, 'B');
+}
+rewritePanel('', false);
+rewritePanel('/Shadow', true);
 
 
 /* ---------------- input bar atoms（三层容器里的零件，几何按画板 110:2 与真机实测） ---------------- */

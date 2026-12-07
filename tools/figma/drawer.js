@@ -115,9 +115,9 @@ const smart = (dest, duration) => ({
     preserveScrollPosition: false,
   }],
 });
-closed.reactions = [smart(half, 150)];
-half.reactions = [smart(open, 300)];
-open.reactions = [smart(closed, 240)];
+await closed.setReactionsAsync([smart(half, 150)]);
+await half.setReactionsAsync([smart(open, 300)]);
+await open.setReactionsAsync([smart(closed, 240)]);
 
 /* 参数看板 */
 function boardBox(name, x, y, title, rows) {
@@ -153,7 +153,7 @@ boardBox('spec 动效', 1280, 560, '动效时序', [
 boardBox('spec 手势', 1280, 920, '手势与收口', [
   ['拉起抽屉 (Open)', '底栏以上向右横滑 · 跟手'],
   ['收起 (Dismiss)', '点卡片 · 向左拖 · 返回键'],
-  ['会话名 (Session Name)', '只读，不做入口'],
+  ['会话名 (Session Name)', '续聊历史会话时显示，点击拉出抽屉'],
   ['新会话 (New Session)', '气泡加号 + 文案，52 高胶囊'],
 ]);
 return { screens: 3, board: 3 };
