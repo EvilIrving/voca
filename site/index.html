@@ -3,20 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Voca — 自由开口，自然习得｜不抢话的英语口语对练</title>
-  <meta name="description" content="看得懂英文却张嘴说不顺？拿 GPT、豆包、元宝语音练英语，想词停顿几秒常被打断且免费有限额。Voca 自己掌控录音起止不抢话，忘词可直接夹中文；每句提供真人朗读、原声回听、发音纠偏、语法讲解与地道改写，支持填自有 API Key 用多少花多少，也提供免配置官方托管，经支付宝 AI 付充值。">
+  <title>Voca — 自由开口，自然习得｜不背孤立单词的英语口语对练</title>
+  <meta name="description" content="使用通用语音助手练习英语时，思考词汇停顿两秒就会被抢话打断，商业口语软件动辄要求包年订阅。Voca 把录音的开始与结束完全交给你掌控，思考多久都不会被打断，忘记英文表达可以直接混入中文；对话结束后可回听原声、查看发音问题、阅读中文语法讲解以及两种改写方案，支持自带 API Key 直连或官方托管服务。">
   <link rel="canonical" href="https://voca.onecat.work/">
   <link rel="icon" type="image/svg+xml" href="/assets/voca-icon.svg">
   <link rel="apple-touch-icon" href="/assets/voca-icon.png">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Voca">
   <meta property="og:title" content="Voca — 自由开口，自然习得">
-  <meta property="og:description" content="自己掌控录音起止不抢话，忘词可直接夹中文，每句都有发音、语法与地道改写复盘。支持自有 API Key 或免配置官方托管，登录赠送 200 Credits 免费试聊。">
+  <meta property="og:description" content="不背孤立单词，整块习得口语：手动录音不抢话、忘词直接混入中文、对话结束后回听原声查看发音评分与两种改写方案，支持自带 API Key 直连或官方托管服务。">
   <meta property="og:url" content="https://voca.onecat.work/">
   <meta property="og:image" content="https://voca.onecat.work/assets/voca-icon.png">
   <meta name="twitter:card" content="summary">
   <meta name="twitter:title" content="Voca — 自由开口，自然习得">
-  <meta name="twitter:description" content="自己掌控录音起止不抢话，忘词可直接夹中文，每句都有发音、语法与地道改写复盘，无会员订阅。">
+  <meta name="twitter:description" content="不背孤立单词，整块习得口语：手动录音不抢话、原声回听、发音评分与对话生词本，无会员订阅。">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&family=Newsreader:ital,wght@0,400;0,500;1,400&family=Noto+Sans+SC:wght@400;500&family=Noto+Serif+SC:wght@500&display=swap" rel="stylesheet">
@@ -27,12 +27,12 @@
     "@graph": [
       {
         "@type": "SoftwareApplication",
-        "name": "Voca",
+        "name": "Voca - 英语语块口语习得",
         "applicationCategory": "EducationalApplication",
         "operatingSystem": "Android 8.0+",
         "url": "https://voca.onecat.work/",
         "downloadUrl": "https://github.com/EvilIrving/voca/releases",
-        "description": "面向日常口语练习的安卓英语对练应用。自己掌控录音起止不抢话，忘词可直接夹中文，每句给出原声回听、中文语法讲解、发音纠偏与地道改写，支持自带 API Key 或官方托管经支付宝 AI 付充值。",
+        "description": "开源 Android 英语口语练习客户端。把录音的开始与结束完全交给你掌控，思考多久都不会被打断，忘记英文表达可以直接混入中文，陪练在回复里自然带出地道说法，对话结束后可以回听原声、查看发音问题、阅读中文语法讲解以及两种改写方案，支持自带 API Key 直连或官方托管服务。",
         "offers": {
           "@type": "Offer",
           "price": "0",
@@ -44,34 +44,26 @@
         "mainEntity": [
           {
             "@type": "Question",
-            "name": "英语基础一般、张嘴容易忘词，能聊起来吗？",
+            "name": "和翻译软件、通用语音助手的区别",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "能。有高中或大学四级左右的阅读基础就可以直接开口。想不起某个英文词时直接夹入中文，陪练会顺着你的意思用自然英语接着聊，并在评测抽屉里给出地道说法；日常交流九成以上用的是已经认得的常用词，多开口就会越说越顺。"
+              "text": "翻译工具存在漏词与模型口径过滤，面对合同、就医、一手英文资料以及当面交流时，自己听得懂、说得出才稳妥。通用语音助手停顿两秒就会插话，纯文本模型也听不出具体的发音毛病。Voca 将手动录音、自然改写、专业发音评分、生词本与开放提示词整合在了一起。"
             }
           },
           {
             "@type": "Question",
-            "name": "怎么收费？会不会有年费会员或自动续费？",
+            "name": "基础一般、开口容易忘词是否能用",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "没有年费会员，也没有自动续费，用多少花多少。有自己 API Key 可以直接填写使用；不想折腾配置就用官方托管，邮箱登录赠送 200 Credits 免费试聊约 20 轮，后续在应用内通过支付宝 AI 付充值额度包（体验口语 0.90 元、基础口语 10 元、进阶口语 27 元九折、畅学口语 85 元八五折），未动用付费额度前支持申请支付宝原路退款。"
+              "text": "只要具备高中或大学四级左右的阅读基础即可直接开始。忘记某个英文词时混用中文把意思讲完，陪练会顺着话题用自然英语回应，并在评测页提炼常用搭配。日常口语九成以上依赖熟悉词汇的组合，在真实场景里多用几次，表达会越来越流利。"
             }
           },
           {
             "@type": "Question",
-            "name": "支持哪些手机？有 iPhone 版吗？",
+            "name": "支持机型",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "目前提供 Android 版本，支持 Android 8.0 及以上系统的手机安装使用；iOS 版本尚未上线。"
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "会保留我的语音和聊天内容吗？",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "不会。聊天记录、生词本与密钥全部留在你自己的手机里，口语原声只在本地保留 7 天方便复听，到期自动清理；使用官方托管时，服务器仅记录账号邮箱与额度明细，不保留录音文件与聊天内容，设置页随时可以删除账号。"
+              "text": "目前提供开源 Android 客户端，支持 Android 8.0 及以上系统，iOS 版本尚未上线。"
             }
           }
         ]
@@ -88,10 +80,11 @@
         <span class="brand-name">Voca</span>
       </a>
       <nav class="nav-links" aria-label="主导航">
-        <a href="#why">为什么好用</a>
-        <a href="#review">怎么帮你进步</a>
-        <a href="#pricing">怎么收费</a>
-        <a href="#privacy">隐私与录音</a>
+        <a href="#method">练习方法</a>
+        <a href="#review">评测与生词</a>
+        <a href="#premise">学英语</a>
+        <a href="#pricing">价格</a>
+        <a href="#privacy">隐私</a>
         <a href="#faq">常见问题</a>
       </nav>
       <div class="nav-actions">
@@ -104,31 +97,32 @@
     <section class="section-paper hero-section">
       <div class="container hero-inner">
         <div class="hero-copy">
-          <p class="eyebrow">ENGLISH SPEAKING PRACTICE · ANDROID</p>
+          <p class="eyebrow">ENGLISH SPEAKING · ANDROID</p>
           <h1 class="hero-title">自由开口，自然习得</h1>
           <p class="hero-subtitle">Speak freely, learn naturally.</p>
-          <p class="hero-desc">看得懂英文却张嘴说不顺？拿 GPT、豆包、元宝语音练英语，想词停顿几秒常被打断，且免费有限额、商业口语会员又贵。Voca 自己掌控录音起止，想多久都不抢话，忘词可直接夹中文；每句聊完都有真人朗读、原声回听、发音纠偏、语法讲解与地道改写，支持填自有 API Key 用多少花多少，也提供免配置官方托管。</p>
+          <p class="hero-desc">使用通用语音助手练习英语时，思考词汇停顿两秒就会被抢话打断，免费额度也很快见底；商业口语软件则动辄要求包年订阅。Voca 把录音的开始与结束完全交给你掌控，思考多久都不会被打断，忘记英文表达可以直接混入中文。陪练会在回复里自然带出地道说法，对话结束后可以回听原声、查看发音问题、阅读中文语法讲解以及两种改写方案。你可以填写自己的 API Key 直连，或者直接使用官方托管服务。</p>
           <div class="hero-ctas">
             <a class="btn btn-primary" href="https://github.com/EvilIrving/voca/releases" target="_blank" rel="noopener">下载 Android 版</a>
-            <a class="btn btn-secondary" href="#why">看看怎么练</a>
+            <a class="btn btn-secondary" href="#method">了解练习方法</a>
           </div>
+          <p class="hero-note">邮箱登录即送 200 Credits，可免费体验约 20 轮完整语音对话。</p>
           <div class="hero-divider" aria-hidden="true"></div>
           <div class="hero-facts">
             <div class="hero-fact">
-              <span class="hero-fact-label">免费试聊</span>
-              <span class="hero-fact-value">登录赠送 200 Credits</span>
+              <span class="hero-fact-label">免费体验</span>
+              <span class="hero-fact-value">登录送 200 Credits</span>
             </div>
             <div class="hero-fact">
-              <span class="hero-fact-label">用多少花多少</span>
-              <span class="hero-fact-value">自带 Key 或官方托管</span>
+              <span class="hero-fact-label">录音节奏</span>
+              <span class="hero-fact-value">手动掌控不抢话</span>
             </div>
             <div class="hero-fact">
-              <span class="hero-fact-label">开口不打断</span>
-              <span class="hero-fact-value">自己掌控录音起止</span>
+              <span class="hero-fact-label">习得方式</span>
+              <span class="hero-fact-value">整块记常用语块</span>
             </div>
             <div class="hero-fact">
-              <span class="hero-fact-label">忘词不冷场</span>
-              <span class="hero-fact-value">直接夹中文接着聊</span>
+              <span class="hero-fact-label">服务模式</span>
+              <span class="hero-fact-value">自有 Key 或官方托管</span>
             </div>
           </div>
         </div>
@@ -153,17 +147,17 @@
             </div>
             <div class="phone-thread">
               <div class="bubble-echo">
-                Good morning! How did you start your day? Are you craving an Americano or something else?
+                Did you make it to the office on time today? The rain looked pretty heavy this morning.
               </div>
               <div class="user-turn">
                 <div class="bubble-user">
-                  I get up early today. Actually I… 嗯… 没睡好，feeling a bit tired, so I want a cup of hot Americano.
+                  Yeah, I almost late… 嗯… 差一分钟就错过了, because the subway was super crowded.
                 </div>
-                <span class="score-badge">89</span>
+                <span class="score-badge">85</span>
               </div>
               <div class="echo-turn">
                 <div class="bubble-echo">
-                  An Americano on a tired morning is a very honest choice. Did you stay up late, or just toss and turn all night?
+                  Sounds like you really cut it close this morning. Nothing wakes you up faster than sprinting for a train — did you get a chance to catch your breath?
                 </div>
                 <div class="msg-actions" aria-hidden="true">
                   <span class="msg-action-item"><img src="/assets/icons/speaker.svg" alt="" width="15" height="15"></span>
@@ -184,7 +178,7 @@
               <div class="recording-pill">
                 <span class="recording-left">
                   <span class="recording-dot"></span>
-                  <span class="recording-timer">0:04.6</span>
+                  <span class="recording-timer">0:05.4</span>
                 </span>
                 <span class="recording-slide">
                   <img src="/assets/icons/chev-right.svg" alt="" width="13" height="13">
@@ -201,19 +195,19 @@
 
           <aside class="hero-rail" aria-label="练口语核心体验">
             <div class="rail-card rail-card-white">
-              <span class="rail-label">每句都有反馈</span>
-              <span class="rail-value rail-value-olive">86 / 91</span>
-              <p class="rail-desc">发音与语法分开打分，一眼分清问题出在嘴上还是句子上。</p>
+              <span class="rail-label">本轮评测</span>
+              <span class="rail-value rail-value-olive">83 / 88</span>
+              <p class="rail-desc">发音与语法分开评分，点击气泡旁分数即可回听原声、查看音节问题与两种改写。</p>
             </div>
             <div class="rail-card rail-card-tint">
-              <span class="rail-label">忘词不怕冷场</span>
-              <span class="rail-value">中英混说</span>
-              <p class="rail-desc">想不起英文直接说中文，陪练听明白意思接着聊，抽屉里同时给出地道说法。</p>
+              <span class="rail-label">忘词混中文</span>
+              <span class="rail-value">cut it close</span>
+              <p class="rail-desc">忘记英文表达可直接混入中文，陪练会在回复里自然带出地道说法。</p>
             </div>
             <div class="rail-card rail-card-clay">
-              <span class="rail-label">免配置先试聊</span>
+              <span class="rail-label">官方托管</span>
               <span class="rail-value rail-value-clay">200 Credits</span>
-              <p class="rail-desc">邮箱登录直接赠送，够免费练大约 20 轮完整口语对话。</p>
+              <p class="rail-desc">无需配置密钥，邮箱登录即送，可免费体验约 20 轮完整语音对话。</p>
             </div>
           </aside>
         </div>
@@ -222,33 +216,53 @@
 
     <div class="section-divider"></div>
 
-    <section id="why" class="section-warm section-block">
+    <section id="method" class="section-warm section-block-lg">
       <div class="container">
         <div class="section-header">
-          <p class="eyebrow">WHY IT WORKS</p>
-          <h2 class="section-title">不抢话、不限额、用多少花多少的英语口语对练</h2>
-          <p class="section-lead">背单词书练的是眼睛，口语只能靠嘴巴反复说出来。拿通用语音通话练英语最劝退的几个痛点，Voca 逐个拿掉，每天打开直接就能聊。</p>
+          <p class="eyebrow">LEARN IN CHUNKS</p>
+          <h2 class="section-title">不背孤立单词，整块习得口语</h2>
+          <p class="section-lead">背诵单词表训练的是阅读认字，真正开口交流依靠的是将常用搭配整块输出，也就是英语教学中的语块（Lexical Chunks）。先听懂声音，把表达与具体画面绑定，隔几天在不同话题里反复使用，口语能力就会自然生长。</p>
         </div>
+
+        <div class="chunk-compare" aria-label="逐词拼接与画面记忆示例">
+          <article class="chunk-panel chunk-panel-old">
+            <span class="chunk-panel-label">传统做法 · 逐词拼接</span>
+            <p class="chunk-quote chunk-quote-muted">“I almost late for the subway, only one minute left.”</p>
+            <p class="chunk-note">传统做法往往是脑子里先想好中文，然后逐词拼接。这种方式停顿漫长、容易遗漏动词，聊完十轮依然在反复使用 <em>very</em>、<em>almost</em>、<em>a lot</em> 这几个基础词。</p>
+          </article>
+          <article class="chunk-panel chunk-panel-new">
+            <span class="chunk-panel-label">画面记忆 · 整句输出</span>
+            <div class="chunk-item">
+              <p class="chunk-quote">I really <span class="vocab-highlight">cut it close</span> this morning.</p>
+              <p class="chunk-note">换成画面记忆后，想到赶地铁、踩点交稿或者差点误机的惊险瞬间，剪刀贴着边缘划过的画面会直接带出整句。</p>
+            </div>
+            <div class="chunk-item">
+              <p class="chunk-quote">I <span class="vocab-highlight">barely made it in time</span>.</p>
+              <p class="chunk-note">想到车门关闭前一脚跨进车厢的感受，自然会脱口而出，无需死记硬背中文释义。</p>
+            </div>
+          </article>
+        </div>
+
         <div class="steps-grid">
           <article class="step-card">
             <span class="step-index">01</span>
-            <h3 class="step-title">想词停顿，不会抢话</h3>
-            <p class="step-body">组织英语句子常要停顿十几秒，语音通话安静两秒就会插话打断。Voca 由你自己掌控录音起止，左滑取消、上滑进入免提模式，暂停还能先回听原声，想清楚了慢慢说。</p>
+            <h3 class="step-title">先听懂，适应节奏</h3>
+            <p class="step-body">先从略高于当前水平的话题听起，人声朗读时屏幕文字逐词高亮，听不清可以随时重播或查看中文翻译，让耳朵先适应重音、连读与语调。</p>
           </article>
           <article class="step-card">
             <span class="step-index">02</span>
-            <h3 class="step-title">忘了英文，直接夹中文</h3>
-            <p class="step-body">话到嘴边忘了某个词怎么讲，直接夹着中文把意思说完就行。陪练听明白你的意思，会顺着话题用自然英语接着聊，不让对话冷场。</p>
+            <h3 class="step-title">掌控节奏，卡壳混中文</h3>
+            <p class="step-body">接着进入对话，录音节奏完全由你掌握，左滑取消、上滑免提、暂停回听原声，卡壳时混用中文也能顺畅聊下去。</p>
           </article>
           <article class="step-card">
             <span class="step-index">03</span>
-            <h3 class="step-title">真人语调，边听边跟读</h3>
-            <p class="step-body">陪练用真人般的语调回复，屏幕上的英文字跟着朗读进度逐词亮起，听不清可以随时重播或展开中文翻译，练开口的同时把听力和语感一起养起来。</p>
+            <h3 class="step-title">对话不打断，自然示范</h3>
+            <p class="step-body">对话期间不弹出冗长的语法讲解，生硬的表达由陪练在回话里自然示范，详细点评统一留在评测页。</p>
           </article>
           <article class="step-card">
             <span class="step-index">04</span>
-            <h3 class="step-title">聊完复盘，不扫兴致</h3>
-            <p class="step-body">对话过程不在聊天框里堆砌枯燥点评，想专心聊就一路往下说；想知道刚才哪句还能说得更地道，点击句子旁边的综合分数，回放、语法和改写全部收在里面。</p>
+            <h3 class="step-title">自动收录，换话题复用</h3>
+            <p class="step-body">遗漏或被改写的搭配会连同原句自动收录进生词本，隔几天换个话题多次复用，真正内化成自己的表达。</p>
           </article>
         </div>
       </div>
@@ -260,38 +274,38 @@
       <div class="container">
         <div class="section-header">
           <p class="eyebrow">SPEAK · REVIEW · REMEMBER</p>
-          <h2 class="section-title">聊的时候放开说，说完每一句都能复盘吸收</h2>
-          <p class="section-lead">很多人练完口语记不住自己错在哪里，下次照样说错。Voca 会帮你记下每句读错的词、语法问题和不会说的表达，聊完随时回头看，把看懂的词真正练成会说的口语。</p>
+          <h2 class="section-title">对话时放开表达，结束后随时复盘</h2>
+          <p class="section-lead">只聊不改错容易陷入简单句循环，每说半句就打断纠错又会把交流变成枯燥的语法课。Voca 保持聊天界面清爽，发音评分、语法讲解、地道改写与生词本全部随时查看。</p>
         </div>
         <div class="showcase-grid">
           <article class="showcase-card">
-            <h3 class="showcase-title">本轮评测页面</h3>
-            <p class="showcase-desc">回听自己的原声录音，对照标出的删改词看懂错在哪里，附带中文语法讲解、具体发音纠偏建议，以及日常口语与更高级表达两种地道改写。</p>
+            <h3 class="showcase-title">本轮评测</h3>
+            <p class="showcase-desc">点击气泡旁的分数即可进入本轮评测。你可以回听自己的原声，对照标注出的删改痕迹看清问题所在。专业发音评分引擎会精确定位读错的音节，同时给出中文语法讲解，并提供日常口语与进阶表达两种改写参考。</p>
             <div class="score-pair">
               <div class="score-box">
                 <span class="score-box-label">发音</span>
                 <div class="score-box-val">
-                  <span class="score-num score-num-clay">86</span>
+                  <span class="score-num score-num-clay">83</span>
                   <span class="score-unit">分</span>
                 </div>
-                <p class="score-note">元音偏扁，收尾略赶</p>
+                <p class="score-note">close 尾音略糊，连读偏赶</p>
               </div>
               <div class="score-box">
                 <span class="score-box-label">语法</span>
                 <div class="score-box-val">
-                  <span class="score-num score-num-olive">91</span>
+                  <span class="score-num score-num-olive">88</span>
                   <span class="score-unit">分</span>
                 </div>
-                <p class="score-note">时态漏变，整体自然</p>
+                <p class="score-note">漏了系动词，换整块表达更自然</p>
               </div>
             </div>
             <div class="hint-card">
               <img class="hint-card-icon" src="/assets/icons/bulb.svg" alt="" width="16" height="16">
-              <p class="hint-card-text">Actually, I didn’t sleep a wink last night, so a hot Americano is exactly what I need.</p>
+              <p class="hint-card-text">I really cut it close this morning — the subway was packed.</p>
               <img class="hint-card-chev" src="/assets/icons/chev-right.svg" alt="" width="12" height="12">
             </div>
             <div class="rewrite-panel">
-              <p class="rewrite-text">I got up early, but I slept badly — so a hot Americano is exactly what I need.</p>
+              <p class="rewrite-text">I barely made it in time with the morning train packed solid.</p>
               <div class="rewrite-actions" aria-hidden="true">
                 <img src="/assets/icons/speaker.svg" alt="" width="15" height="15">
                 <img src="/assets/icons/translate.svg" alt="" width="15" height="15">
@@ -301,31 +315,31 @@
           </article>
 
           <article class="showcase-card">
-            <h3 class="showcase-title">从对话里长出的生词本</h3>
-            <p class="showcase-desc">不用抱着陌生单词书干背。每次忘了怎么说和被改写的好表达，会连同音标、精简中文意思与你刚才说过的原句收进生词本，不熟的词条排进待复习，随时点开听例句跟读。</p>
+            <h3 class="showcase-title">从真实对话中沉淀的生词本</h3>
+            <p class="showcase-desc">生词本完全从你的真实对话中沉淀而来，不必面对陌生的词汇表死记硬背。每次表达生硬或被改写的常用搭配，都会连同音标、简明中文释义以及你刚才说过的原句自动收入生词本，分为今天、待复习、全部三栏，点击即可听整句跟读。</p>
             <div class="vocab-card">
               <div class="vocab-top">
-                <span class="vocab-word">slept badly</span>
-                <span class="vocab-ipa">/slept ˈbædli/</span>
+                <span class="vocab-word">cut it close</span>
+                <span class="vocab-ipa">/kʌt ɪt kloʊs/</span>
                 <span class="vocab-say" aria-hidden="true"><img src="/assets/icons/speaker.svg" alt="" width="15" height="15"></span>
               </div>
-              <p class="vocab-zh">睡得不好。</p>
-              <p class="vocab-example">I got up early, but I <span class="vocab-highlight">slept badly</span> — so a hot Americano is exactly what I need.</p>
+              <p class="vocab-zh">差一点来不及，惊险卡点赶上。</p>
+              <p class="vocab-example">Sounds like you really <span class="vocab-highlight">cut it close</span> this morning.</p>
             </div>
             <div class="vocab-card">
               <div class="vocab-top">
-                <span class="vocab-word">sleep a wink</span>
-                <span class="vocab-ipa">/sliːp ə wɪŋk/</span>
+                <span class="vocab-word">catch your breath</span>
+                <span class="vocab-ipa">/kætʃ jʊr breθ/</span>
                 <span class="vocab-say" aria-hidden="true"><img src="/assets/icons/speaker.svg" alt="" width="15" height="15"></span>
               </div>
-              <p class="vocab-zh">一点没合眼，彻底没睡着。</p>
-              <p class="vocab-example">Actually, I didn’t sleep a wink last night, so coffee is a must.</p>
+              <p class="vocab-zh">缓一口气，喘匀呼吸。</p>
+              <p class="vocab-example">Did you get a chance to <span class="vocab-highlight">catch your breath</span> once you got in?</p>
             </div>
           </article>
 
           <article class="showcase-card">
-            <h3 class="showcase-title">只记真开口的 26 周打卡</h3>
-            <p class="showcase-desc">不拿打开应用挂机凑数，只统计你真正开口说话的累计时长。每天三十分钟攒下来，几个月后回看整墙打卡日历，投入的时间看得见。</p>
+            <h3 class="showcase-title">26 周打卡日历</h3>
+            <p class="showcase-desc">系统会自动累计每轮开口录音时长，生成 26 周打卡日历。每天坚持三十分钟，几个月后的积累清晰可见。</p>
             <div class="heatmap-card" aria-label="26 周口语打卡热力图示例">
               <div class="heatmap-months" aria-hidden="true">
                 <span></span>
@@ -352,8 +366,8 @@
               <div class="heatmap-meta">共 114 天 · 26 时 57 分</div>
             </div>
             <div class="memory-highlight">
-              <h4 class="memory-highlight-title">记住你的高频弱项，越聊越顺手</h4>
-              <p class="memory-highlight-body">每天自动汇总你常犯的时态、搭配弱项和聊过的话题，下次开口陪练会顺着你的水平接着练，陪练风格和学习记忆在设置页都能随时修改。</p>
+              <h4 class="memory-highlight-title">开放系统提示词与全局记忆</h4>
+              <p class="memory-highlight-body">应用每天自动整理你的高频时态错误、搭配弱项与历史话题，设置页完全开放系统提示词与全局记忆编辑。无论是自由闲聊、语块特训、雅思口语、台词填空还是盲测复习，陪练风格完全由你定义。</p>
             </div>
           </article>
         </div>
@@ -362,18 +376,52 @@
 
     <div class="section-divider"></div>
 
-    <section id="pricing" class="section-warm section-block-lg">
+    <section id="premise" class="section-warm section-block">
+      <div class="container">
+        <div class="section-header">
+          <p class="eyebrow">WHY ENGLISH STILL MATTERS</p>
+          <h2 class="section-title">AI 翻译能替你传话，替不了你亲自听懂与核对</h2>
+          <p class="section-lead">翻译设备会越来越快，但把耳朵和判断力完全交出去，在关键场合依然会吃亏。</p>
+        </div>
+        <div class="premise-grid">
+          <article class="premise-card">
+            <span class="step-index">01</span>
+            <h3 class="step-title">漏译与走样难以避免</h3>
+            <p class="step-body">机器翻译和人类一样存在漏译与走样。日常闲聊翻偏顶多图个乐子，涉及租房合同、保险条款、海外就医、签证以及学校文件时，错译一个词就会带来实打实的损失。</p>
+          </article>
+          <article class="premise-card">
+            <span class="step-index">02</span>
+            <h3 class="step-title">每家 AI 都有自己的内容口径</h3>
+            <p class="step-body">每家 AI 都有自己的内容口径与地区过滤规则，哪些信息被淡化、哪些被略过并不由你决定。就像使用计算器算账自己也必须懂加减乘除，掌握英文才能对照原文一眼发现偏差。</p>
+          </article>
+          <article class="premise-card">
+            <span class="step-index">03</span>
+            <h3 class="step-title">一手资料与人际信任绕不开原话</h3>
+            <p class="step-body">最新技术文档、学术论文以及海外一线讨论几乎全部以英文发布，能直接阅读原文才能快速判断是否值得精读。在职场中与海外同事沟通，语气、分寸与幽默很难通过翻译器完整传递，人与人之间的信任终究需要自己开口建立。</p>
+          </article>
+          <article class="premise-card">
+            <span class="step-index">04</span>
+            <h3 class="step-title">多一门语言，多一种观察世界的视角</h3>
+            <p class="step-body">多掌握一门语言，也意味着多一种观察世界的视角。中文注重语境与含蓄，英语习惯把主语和动作摊开讲清。翻译工具降低了使用门槛，正好让普通人更容易把英语真正用起来。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <div class="section-divider"></div>
+
+    <section id="pricing" class="section-paper section-block-lg">
       <div class="container">
         <div class="section-header">
           <p class="eyebrow">PAY AS YOU SPEAK</p>
-          <h2 class="section-title">不绑年费会员，用多少花多少</h2>
-          <p class="section-lead">手里有自己 API Key 的用户可以直接填自有密钥，消耗自己账号的余额；不想折腾开通和配置服务，登录官方托管即赠 200 Credits 免费试聊约 20 轮，后续在应用内经支付宝 AI 付充值额度包，没有限额也没有自动续费。</p>
+          <h2 class="section-title">拒绝年费捆绑，用多少花多少</h2>
+          <p class="section-lead">如果你手里有现成的 API Key，可以直接填入密钥直连服务商，消耗自己账号的余额。不想折腾配置的话，登录官方托管即送 200 Credits，足够免费试聊约 20 轮；后续在应用内通过支付宝 AI 付购买额度包，即时到账，没有月卡，也没有自动续费。</p>
         </div>
 
         <div class="pricing-grid">
           <article class="pricing-card">
             <div class="pricing-head">
-              <h3 class="pricing-name">体验口语</h3>
+              <h3 class="pricing-name">体验口语包</h3>
               <span class="tag tag-olive">体验价</span>
             </div>
             <div class="pricing-price-row">
@@ -381,8 +429,8 @@
               <span class="pricing-amount">0.90</span>
               <span class="pricing-credits">/ 150 Credits</span>
             </div>
-            <p class="pricing-duration">约 15 轮对话 · 约 13 分钟真实口语练习</p>
-            <p class="pricing-desc">不到一元钱的轻量体验包，花几分钟把发音纠偏和地道改写完整试一遍。</p>
+            <p class="pricing-duration">约合 15 轮对话 · 13 分钟口语练习</p>
+            <p class="pricing-desc">不到一元即可完整体验手动录音、发音评分与地道改写。</p>
             <div class="pricing-facts">
               <div class="pricing-fact-row">
                 <span class="pricing-fact-key">折合每轮</span>
@@ -390,14 +438,14 @@
               </div>
               <div class="pricing-fact-row">
                 <span class="pricing-fact-key">包含内容</span>
-                <span class="pricing-fact-val">对话 · 真人朗读 · 发音与语法评测</span>
+                <span class="pricing-fact-val">对话 · 人声朗读 · 发音与语法评分</span>
               </div>
             </div>
           </article>
 
           <article class="pricing-card">
             <div class="pricing-head">
-              <h3 class="pricing-name">基础口语</h3>
+              <h3 class="pricing-name">基础口语包</h3>
               <span class="tag tag-olive">日常起步</span>
             </div>
             <div class="pricing-price-row">
@@ -405,8 +453,8 @@
               <span class="pricing-amount">10</span>
               <span class="pricing-credits">/ 1,000 Credits</span>
             </div>
-            <p class="pricing-duration">约 100 轮对话 · 约 90 分钟真实口语练习</p>
-            <p class="pricing-desc">一杯奶茶的价格，适合先密集练上几天，感受每天开口的变化。</p>
+            <p class="pricing-duration">约合 100 轮对话 · 90 分钟练习</p>
+            <p class="pricing-desc">适合集中练习几天感受变化。</p>
             <div class="pricing-facts">
               <div class="pricing-fact-row">
                 <span class="pricing-fact-key">折合每轮</span>
@@ -414,14 +462,14 @@
               </div>
               <div class="pricing-fact-row">
                 <span class="pricing-fact-key">包含内容</span>
-                <span class="pricing-fact-val">对话 · 真人朗读 · 发音与语法评测</span>
+                <span class="pricing-fact-val">对话 · 人声朗读 · 发音与语法评分</span>
               </div>
             </div>
           </article>
 
           <article class="pricing-card">
             <div class="pricing-head">
-              <h3 class="pricing-name">进阶口语</h3>
+              <h3 class="pricing-name">进阶口语包</h3>
               <span class="tag tag-clay">9 折 · 省 ¥3</span>
             </div>
             <div class="pricing-price-row">
@@ -429,8 +477,8 @@
               <span class="pricing-amount">27</span>
               <span class="pricing-credits">/ 3,000 Credits</span>
             </div>
-            <p class="pricing-duration">约 300 轮对话 · 约 4.5 小时真实口语练习</p>
-            <p class="pricing-desc">适合每周固定抽出时间练口语、打算养成稳定表达习惯的练习者。</p>
+            <p class="pricing-duration">约合 300 轮对话 · 4.5 小时练习</p>
+            <p class="pricing-desc">适合每周固定练习、培养表达习惯。</p>
             <div class="pricing-facts">
               <div class="pricing-fact-row">
                 <span class="pricing-fact-key">折合每轮</span>
@@ -438,14 +486,14 @@
               </div>
               <div class="pricing-fact-row">
                 <span class="pricing-fact-key">包含内容</span>
-                <span class="pricing-fact-val">对话 · 真人朗读 · 发音与语法评测</span>
+                <span class="pricing-fact-val">对话 · 人声朗读 · 发音与语法评分</span>
               </div>
             </div>
           </article>
 
           <article class="pricing-card pricing-card-featured">
             <div class="pricing-head">
-              <h3 class="pricing-name">畅学口语</h3>
+              <h3 class="pricing-name">畅学口语包</h3>
               <span class="tag tag-clay">85 折 · 省 ¥15</span>
             </div>
             <div class="pricing-price-row">
@@ -453,8 +501,8 @@
               <span class="pricing-amount">85</span>
               <span class="pricing-credits">/ 10,000 Credits</span>
             </div>
-            <p class="pricing-duration">约 1,000 轮对话 · 约 15 小时真实口语练习</p>
-            <p class="pricing-desc">适合每天练半小时，准备雅思 6.5+、外企面试或出国日常交流。</p>
+            <p class="pricing-duration">约合 1,000 轮对话 · 15 小时练习</p>
+            <p class="pricing-desc">适合每天练习半小时，备考雅思 6.5 分以上、外企英文面试或出国日常交流。</p>
             <div class="pricing-facts">
               <div class="pricing-fact-row">
                 <span class="pricing-fact-key">折合每轮</span>
@@ -462,7 +510,7 @@
               </div>
               <div class="pricing-fact-row">
                 <span class="pricing-fact-key">包含内容</span>
-                <span class="pricing-fact-val">对话 · 真人朗读 · 发音与语法评测</span>
+                <span class="pricing-fact-val">对话 · 人声朗读 · 发音与语法评分</span>
               </div>
             </div>
           </article>
@@ -476,26 +524,30 @@
             <span class="payment-radio" aria-hidden="true"></span>
             <img class="payment-brand-mark" src="/assets/icons/alipay-aipay.svg" alt="支付宝 AI 付" width="77" height="22">
             <span class="payment-method-meta">支持余额、花呗与银行卡</span>
+            <div class="payment-method-links">
+              <a href="https://aipay.alipay.com/community?partner=watcha&amp;chinfo=watcha&amp;track=Vibe+Pay&amp;ref=watcha.cn&amp;view=work%2FHKWI_536820b3627f4c0b9992aa9b0d68ed7e" target="_blank" rel="noopener noreferrer">黑客松作品页 ↗</a>
+              <a href="https://aipay.alipay.com/products/vibe-pay" target="_blank" rel="noopener noreferrer">支付宝 Vibe Pay ↗</a>
+            </div>
           </div>
         </div>
 
         <div class="pricing-guarantees">
           <div class="guarantee-item">
             <h4 class="guarantee-title">支付宝 AI 付，即时到账</h4>
-            <p class="guarantee-desc">在应用设置页直接调起支付宝 AI 付收银台，付完自动跳回刷新额度，不设月卡与自动续费。</p>
+            <p class="guarantee-desc">在应用内通过支付宝 AI 付购买额度包，支持余额、花呗与银行卡，即时到账，没有月卡，也没有自动续费。</p>
           </div>
           <div class="guarantee-item">
-            <h4 class="guarantee-title">整轮聊完，不会半途截断</h4>
-            <p class="guarantee-desc">只要余额大于 0 就能聊完这一整轮，朗读和评测都会完整给齐，不会说到一半突然断掉。</p>
+            <h4 class="guarantee-title">整轮完整交付，不半途截断</h4>
+            <p class="guarantee-desc">只要账户余额大于零，当前这一轮对话、朗读与评分都会完整交付，不会在半途突然截断。</p>
           </div>
           <div class="guarantee-item">
             <h4 class="guarantee-title">未用额度支持原路退款</h4>
-            <p class="guarantee-desc">买完之后还没动用到付费额度前，随时可以联系客服申请支付宝原路退款。</p>
+            <p class="guarantee-desc">购买后在未动用付费额度前，随时可以联系客服申请支付宝原路退款。</p>
           </div>
         </div>
 
         <div class="byok-note">
-          <p class="byok-note-text"><strong>已经有自己的 API Key？</strong>设置页支持语音转文字、聊天、朗读与发音打分四项各自填写自有密钥直连，用多少花多少，随时可与官方托管切换。</p>
+          <p class="byok-note-text"><strong>自有 API Key 直连。</strong>设置页将语音转文字、对话、朗读与发音评分拆分为四个独立项，支持千问、豆包、DeepSeek、OpenAI、Gemini、Azure、腾讯云以及讯飞，消耗自己账号的余额，随时可以与官方托管无缝切换。</p>
           <span class="tag tag-olive">可选自带密钥</span>
         </div>
       </div>
@@ -503,24 +555,24 @@
 
     <div class="section-divider"></div>
 
-    <section id="privacy" class="section-paper section-block">
+    <section id="privacy" class="section-warm section-block">
       <div class="container">
         <div class="section-header">
-          <p class="eyebrow">PRIVATE &amp; UNDER YOUR CONTROL</p>
-          <h2 class="section-title">放心开口，录音和聊天都由你自己掌握</h2>
+          <p class="eyebrow">PRIVATE · LOCAL-FIRST · OPEN SOURCE</p>
+          <h2 class="section-title">放心开口，录音、对话与密钥归你自己管</h2>
         </div>
         <div class="privacy-grid">
           <article class="privacy-card">
-            <h3 class="privacy-title">手动录音，不偷听</h3>
-            <p class="privacy-body">麦克风只在你主动开始录音或开启免提时工作，松手立刻停止，不会在后台静默录音。误触或周围环境杂音会在手机本地直接忽略，不上传也不扣费。</p>
+            <h3 class="privacy-title">主动录音，不静默监听</h3>
+            <p class="privacy-body">麦克风仅在你主动录音或开启免提时工作，松手立刻停止，绝不在后台静默监听。误触与环境杂音由手机本地人声检测（Silero VAD）直接过滤，既不上传也不扣费。</p>
           </article>
           <article class="privacy-card">
-            <h3 class="privacy-title">记录和原声留在手机里</h3>
-            <p class="privacy-body">聊天历史、生词本、打卡数据与密钥全部留在你自己的手机里；口语原声只在本地保留 7 天方便复听纠错，到期自动清理。官方托管服务器不保留录音和聊天内容。</p>
+            <h3 class="privacy-title">数据与密钥保存在手机本地</h3>
+            <p class="privacy-body">会话记录、生词本、26 周打卡数据与个人密钥全部保存在你的手机本地。口语原声在本地暂存 7 天以便回听改错，到期自动清理。官方托管服务器仅负责实时转发并记录账号邮箱与额度明细，不保存任何录音文件与聊天内容。</p>
           </article>
           <article class="privacy-card">
-            <h3 class="privacy-title">陪练风格与账号归你管</h3>
-            <p class="privacy-body">想要耐心鼓励还是严格纠错，想模拟雅思、面试还是日常闲聊，陪练设定和学习记忆在设置页都能随时修改；单条消息、历史会话乃至账号都能随时删除。</p>
+            <h3 class="privacy-title">客户端开源，随时修改或删除</h3>
+            <p class="privacy-body">客户端代码已在 GitHub（EvilIrving/voca）开源。默认支持自有密钥直连服务商，不经过中间服务器。陪练风格、学习记忆、单条消息、历史会话以及托管账号随时可以修改或彻底删除。</p>
           </article>
         </div>
       </div>
@@ -528,7 +580,7 @@
 
     <div class="section-divider"></div>
 
-    <section id="faq" class="section-warm section-block">
+    <section id="faq" class="section-paper section-block">
       <div class="container">
         <div class="section-header">
           <p class="eyebrow">FAQ</p>
@@ -536,20 +588,16 @@
         </div>
         <div class="faq-grid">
           <article class="faq-card">
-            <h3 class="faq-q">英语基础一般、张嘴容易忘词，能聊起来吗？</h3>
-            <p class="faq-a">能。只要有高中或大学四级左右的阅读基础就能直接开口。想不起某个英文词时直接夹入中文，陪练会顺着意思用自然英语接话，并在评测页里给出地道表达；平时交流九成以上靠的都是已经认得的常用词，多张嘴就会越说越顺。</p>
+            <h3 class="faq-q">和翻译软件、通用语音助手的区别</h3>
+            <p class="faq-a">翻译工具存在漏词与模型口径过滤，面对合同、就医、一手英文资料以及当面交流时，自己听得懂、说得出才稳妥。通用语音助手停顿两秒就会插话，纯文本模型也听不出具体的发音毛病。Voca 将手动录音、自然改写、专业发音评分、生词本与开放提示词整合在了一起。</p>
           </article>
           <article class="faq-card">
-            <h3 class="faq-q">怎么收费？会不会有年费会员或自动续费？</h3>
-            <p class="faq-a">没有年费会员，也没有自动续费，用多少花多少。有自己 API Key 可以直接填写直连；不想折腾配置就用官方托管，邮箱登录先送 200 Credits 免费试聊约 20 轮，后续在应用内经支付宝 AI 付充值（体验口语 0.90 元、基础口语 10 元、进阶口语 27 元九折、畅学口语 85 元八五折），未动用付费额度前支持申请支付宝原路退款。</p>
+            <h3 class="faq-q">基础一般、开口容易忘词是否能用</h3>
+            <p class="faq-a">只要具备高中或大学四级左右的阅读基础即可直接开始。忘记某个英文词时混用中文把意思讲完，陪练会顺着话题用自然英语回应，并在评测页提炼常用搭配。日常口语九成以上依赖熟悉词汇的组合，在真实场景里多用几次，表达会越来越流利。</p>
           </article>
-          <article class="faq-card">
-            <h3 class="faq-q">目前支持哪些手机？有 iPhone 版吗？</h3>
-            <p class="faq-a">目前提供 Android 客户端，支持 Android 8.0 及以上系统的手机安装使用；iOS 版本尚未上线，后续发布会在官网第一时间更新。</p>
-          </article>
-          <article class="faq-card">
-            <h3 class="faq-q">使用官方托管会保留我的语音和聊天内容吗？</h3>
-            <p class="faq-a">不会。托管通道只负责完成当次转写、对话回复、朗读与发音评测，服务器仅记录登录邮箱与额度明细，不保留你的录音文件与聊天内容，设置页随时支持删除账号。如果你持有自己的 API Key，也可以在设置页切回自带密钥模式直连。</p>
+          <article class="faq-card faq-card-wide">
+            <h3 class="faq-q">支持机型</h3>
+            <p class="faq-a">目前提供开源 Android 客户端，支持 Android 8.0 及以上系统，iOS 版本尚未上线。</p>
           </article>
         </div>
       </div>
@@ -558,16 +606,25 @@
     <div class="section-divider"></div>
   </main>
 
-  <footer class="section-paper footer-section">
+  <footer class="section-warm footer-section">
     <div class="container">
       <div class="download-banner">
         <div>
-          <h2 class="download-title">每天三十分钟，把看懂的英语真正说出口</h2>
-          <p class="download-meta">Android 8.0 及以上 · 邮箱登录赠送 200 Credits 免费试聊 · 无会员订阅</p>
+          <h2 class="download-title">每天三十分钟，把看懂的英语说出口</h2>
+          <p class="download-meta">Android 8.0 及以上 · 开源客户端 · 邮箱登录送 200 Credits 免费试聊 · 无会员订阅</p>
         </div>
         <div class="download-actions">
           <a class="btn btn-primary" href="https://github.com/EvilIrving/voca/releases" target="_blank" rel="noopener">下载 Android 版</a>
-          <a class="btn btn-secondary" href="#pricing">查看收费方案</a>
+          <a class="btn btn-secondary" href="#pricing">查看价格</a>
+        </div>
+      </div>
+      <div class="community-strip" aria-label="社区作品页与活动链接">
+        <span class="community-strip-label">COMMUNITY &amp; EVENTS · 社区与活动</span>
+        <div class="community-links">
+          <a class="community-link" href="https://vibefriends.com/products/cmxdpdmgw08ff01qvy13zt1d8" target="_blank" rel="noopener noreferrer">VibeFriends 作品页 ↗</a>
+          <a class="community-link" href="https://watcha.cn/products/4284" target="_blank" rel="noopener noreferrer">观猹产品页 ↗</a>
+          <a class="community-link" href="https://aipay.alipay.com/community?partner=watcha&amp;chinfo=watcha&amp;track=Vibe+Pay&amp;ref=watcha.cn&amp;view=work%2FHKWI_536820b3627f4c0b9992aa9b0d68ed7e" target="_blank" rel="noopener noreferrer">支付宝 AI 付黑客松作品页 ↗</a>
+          <a class="community-link" href="https://aipay.alipay.com/products/vibe-pay" target="_blank" rel="noopener noreferrer">支付宝 Vibe Pay ↗</a>
         </div>
       </div>
       <div class="footer-bar">
@@ -577,6 +634,9 @@
         <div class="footer-links">
           <a href="/terms.html">用户协议</a>
           <a href="/privacy.html">隐私政策</a>
+          <a href="https://vibefriends.com/products/cmxdpdmgw08ff01qvy13zt1d8" target="_blank" rel="noopener noreferrer">VibeFriends</a>
+          <a href="https://watcha.cn/products/4284" target="_blank" rel="noopener noreferrer">观猹</a>
+          <a href="https://aipay.alipay.com/community?partner=watcha&amp;chinfo=watcha&amp;track=Vibe+Pay&amp;ref=watcha.cn&amp;view=work%2FHKWI_536820b3627f4c0b9992aa9b0d68ed7e" target="_blank" rel="noopener noreferrer">支付宝 AI 付黑客松</a>
           <a href="https://github.com/EvilIrving/voca" target="_blank" rel="noopener">GitHub</a>
           <a href="mailto:894985722@qq.com">894985722@qq.com</a>
         </div>
