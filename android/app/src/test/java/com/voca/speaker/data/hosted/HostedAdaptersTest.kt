@@ -17,7 +17,7 @@ import com.voca.speaker.data.speech.TtsResult
 import com.voca.speaker.domain.HostedSettings
 import com.voca.speaker.domain.HostedVoiceCatalog
 import com.voca.speaker.domain.PhonemeIssue
-import com.voca.speaker.ui.settings.hostedSummaryLine
+import com.voca.speaker.ui.settings.hostedBalanceDuration
 import java.net.InetSocketAddress
 import java.net.URLDecoder
 import java.util.concurrent.Executors
@@ -68,7 +68,7 @@ class HostedAdaptersTest {
         assertEquals(0L, empty.estimatedTurns)
         assertEquals(0L, empty.estimatedMinutes)
         assertEquals("multi_female_lisa_v3_uranus_bigtts", empty.resolvedVoice)
-        assertEquals("未登录", hostedSummaryLine(empty))
+        assertEquals("", hostedBalanceDuration(empty))
 
         val signedOutToggle = HostedSettings(
             enabled = true,
@@ -93,23 +93,23 @@ class HostedAdaptersTest {
         assertEquals(100L, signedInPaused.estimatedTurns)
         assertEquals(90L, signedInPaused.estimatedMinutes)
         assertEquals("multi_male_tim_v3_uranus_bigtts", signedInPaused.resolvedVoice)
-        assertEquals("user@example.com · 1000 Credits · 约 90 分钟", hostedSummaryLine(signedInPaused))
+        assertEquals("约 90 分钟", hostedBalanceDuration(signedInPaused))
 
         val lowCredits = signedInPaused.copy(credits = 10L)
         assertEquals(1L, lowCredits.estimatedTurns)
         assertEquals(0L, lowCredits.estimatedMinutes)
-        assertEquals("user@example.com · 10 Credits", hostedSummaryLine(lowCredits))
+        assertEquals("", hostedBalanceDuration(lowCredits))
 
         val active = signedInPaused.copy(enabled = true, voice = "UnknownVoice", credits = -100L)
         assertTrue(active.ready)
         assertEquals(0L, active.estimatedTurns)
         assertEquals(0L, active.estimatedMinutes)
         assertEquals(HostedVoiceCatalog.DefaultId, active.resolvedVoice)
-        assertEquals("Lisa · -100 Credits", hostedSummaryLine(active))
+        assertEquals("", hostedBalanceDuration(active))
 
         val activeWithVoice = signedInPaused.copy(enabled = true)
-        assertEquals("Tim · 1000 Credits · 约 90 分钟", hostedSummaryLine(activeWithVoice))
-        assertEquals("Tim · 10 Credits", hostedSummaryLine(activeWithVoice.copy(credits = 10L)))
+        assertEquals("约 90 分钟", hostedBalanceDuration(activeWithVoice))
+        assertEquals("", hostedBalanceDuration(activeWithVoice.copy(credits = 10L)))
     }
 
     @Test

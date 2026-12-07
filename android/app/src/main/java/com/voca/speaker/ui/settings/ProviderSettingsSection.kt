@@ -563,6 +563,7 @@ internal fun PickerRow(
     label: String,
     value: String,
     spec: MenuSpec,
+    startPadding: androidx.compose.ui.unit.Dp = 44.dp,
     onOpen: () -> Unit = {},
     onPick: (String) -> Unit,
 ) {
@@ -579,7 +580,7 @@ internal fun PickerRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(OptionRowHeight)
-                    .padding(start = 44.dp, end = CardInset),
+                    .padding(start = startPadding, end = CardInset),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(label, style = Type.captionInk4)

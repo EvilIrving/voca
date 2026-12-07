@@ -94,6 +94,7 @@ fun SettingsScreen(
     onLoadModels: (String) -> Unit,
     hostedBusy: Boolean = false,
     hostedActions: HostedActions = HostedActions(),
+    trialTopupAvailable: Boolean = true,
     overlay: OverlayController? = null,
     otpCooldownSec: Int = 0,
     isOnline: Boolean = true,
@@ -139,13 +140,14 @@ fun SettingsScreen(
                 .padding(horizontal = Spacing.screen),
             verticalArrangement = Arrangement.spacedBy(Spacing.cardInner),
         ) {
-            Group("托管服务") {
+            Group("账号") {
                 HostedCard(
                     hosted = settings.hosted,
                     open = hostedOpen,
                     busy = hostedBusy,
                     otpCooldownSec = otpCooldownSec,
                     isOnline = isOnline,
+                    trialTopupAvailable = trialTopupAvailable,
                     onToggleOpen = {
                         val next = !hostedOpen
                         hostedOpen = next

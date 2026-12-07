@@ -81,10 +81,16 @@ data class AuthReply(
     val account: HostedAccount,
 )
 
+enum class TopupPack(val wire: String) {
+    Trial("trial"),
+    Standard("standard"),
+}
+
 data class AccountSnapshot(
     val account: HostedAccount,
     val voices: List<VoiceOption>,
     val topupCanPurchase: Boolean = true,
+    val topupTrialEnabled: Boolean = false,
 )
 
 data class RedeemReply(
@@ -167,20 +173,34 @@ class HostedAccountClient(
             } else {
                 true
             }
-            AccountSnapshot(account = account, voices = voices, topupCanPurchase = topupCanPurchase)
+            val topupTrialEnabled = if (topupObj != null) {
+                (topupObj.boolField("enabled") ?: false) &&
+                    (topupObj.boolField("trial_enabled") ?: false) &&
+                    (topupObj.boolField("trial_can_purchase") ?: false)
+            } else {
+                false
+            }
+            AccountSnapshot(
+                account = account,
+                voices = voices,
+                topupCanPurchase = topupCanPurchase,
+                topupTrialEnabled = topupTrialEnabled,
+            )
         }
     }
 
     suspend fun createTopupCheckout(
         baseUrl: String,
         token: String,
+        pack: TopupPack = TopupPack.Standard,
     ): HostedResult<TopupCheckoutReply> {
         val url = HostedHttp.endpoint(baseUrl, "/v1/billing/aichashou/checkout")
             ?: return HostedResult.Failed("invalid_url", ProviderFault.HOSTED_ACCOUNT_UNAVAILABLE)
+        val body = buildJsonObject { put("pack", pack.wire) }.toString()
         val request = Request.Builder()
             .url(url)
             .bearer(token)
-            .post(VocaNet.EMPTY_BODY)
+            .post(body.toRequestBody(VocaNet.JSON_MEDIA_TYPE))
             .build()
         return executeJson(request, authToken = token) { root ->
             val purchaseUrl = root.stringField("purchase_url")?.trim().orEmpty()
@@ -354,6 +374,7 @@ internal fun classifyAccountFault(status: Int, code: String): String = when {
     code == "code_exhausted" || status == 410 -> "兑换码已失效或已被领完"
     code == "topup_unconfigured" -> "在线充值暂未开启"
     code == "topup_unavailable" -> "充值服务暂时不可用，请稍后重试"
+    code == "invalid_pack" -> "充值套餐暂不可用"
     code == "quota_exhausted" || status == 402 -> ProviderFault.Quota
     code == "rate_limited" || status == 429 -> "请求过于频繁，请稍后重试"
     code == "unauthorized" || status == 401 -> ProviderFault.HOSTED_SESSION_EXPIRED

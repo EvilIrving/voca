@@ -122,13 +122,13 @@ fun VocaRoot(
     val hostedBusy by vm.hostedBusy.collectAsStateWithLifecycle()
     val otpCooldownSec by vm.otpCooldownSec.collectAsStateWithLifecycle()
     val pendingTopupUrl by vm.pendingTopupUrl.collectAsStateWithLifecycle()
+    val trialTopupAvailable by vm.trialTopupAvailable.collectAsStateWithLifecycle()
     val isOnline by vm.isOnline.collectAsStateWithLifecycle()
     val remoteConfig by vm.remoteConfig.collectAsStateWithLifecycle()
     val hostedActions = remember(vm) {
         HostedActions(
             onSendOtp = vm::sendHostedOtp,
             onVerifyOtp = vm::verifyHostedOtp,
-            onRefresh = { vm.refreshHostedAccount() },
             onTopup = vm::requestHostedTopup,
             onRedeem = vm::redeemHostedCode,
             onToggleEnabled = vm::toggleHostedEnabled,
@@ -237,7 +237,7 @@ fun VocaRoot(
         // 设置页里的打卡热力图读收段记录，和抽屉用的是同一份加载；已登录托管账号顺带同步一次额度。
         if (router.current == VocaRoute.Settings) {
             vm.loadSessions()
-            if (settings.hosted.signedIn) vm.refreshHostedAccount(silent = true)
+            if (settings.hosted.signedIn) vm.refreshHostedAccount()
         }
     }
 
@@ -447,6 +447,7 @@ fun VocaRoot(
                 onLoadModels = vm::loadModels,
                 hostedBusy = hostedBusy,
                 hostedActions = hostedActions,
+                trialTopupAvailable = trialTopupAvailable,
                 overlay = overlayController,
                 otpCooldownSec = otpCooldownSec,
                 isOnline = isOnline,

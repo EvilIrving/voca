@@ -4,6 +4,7 @@ import com.voca.speaker.BuildConfig
 import com.voca.speaker.data.ProviderFault
 import com.voca.speaker.data.hosted.HostedAccountClient
 import com.voca.speaker.data.hosted.HostedResult
+import com.voca.speaker.data.hosted.TopupPack
 import com.voca.speaker.data.net.VocaNet
 import com.voca.speaker.data.settings.SettingsStore
 import com.voca.speaker.domain.HostedVoiceCatalog
@@ -38,6 +39,9 @@ class HostedAccountController(
 
     private val _pendingTopupUrl = MutableStateFlow<String?>(null)
     val pendingTopupUrl: StateFlow<String?> = _pendingTopupUrl.asStateFlow()
+
+    private val _trialTopupAvailable = MutableStateFlow(true)
+    val trialTopupAvailable: StateFlow<Boolean> = _trialTopupAvailable.asStateFlow()
 
     private val sessionLock = Any()
     private val cooldownLock = Any()
@@ -119,40 +123,35 @@ class HostedAccountController(
                         }
                     }
                     onHostedActivated?.invoke()
-                    showNotice(
-                        if (reply.isNew) "已登录，赠送 ${reply.account.credits} Credits" else "已登录托管服务",
-                    )
+                    if (reply.isNew) {
+                        showNotice("赠送 ${reply.account.credits} Credits")
+                    }
+                    refreshAccount()
                 }
                 is HostedResult.Failed -> showNotice(res.notice)
             }
         }
     }
 
-    fun refreshAccount(silent: Boolean = false) {
+    /** 后台静默同步账号余额与可用充值档位，不在界面提供手动刷新按钮或多余「已同步」提示。 */
+    fun refreshAccount() {
         val hosted = settingsStore.settings.value.hosted
         if (!hosted.signedIn) return
         if (hosted.isExpired(nowMs())) {
-            val cleared = clearSessionIfTokenMatches(hosted.sessionToken)
-            if (cleared && !silent) {
-                showNotice(ProviderFault.HOSTED_SESSION_EXPIRED)
-            }
+            clearSessionIfTokenMatches(hosted.sessionToken)
             return
         }
         val tokenSnapshot = hosted.sessionToken
         val baseUrl = hosted.normalizedBaseUrl
-        if (silent) {
-            scope.launch { performRefresh(baseUrl, tokenSnapshot, silent = true) }
-        } else {
-            launchBusy { performRefresh(baseUrl, tokenSnapshot, silent = false) }
-        }
+        scope.launch { performRefresh(baseUrl, tokenSnapshot) }
     }
 
-    /** 请求一次性充值链接，拉起支付宝或支付页面，并标记切回前台后自动复查额度。 */
-    fun requestTopup() {
+    /** 请求一次性充值链接，拉起对应档位的支付宝收银台，并标记切回前台后自动复查额度。 */
+    fun requestTopup(pack: TopupPack = TopupPack.Standard) {
         if (_busy.value) return
         val hosted = settingsStore.settings.value.hosted
         if (!hosted.signedIn) {
-            showNotice("请先登录托管账号")
+            showNotice("请先登录账号")
             return
         }
         if (hosted.isExpired(nowMs())) {
@@ -165,7 +164,7 @@ class HostedAccountController(
         val baseUrl = hosted.normalizedBaseUrl
         val previousCredits = hosted.credits
         launchBusy {
-            when (val res = hostedClient.createTopupCheckout(baseUrl, tokenSnapshot)) {
+            when (val res = hostedClient.createTopupCheckout(baseUrl, tokenSnapshot, pack)) {
                 is HostedResult.Ok -> {
                     val reply = res.value
                     synchronized(sessionLock) {
@@ -211,7 +210,6 @@ class HostedAccountController(
             performRefresh(
                 baseUrl = baseUrl,
                 tokenSnapshot = tokenSnapshot,
-                silent = true,
                 topupBaselineCredits = if (notifyDelta) baseline else null,
             )
         }
@@ -354,7 +352,6 @@ class HostedAccountController(
     private suspend fun performRefresh(
         baseUrl: String,
         tokenSnapshot: String,
-        silent: Boolean,
         topupBaselineCredits: Long? = null,
     ) {
         when (val res = hostedClient.fetchAccount(baseUrl, tokenSnapshot)) {
@@ -362,6 +359,7 @@ class HostedAccountController(
                 val snapshot = res.value
                 val account = snapshot.account
                 val remoteVoices = snapshot.voices
+                _trialTopupAvailable.value = snapshot.topupTrialEnabled
                 synchronized(sessionLock) {
                     settingsStore.update { current ->
                         if (current.hosted.sessionToken != tokenSnapshot) return@update current
@@ -379,9 +377,8 @@ class HostedAccountController(
                     }
                 }
                 val added = topupBaselineCredits?.let { account.credits - it } ?: 0L
-                when {
-                    added > 0L -> showNotice("已到账 $added Credits")
-                    !silent -> showNotice("额度已更新")
+                if (added > 0L) {
+                    showNotice("已到账 $added Credits")
                 }
             }
             is HostedResult.Failed -> {
@@ -389,8 +386,6 @@ class HostedAccountController(
                     if (clearSessionIfTokenMatches(tokenSnapshot)) {
                         showNotice(res.notice)
                     }
-                } else if (!silent) {
-                    showNotice(res.notice)
                 }
             }
         }

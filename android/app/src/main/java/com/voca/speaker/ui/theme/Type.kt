@@ -108,6 +108,7 @@ object Type {
         color = Palette.ink3,
     )
     val monoLarge = mono.copy(fontSize = 26.sp, lineHeight = 30.sp, color = Palette.ink)
+    val monoBalance = mono.copy(fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium, color = Palette.ink)
     val monoScore = mono.copy(fontSize = 15.sp, lineHeight = 18.sp, color = Palette.ink2)
 
     // 界面上反复出现的颜色与字号组合在这里定成常量：组合期不再逐处 copy 新建 TextStyle。

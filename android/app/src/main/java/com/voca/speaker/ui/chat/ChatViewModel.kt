@@ -21,6 +21,7 @@ import com.voca.speaker.data.UpdateCheckResult
 import com.voca.speaker.data.analysis.DialogueMessage
 import com.voca.speaker.data.analysis.DialogueOutcome
 import com.voca.speaker.data.analysis.TextProvider
+import com.voca.speaker.data.hosted.TopupPack
 import com.voca.speaker.data.net.VocaNet
 import com.voca.speaker.data.speech.RecordedAudio
 import com.voca.speaker.data.speech.TranscribeOutcome
@@ -149,6 +150,7 @@ class ChatViewModel @JvmOverloads constructor(
     val hostedBusy: StateFlow<Boolean> = hostedAccount.busy
     val otpCooldownSec: StateFlow<Int> = hostedAccount.otpCooldownSec
     val pendingTopupUrl: StateFlow<String?> = hostedAccount.pendingTopupUrl
+    val trialTopupAvailable: StateFlow<Boolean> = hostedAccount.trialTopupAvailable
     val isOnline: StateFlow<Boolean> = container.networkMonitor.isOnline
     val sessions: StateFlow<List<SessionRecord>> = segmentController.sessions
     val checkIn: StateFlow<CheckInWeeks> = segmentController.checkIn
@@ -906,8 +908,8 @@ class ChatViewModel @JvmOverloads constructor(
 
     fun sendHostedOtp(email: String) = hostedAccount.sendEmailOtp(email)
     fun verifyHostedOtp(email: String, code: String) = hostedAccount.verifyEmailOtp(email, code)
-    fun refreshHostedAccount(silent: Boolean = false) = hostedAccount.refreshAccount(silent)
-    fun requestHostedTopup() = hostedAccount.requestTopup()
+    fun refreshHostedAccount() = hostedAccount.refreshAccount()
+    fun requestHostedTopup(pack: TopupPack = TopupPack.Standard) = hostedAccount.requestTopup(pack)
     fun consumePendingTopupUrl(url: String) = hostedAccount.consumePendingTopupUrl(url)
     fun onHostedForegroundResume() = hostedAccount.onForegroundResume()
     fun redeemHostedCode(code: String) = hostedAccount.redeemCode(code)

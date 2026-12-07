@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.voca.speaker.data.ProviderFault
 import com.voca.speaker.data.hosted.HostedAccountClient
+import com.voca.speaker.data.hosted.TopupPack
 import com.voca.speaker.data.net.VocaNet
 import com.voca.speaker.data.settings.SettingsStore
 import com.voca.speaker.domain.HostedSettings
@@ -174,7 +175,12 @@ class HostedAccountControllerTest {
                     "/v1/auth/email/verify" -> jsonResponse(
                         req,
                         200,
-                        """{"token":"voca_tok_live","expires_at":1893456000,"is_new":true,"account":{"id":"u1","email":"u@example.com","credits":80}}""",
+                        """{"token":"voca_tok_live","expires_at":1893456000,"is_new":true,"account":{"id":"u1","email":"u@example.com","credits":200}}""",
+                    )
+                    "/v1/account/me" -> jsonResponse(
+                        req,
+                        200,
+                        """{"account":{"id":"u1","email":"u@example.com","credits":200},"topup":{"enabled":true,"can_purchase":true,"trial_enabled":true,"trial_can_purchase":true}}""",
                     )
                     else -> jsonResponse(req, 404, """{"error":{"code":"not_found"}}""")
                 }
@@ -195,11 +201,11 @@ class HostedAccountControllerTest {
         assertTrue(hosted.signedIn)
         assertEquals("voca_tok_live", hosted.sessionToken)
         assertEquals("u@example.com", hosted.email)
-        assertEquals(80L, hosted.credits)
+        assertEquals(200L, hosted.credits)
         assertEquals(1_893_456_000_000L, hosted.expiresAt)
         assertEquals(0, controller.otpCooldownSec.value)
         assertEquals(1, activated.get())
-        assertEquals("已登录，赠送 80 Credits", notices.last())
+        assertEquals("赠送 200 Credits", notices.last())
 
         // 重建 SettingsStore 验证 expiresAt 已真实落盘。
         val reloaded = SettingsStore(prefs).settings.value.hosted
@@ -219,19 +225,17 @@ class HostedAccountControllerTest {
         )
 
         seedSignedIn(token = "tok-expired", expiresAt = 2_000_000L)
-        controller.refreshAccount(silent = false)
+        controller.refreshAccount()
 
         assertEquals(0, calls.get())
         assertFalse(settingsStore.settings.value.hosted.signedIn)
         assertFalse(settingsStore.settings.value.hosted.enabled)
         assertNull(settingsStore.settings.value.hosted.expiresAt)
-        assertEquals(listOf(ProviderFault.HOSTED_SESSION_EXPIRED), notices.toList())
+        assertTrue(notices.isEmpty())
 
-        // 静默刷新遇到本地过期同样立刻清空，但不弹出提示打扰用户。
-        notices.clear()
         seedSignedIn(token = "tok-expired-2", expiresAt = 1_500_000L)
         now = 2_500_000L
-        controller.refreshAccount(silent = true)
+        controller.refreshAccount()
 
         assertEquals(0, calls.get())
         assertFalse(settingsStore.settings.value.hosted.signedIn)
@@ -249,7 +253,7 @@ class HostedAccountControllerTest {
                     jsonResponse(
                         req,
                         200,
-                        """{"account":{"id":"u1","email":"fresh@example.com","credits":640},"voices":[{"id":"multi_male_tim_v3_uranus_bigtts","name":"Tim","style":"口语"}]}""",
+                        """{"account":{"id":"u1","email":"fresh@example.com","credits":640},"voices":[{"id":"multi_male_tim_v3_uranus_bigtts","name":"Tim","style":"口语"}],"topup":{"enabled":true,"can_purchase":true,"trial_enabled":true,"trial_can_purchase":true}}""",
                     )
                 }
             },
@@ -257,18 +261,19 @@ class HostedAccountControllerTest {
         )
 
         seedSignedIn(token = "tok-ok", voice = "unknown_legacy_voice", expiresAt = 5_000_000L)
-        controller.refreshAccount(silent = false)
-        awaitUntil { !controller.busy.value }
+        controller.refreshAccount()
+        awaitUntil { settingsStore.settings.value.hosted.credits == 640L }
 
         val synced = settingsStore.settings.value.hosted
         assertEquals("fresh@example.com", synced.email)
         assertEquals(640L, synced.credits)
         assertEquals("multi_male_tim_v3_uranus_bigtts", synced.voice)
-        assertEquals(listOf("额度已更新"), notices.toList())
+        assertTrue(controller.trialTopupAvailable.value)
+        assertTrue("后台自动同步不应弹手动刷新提示", notices.isEmpty())
 
         notices.clear()
         return401 = true
-        controller.refreshAccount(silent = true)
+        controller.refreshAccount()
         awaitUntil { !settingsStore.settings.value.hosted.signedIn && notices.isNotEmpty() }
 
         assertFalse(settingsStore.settings.value.hosted.enabled)
@@ -459,37 +464,44 @@ class HostedAccountControllerTest {
 
     @Test
     fun requestTopupEmitsAlipayOrHttpsUrlAndResumeRefreshesDelta() = runBlocking {
-        var remoteCredits = 80L
+        var remoteCredits = 200L
+        val checkoutBodies = CopyOnWriteArrayList<String>()
         val client = fakeClient { req ->
             when (req.url.encodedPath) {
-                "/v1/billing/aichashou/checkout" -> jsonResponse(
-                    req,
-                    200,
-                    """{"purchase_url":"alipays://platformapi/startapp?saId=10000007","environment":"sandbox","credits":$remoteCredits}""",
-                )
+                "/v1/billing/aichashou/checkout" -> {
+                    val buf = okio.Buffer()
+                    req.body?.writeTo(buf)
+                    checkoutBodies.add(buf.readUtf8())
+                    jsonResponse(
+                        req,
+                        200,
+                        """{"purchase_url":"alipays://platformapi/startapp?saId=10000007","environment":"sandbox","credits":$remoteCredits}""",
+                    )
+                }
                 "/v1/account/me" -> jsonResponse(
                     req,
                     200,
-                    """{"account":{"id":"usr_1","email":"user@example.com","credits":$remoteCredits},"voices":[]}""",
+                    """{"account":{"id":"usr_1","email":"user@example.com","credits":$remoteCredits},"voices":[],"topup":{"enabled":true,"can_purchase":true,"trial_enabled":true,"trial_can_purchase":true}}""",
                 )
                 else -> jsonResponse(req, 404, """{"error":{"code":"not_found"}}""")
             }
         }
-        seedSignedIn(token = "tok-topup", credits = 80L, enabled = true)
+        seedSignedIn(token = "tok-topup", credits = 200L, enabled = true)
         val controller = newController(client)
 
-        controller.requestTopup()
+        controller.requestTopup(TopupPack.Trial)
         awaitUntil { controller.pendingTopupUrl.value != null && !controller.busy.value }
         val url = controller.pendingTopupUrl.value
         assertEquals("alipays://platformapi/startapp?saId=10000007", url)
+        assertTrue(checkoutBodies.last().contains("\"trial\""))
         controller.consumePendingTopupUrl(url!!)
         assertEquals(null, controller.pendingTopupUrl.value)
 
-        // Simulate completed payment on 爱猹收 and return to foreground.
-        remoteCredits = 3080L
+        // Simulate completed 0.90 RMB trial payment on 爱猹收 and return to foreground.
+        remoteCredits = 350L
         controller.onForegroundResume()
-        awaitUntil { settingsStore.settings.value.hosted.credits == 3080L }
-        assertEquals(listOf("已到账 3000 Credits"), notices.toList())
+        awaitUntil { settingsStore.settings.value.hosted.credits == 350L }
+        assertEquals(listOf("已到账 150 Credits"), notices.toList())
     }
 
     @Test

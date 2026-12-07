@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -26,17 +25,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.voca.speaker.R
+import com.voca.speaker.data.hosted.TopupPack
 import com.voca.speaker.domain.HostedSettings
 import com.voca.speaker.domain.HostedVoiceCatalog
 import com.voca.speaker.domain.LegalContent
@@ -51,12 +52,11 @@ import com.voca.speaker.ui.theme.Radius
 import com.voca.speaker.ui.theme.Spacing
 import com.voca.speaker.ui.theme.Type
 
-/** 托管服务卡片动作集合：保持 SettingsScreen 参数紧凑，不把八个回调平铺在签名里。 */
+/** 账号与托管额度动作集合：保持 SettingsScreen 参数紧凑，不含手动刷新等冗余入口。 */
 data class HostedActions(
     val onSendOtp: (email: String) -> Unit = {},
     val onVerifyOtp: (email: String, code: String) -> Unit = { _, _ -> },
-    val onRefresh: () -> Unit = {},
-    val onTopup: () -> Unit = {},
+    val onTopup: (TopupPack) -> Unit = {},
     val onRedeem: (code: String) -> Unit = {},
     val onToggleEnabled: (Boolean) -> Unit = {},
     val onSelectVoice: (String) -> Unit = {},
@@ -64,22 +64,14 @@ data class HostedActions(
     val onDeleteAccount: () -> Unit = {},
 )
 
-internal fun hostedSummaryLine(hosted: HostedSettings): String = when {
-    !hosted.signedIn -> "未登录"
-    hosted.ready -> {
-        val voice = HostedVoiceCatalog.displayName(hosted.resolvedVoice)
-        if (hosted.estimatedMinutes > 0) {
-            "$voice · ${hosted.credits} Credits · 约 ${hosted.estimatedMinutes} 分钟"
-        } else {
-            "$voice · ${hosted.credits} Credits"
-        }
-    }
-    hosted.estimatedMinutes > 0 ->
-        "${hosted.email} · ${hosted.credits} Credits · 约 ${hosted.estimatedMinutes} 分钟"
-    else -> "${hosted.email} · ${hosted.credits} Credits"
-}
+internal fun hostedBalanceDuration(hosted: HostedSettings): String =
+    if (hosted.estimatedMinutes > 0L) "约 ${hosted.estimatedMinutes} 分钟" else ""
 
-/** 托管服务卡片：收起占单行，展开按未登录/已登录分态，不写解释性副标题。 */
+/**
+ * 顶部账号卡：未登录时收成单行入口不打扰自带密钥用户；登录后直接展示余额、模式切换、
+ * 双商品自然衔接的补充额度入口（体验口语 ¥0.90 与标准额度包 ¥10 起）与音色，
+ * 不写说明性副标题、「已登录 / 已同步」状态字样，也不提供手动刷新按钮。
+ */
 @Composable
 internal fun HostedCard(
     hosted: HostedSettings,
@@ -87,65 +79,44 @@ internal fun HostedCard(
     busy: Boolean,
     otpCooldownSec: Int,
     isOnline: Boolean,
+    trialTopupAvailable: Boolean,
     onToggleOpen: () -> Unit,
     actions: HostedActions,
     overlay: OverlayController?,
     onNotice: ((String) -> Unit)? = null,
 ) {
     SettingsCard {
-        Pressable(modifier = Modifier.fillMaxWidth(), onClick = onToggleOpen) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(ConfigRowHeight)
-                    .padding(horizontal = CardInset),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Radio(on = hosted.ready)
-                Spacer(Modifier.width(Spacing.block))
-                Column(Modifier.weight(1f)) {
+        if (!hosted.signedIn) {
+            Pressable(modifier = Modifier.fillMaxWidth(), onClick = onToggleOpen) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(ConfigRowHeight)
+                        .padding(horizontal = CardInset),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
-                        text = "Voca 托管服务",
-                        style = if (hosted.ready || open) Type.uiStrong else Type.uiStrongInk3,
+                        text = "Voca 账号",
+                        style = Type.uiStrong,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
+                    Spacer(Modifier.width(Spacing.block))
                     Text(
-                        text = hostedSummaryLine(hosted),
-                        style = if (open) Type.clockClay else Type.clockInk4,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        text = if (!isOnline) "离线" else "登录",
+                        style = if (!isOnline) Type.captionDanger else Type.captionClay,
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Icon(
+                        imageVector = if (open) FluentIcons.ChevUp else FluentIcons.ChevDown,
+                        contentDescription = null,
+                        modifier = Modifier.size(12.dp),
+                        tint = if (open) Palette.clayDeep else Palette.ink4,
                     )
                 }
-                Spacer(Modifier.width(Spacing.block))
-                if (hosted.ready && isOnline) {
-                    Box(Modifier.size(5.dp).background(Palette.clay, CircleShape))
-                    Spacer(Modifier.width(5.dp))
-                }
-                Text(
-                    text = when {
-                        !isOnline -> "离线"
-                        hosted.ready -> "已启用"
-                        hosted.signedIn -> "已登录"
-                        else -> "未登录"
-                    },
-                    style = when {
-                        !isOnline -> Type.captionDanger
-                        hosted.signedIn -> Type.captionInk2
-                        else -> Type.captionInk4
-                    },
-                )
-                Spacer(Modifier.width(4.dp))
-                Icon(
-                    imageVector = if (open) FluentIcons.ChevUp else FluentIcons.ChevDown,
-                    contentDescription = null,
-                    modifier = Modifier.size(12.dp),
-                    tint = if (open) Palette.clayDeep else Palette.ink4,
-                )
             }
-        }
-        if (open) {
-            if (!hosted.signedIn) {
+            if (open) {
                 HostedSignInForm(
                     hosted = hosted,
                     busy = busy,
@@ -154,49 +125,51 @@ internal fun HostedCard(
                     overlay = overlay,
                     onNotice = onNotice,
                 )
-            } else {
-                HostedSignedInDetail(
-                    hosted = hosted,
-                    busy = busy,
-                    actions = actions,
-                    onRequestRedeem = {
-                        overlay?.show(
-                            VocaModal.TextEditor(
-                                title = "兑换码",
-                                initialText = "",
-                                placeholder = "输入兑换码",
-                                singleLine = true,
-                                confirmLabel = "兑换",
-                                onConfirm = { code -> actions.onRedeem(code.trim()) },
+            }
+        } else {
+            HostedSignedInDetail(
+                hosted = hosted,
+                busy = busy,
+                isOnline = isOnline,
+                trialTopupAvailable = trialTopupAvailable,
+                actions = actions,
+                onRequestRedeem = {
+                    overlay?.show(
+                        VocaModal.TextEditor(
+                            title = "兑换码",
+                            initialText = "",
+                            placeholder = "输入兑换码",
+                            singleLine = true,
+                            confirmLabel = "兑换",
+                            onConfirm = { code -> actions.onRedeem(code.trim()) },
+                        ),
+                    )
+                },
+                onRequestDelete = {
+                    val body = buildString {
+                        if (hosted.email.isNotBlank()) {
+                            append(hosted.email)
+                            append('\n')
+                        }
+                        append("删除后剩余 ${hosted.credits} Credits 清零且不可恢复，本机对话与生词保留。")
+                    }
+                    overlay?.let { controller ->
+                        controller.show(
+                            VocaModal.Confirm(
+                                title = "删除账号",
+                                body = body,
+                                confirmLabel = "删除",
+                                destructive = true,
+                                busy = busy,
+                                onConfirm = {
+                                    controller.dismiss()
+                                    actions.onDeleteAccount()
+                                },
                             ),
                         )
-                    },
-                    onRequestDelete = {
-                        val body = buildString {
-                            if (hosted.email.isNotBlank()) {
-                                append(hosted.email)
-                                append('\n')
-                            }
-                            append("删除后剩余 ${hosted.credits} Credits 清零且不可恢复，本机对话与生词保留。")
-                        }
-                        overlay?.let { controller ->
-                            controller.show(
-                                VocaModal.Confirm(
-                                    title = "删除账号",
-                                    body = body,
-                                    confirmLabel = "删除",
-                                    destructive = true,
-                                    busy = busy,
-                                    onConfirm = {
-                                        controller.dismiss()
-                                        actions.onDeleteAccount()
-                                    },
-                                ),
-                            )
-                        }
-                    },
-                )
-            }
+                    }
+                },
+            )
         }
     }
 }
@@ -366,141 +339,81 @@ private fun ConsentCheckBox(checked: Boolean) {
 private fun HostedSignedInDetail(
     hosted: HostedSettings,
     busy: Boolean,
+    isOnline: Boolean,
+    trialTopupAvailable: Boolean,
     actions: HostedActions,
     onRequestRedeem: () -> Unit,
     onRequestDelete: () -> Unit,
 ) {
-    if (hosted.email.isNotBlank()) {
+    val duration = hostedBalanceDuration(hosted)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = CardInset, vertical = 14.dp),
+    ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(OptionRowHeight)
-                .padding(start = 44.dp, end = CardInset),
-            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Bottom,
         ) {
-            Text("账号", style = Type.captionInk4)
-            Spacer(Modifier.width(Spacing.block))
+            Text(
+                text = "${hosted.credits} Credits",
+                style = Type.monoBalance,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (!isOnline) {
+                Spacer(Modifier.width(8.dp))
+                Text("离线", style = Type.captionDanger)
+            } else if (duration.isNotEmpty()) {
+                Spacer(Modifier.width(8.dp))
+                Text(duration, style = Type.clockInk4)
+            }
+        }
+        if (hosted.email.isNotBlank()) {
+            Spacer(Modifier.height(4.dp))
             Text(
                 text = hosted.email,
                 style = Type.clockInk4,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-                textAlign = TextAlign.End,
             )
         }
-    }
-    PickerRow(
-        label = "音色",
-        value = HostedVoiceCatalog.displayName(hosted.resolvedVoice),
-        spec = hostedVoiceMenu(hosted.resolvedVoice),
-        onPick = actions.onSelectVoice,
-    )
-    FormBody {
-        PaymentMethodField(
+        Spacer(Modifier.height(12.dp))
+        ServiceModeToggle(
+            hostedEnabled = hosted.enabled,
             enabled = !busy,
-            onOpenRedeem = onRequestRedeem,
+            onSelect = actions.onToggleEnabled,
         )
-        if (hosted.enabled) {
-            VocaButton(
-                label = "充值 Credits",
-                onClick = actions.onTopup,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(OptionRowHeight),
-                style = VocaButtonStyle.Primary,
-                busy = busy,
-            )
-            VocaButton(
-                label = "切回自带密钥",
-                onClick = { actions.onToggleEnabled(false) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(OptionRowHeight),
-                style = VocaButtonStyle.Secondary,
-                busy = busy,
-            )
-        } else {
-            VocaButton(
-                label = "启用托管",
-                onClick = { actions.onToggleEnabled(true) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(OptionRowHeight),
-                style = VocaButtonStyle.Primary,
-                busy = busy,
-            )
-            VocaButton(
-                label = "充值 Credits",
-                onClick = actions.onTopup,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(OptionRowHeight),
-                style = VocaButtonStyle.Secondary,
-                busy = busy,
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Pressable(
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(Radius.pill),
-                resting = Palette.tint,
-                enabled = !busy,
-                onClick = actions.onRefresh,
-            ) {
-                Box(Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.Center) {
-                    Text("刷新", style = Type.captionInk2)
-                }
-            }
-            Pressable(
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(Radius.pill),
-                resting = Palette.tint,
-                enabled = !busy,
-                onClick = actions.onLogout,
-            ) {
-                Box(Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.Center) {
-                    Text("退出", style = Type.captionInk2)
-                }
-            }
-            Pressable(
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(Radius.pill),
-                resting = Palette.tint,
-                enabled = !busy,
-                onClick = onRequestDelete,
-            ) {
-                Box(Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.Center) {
-                    Text("删除账号", style = Type.captionDanger)
-                }
-            }
-        }
     }
-}
 
-/** 支付方式只读选卡：承接支付宝 AI 付官方标与 Voca 羊皮纸视觉体系，右上角保留兑换码次级入口。 */
-@Composable
-private fun PaymentMethodField(
-    enabled: Boolean,
-    onOpenRedeem: () -> Unit,
-) {
-    val cardShape = RoundedCornerShape(Radius.control)
-    Column {
+    CardDivider()
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = CardInset, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("支付方式", style = Type.captionInk3)
+            Text("补充额度", style = Type.captionInk3)
+            Spacer(Modifier.width(8.dp))
+            Image(
+                painter = painterResource(R.drawable.ic_alipay_aipay),
+                contentDescription = "支付宝 AI 付",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.height(14.dp),
+            )
             Spacer(Modifier.weight(1f))
             Pressable(
                 modifier = Modifier.semantics { role = Role.Button },
                 shape = RoundedCornerShape(Radius.chip),
                 pressing = Palette.clayTint,
-                enabled = enabled,
-                onClick = onOpenRedeem,
+                enabled = !busy,
+                onClick = onRequestRedeem,
             ) {
                 Text(
                     text = "兑换码",
@@ -509,34 +422,217 @@ private fun PaymentMethodField(
                 )
             }
         }
-        Spacer(Modifier.height(4.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(OptionRowHeight)
-                .clip(cardShape)
-                .background(Palette.paper)
-                .border(1.dp, Palette.hairStrong, cardShape)
-                .padding(horizontal = Spacing.block),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Radio(on = true)
-            Spacer(Modifier.width(10.dp))
-            Image(
-                painter = painterResource(R.drawable.ic_alipay_aipay),
-                contentDescription = "支付宝 AI 付",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.height(17.dp),
+        if (trialTopupAvailable) {
+            TopupTierRow(
+                title = "体验口语",
+                creditsText = "150 Credits · 约 13 分钟",
+                priceText = "¥0.90",
+                featured = true,
+                enabled = !busy,
+                onClick = { actions.onTopup(TopupPack.Trial) },
             )
-            Spacer(Modifier.weight(1f))
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(Radius.pill))
-                    .background(Palette.clayTint)
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
-            ) {
-                Text("已选择", style = Type.captionClay)
+        }
+        TopupTierRow(
+            title = "标准额度包",
+            creditsText = "1,000 / 3,000 / 10,000 Credits",
+            priceText = "¥10 起",
+            featured = false,
+            enabled = !busy,
+            onClick = { actions.onTopup(TopupPack.Standard) },
+        )
+    }
+
+    CardDivider()
+
+    PickerRow(
+        label = "音色",
+        value = HostedVoiceCatalog.displayName(hosted.resolvedVoice),
+        spec = hostedVoiceMenu(hosted.resolvedVoice),
+        startPadding = CardInset,
+        onPick = actions.onSelectVoice,
+    )
+
+    CardDivider()
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(44.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Pressable(
+            modifier = Modifier
+                .weight(1f)
+                .semantics { role = Role.Button },
+            enabled = !busy,
+            onClick = actions.onLogout,
+        ) {
+            Box(Modifier.fillMaxWidth().height(44.dp), contentAlignment = Alignment.Center) {
+                Text("退出", style = Type.captionInk2)
+            }
+        }
+        Box(
+            modifier = Modifier
+                .width(1.dp)
+                .height(18.dp)
+                .background(Palette.hairSoft),
+        )
+        Pressable(
+            modifier = Modifier
+                .weight(1f)
+                .semantics { role = Role.Button },
+            enabled = !busy,
+            onClick = onRequestDelete,
+        ) {
+            Box(Modifier.fillMaxWidth().height(44.dp), contentAlignment = Alignment.Center) {
+                Text("删除账号", style = Type.captionDanger)
             }
         }
     }
+}
+
+/** 二选一模式槽：直接切换官方托管与自带密钥，避免整行大按钮割裂账号卡片结构。 */
+@Composable
+private fun ServiceModeToggle(
+    hostedEnabled: Boolean,
+    enabled: Boolean,
+    onSelect: (Boolean) -> Unit,
+) {
+    val trackShape = RoundedCornerShape(Radius.drawerRow)
+    val thumbShape = RoundedCornerShape(Radius.chip)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(36.dp)
+            .clip(trackShape)
+            .background(Palette.tint)
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        ModeOption(
+            label = "官方托管",
+            active = hostedEnabled,
+            enabled = enabled,
+            shape = thumbShape,
+            modifier = Modifier.weight(1f),
+            onClick = { if (!hostedEnabled) onSelect(true) },
+        )
+        ModeOption(
+            label = "自带密钥",
+            active = !hostedEnabled,
+            enabled = enabled,
+            shape = thumbShape,
+            modifier = Modifier.weight(1f),
+            onClick = { if (hostedEnabled) onSelect(false) },
+        )
+    }
+}
+
+@Composable
+private fun ModeOption(
+    label: String,
+    active: Boolean,
+    enabled: Boolean,
+    shape: RoundedCornerShape,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Pressable(
+        modifier = modifier.semantics {
+            role = Role.Tab
+            selected = active
+        },
+        shape = shape,
+        resting = if (active) Palette.card else Color.Transparent,
+        pressing = if (active) Palette.card else Palette.hairSoft,
+        enabled = enabled,
+        onClick = onClick,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(30.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = label,
+                style = if (active) Type.captionInk2 else Type.captionInk4,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/** 补充额度行：将体验档与标准多档自然排成统一商品行，点击直达对应支付宝收银台。 */
+@Composable
+private fun TopupTierRow(
+    title: String,
+    creditsText: String,
+    priceText: String,
+    featured: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(Radius.control)
+    val bg = if (featured) Palette.clayTint else Palette.paper
+    val pressing = if (featured) Palette.clayTintPressed else Palette.tint
+    val stroke = if (featured) Palette.clay else Palette.hairStrong
+    Pressable(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, stroke, shape)
+            .semantics { role = Role.Button },
+        shape = shape,
+        resting = bg,
+        pressing = pressing,
+        enabled = enabled,
+        onClick = onClick,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.block, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = Type.uiStrong,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = creditsText,
+                    style = if (featured) Type.clockClay else Type.clockInk4,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(Spacing.block))
+            Text(
+                text = priceText,
+                style = if (featured) Type.uiStrongClay else Type.uiStrong,
+                maxLines = 1,
+            )
+            Spacer(Modifier.width(4.dp))
+            Icon(
+                imageVector = FluentIcons.ChevRight,
+                contentDescription = null,
+                modifier = Modifier.size(12.dp),
+                tint = if (featured) Palette.clayDeep else Palette.ink4,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CardDivider() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = CardInset)
+            .height(1.dp)
+            .background(Palette.hairSoft),
+    )
 }
