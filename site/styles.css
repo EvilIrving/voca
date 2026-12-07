@@ -1084,15 +1084,15 @@ img {
 /* Pricing Tiers & BYOK Note */
 .pricing-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 20px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
 }
 
 .pricing-card {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 26px 24px 24px;
+  gap: 12px;
+  padding: 22px 20px 20px;
   background-color: var(--voca-bg-card);
   border: 1px solid var(--voca-border-hair);
   border-radius: var(--voca-radius-lg);
@@ -1134,9 +1134,9 @@ img {
 
 .pricing-amount {
   font-family: var(--font-serif-en);
-  font-size: 40px;
+  font-size: 36px;
   font-weight: 500;
-  line-height: 44px;
+  line-height: 40px;
   color: var(--voca-text-primary);
 }
 
@@ -1523,6 +1523,10 @@ img {
 
   .hero-inner {
     gap: 40px;
+  }
+
+  .pricing-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
