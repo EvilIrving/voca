@@ -151,4 +151,26 @@ class TurnFlowTest {
         assertTrue(stopEffects.any { it is TurnEffect.CancelInFlight })
         assertTrue(stopEffects.any { it is TurnEffect.StopPlayback })
     }
+
+    @Test
+    fun `语块盲测空段触发 RequestOpening 直接进入助手开场且不生成伪用户气泡`() {
+        val h = Harness()
+        val openEffects = h.send(TurnEvent.RequestOpening)
+
+        assertEquals(TurnPhase.Responding(userTurnId = null, echoTurnId = "echo-1"), h.state.phase)
+        assertTrue(openEffects.any { it == TurnEffect.RequestReply(null, "echo-1") })
+        assertTrue(h.state.turns.isEmpty())
+
+        h.send(
+            TurnEvent.AssistantDelta("echo-1", "Imagine your week is packed with deadlines. How would you describe it?"),
+            TurnEvent.ReplyComplete("echo-1"),
+        )
+        assertEquals(TurnPhase.Idle, h.state.phase)
+        assertEquals(1, h.state.turns.size)
+        assertEquals(Speaker.Echo, h.state.turns.single().speaker)
+
+        // 已有轮次后再次收到 RequestOpening 静默忽略。
+        val ignored = h.send(TurnEvent.RequestOpening)
+        assertTrue(ignored.isEmpty())
+    }
 }

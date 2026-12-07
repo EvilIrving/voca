@@ -102,8 +102,14 @@ internal fun vocabCards(items: JsonArray?, turnId: String): List<VocabCard> {
             example = example,
             highlight = highlightOf(item.nonBlankStringField("highlight"), word, example),
             repeats = 1,
+            register = normalizeRegister(item.nonBlankStringField("register")),
         )
     }.distinctBy { it.word.lowercase() }
+}
+
+private fun normalizeRegister(raw: String?): String = when (raw?.trim()) {
+    "口语", "中性", "正式" -> raw.trim()
+    else -> ""
 }
 
 /**

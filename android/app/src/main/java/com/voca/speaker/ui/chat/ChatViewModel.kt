@@ -18,6 +18,7 @@ import com.voca.speaker.data.RemoteConfig
 import com.voca.speaker.data.SessionRecord
 import com.voca.speaker.data.Telemetry
 import com.voca.speaker.data.UpdateCheckResult
+import com.voca.speaker.data.startOfLocalDay
 import com.voca.speaker.data.analysis.DialogueMessage
 import com.voca.speaker.data.analysis.DialogueOutcome
 import com.voca.speaker.data.analysis.TextProvider
@@ -26,6 +27,7 @@ import com.voca.speaker.data.net.VocaNet
 import com.voca.speaker.data.speech.RecordedAudio
 import com.voca.speaker.data.speech.TranscribeOutcome
 import com.voca.speaker.domain.AppSettings
+import com.voca.speaker.domain.BlindTestOpeningPrompt
 import com.voca.speaker.domain.CaptureFailure
 import com.voca.speaker.domain.CheckInWeeks
 import com.voca.speaker.domain.ProviderGroup
@@ -39,6 +41,10 @@ import com.voca.speaker.domain.TurnFlow
 import com.voca.speaker.domain.TurnFlowState
 import com.voca.speaker.domain.TurnPhase
 import com.voca.speaker.domain.VocabCard
+import com.voca.speaker.domain.detectRecalledChunks
+import com.voca.speaker.domain.recallPromptBlock
+import com.voca.speaker.domain.selectBlindTestChunks
+import com.voca.speaker.domain.selectRecallChunks
 import com.voca.speaker.domain.stampArrival
 import com.voca.speaker.domain.systemPromptOf
 import com.voca.speaker.ui.component.PlaybackState
@@ -167,6 +173,7 @@ class ChatViewModel @JvmOverloads constructor(
     private var transcriptFlush: Job? = null
     private var turnSeq = 0L
     private var plan = SegmentPlan(settingsController.settings.value.prompt)
+    private val recalledInSegment = mutableSetOf<String>()
 
     private var timerJob: Job? = null
     private var retryCaptureJob: Job? = null
@@ -208,6 +215,9 @@ class ChatViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             vocabController.loadNow()
             settingsController.loadInitial()
+            if (!plan.blindTest && plan.targetChunks.isEmpty()) {
+                plan = plan.resuming(settingsController.settings.value.prompt, targetChunks = currentDueRecallChunks())
+            }
             segmentController.loadAll()
             restoreActiveSessionIfNeeded()
         }
@@ -215,7 +225,9 @@ class ChatViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             var previous = settingsController.settings.value
             settingsController.settings.drop(1).collect { next ->
-                if (previous.prompt != next.prompt) plan = plan.resuming(next.prompt)
+                if (previous.prompt != next.prompt) {
+                    plan = plan.resuming(next.prompt, plan.targetChunks, plan.blindTest)
+                }
                 previous = next
             }
         }
@@ -237,8 +249,16 @@ class ChatViewModel @JvmOverloads constructor(
     }
 
     private suspend fun handle(event: TurnEvent) {
+        val priorAssistantTurns = if (event is TurnEvent.Transcribed || event is TurnEvent.TextTurn) {
+            flow.turns.filter { it.speaker == Speaker.Echo && it.text.isNotBlank() }.map { it.text }
+        } else emptyList()
+        val prevTurnCount = flow.turns.size
         val reduction = TurnFlow.reduce(flow, event, nextTurnId = ::newTurnId)
         flow = reduction.state.copy(turns = reduction.state.turns.stampArrival(::nextTurnSeq))
+        if ((event is TurnEvent.Transcribed || event is TurnEvent.TextTurn) && flow.turns.size > prevTurnCount) {
+            val latestUser = flow.turns.lastOrNull { it.speaker == Speaker.User }
+            if (latestUser != null) recordVocabRecalls(latestUser.text, priorAssistantTurns)
+        }
         if (event is TurnEvent.TranslationDone && loadingTranslations.remove(event.turnId)) {
             expandedTranslations += event.turnId
         }
@@ -248,6 +268,18 @@ class ChatViewModel @JvmOverloads constructor(
         }
         project()
     }
+
+    private fun recordVocabRecalls(userText: String, priorAssistantTurns: List<String>) {
+        val remaining = plan.targetChunks.filterNot { it.word.lowercase() in recalledInSegment }
+        if (remaining.isEmpty()) return
+        val recalled = detectRecalledChunks(userText, remaining, priorAssistantTurns)
+        if (recalled.isEmpty()) return
+        recalled.keys.forEach { recalledInSegment += it.lowercase() }
+        vocabController.recordRecall(recalled)
+    }
+
+    private fun currentDueRecallChunks(): List<VocabCard> =
+        selectRecallChunks(vocabController.vocab.value, startOfLocalDay(System.currentTimeMillis()))
 
     private fun applyEffects(effects: List<TurnEffect>) {
         effects.forEach { effect ->
@@ -399,8 +431,14 @@ class ChatViewModel @JvmOverloads constructor(
             return
         }
         val turnScope = userTurnId ?: echoTurnId
-        val systemPrompt = systemPromptOf(plan.prompt, settingsController.memoryText.value)
-        val history = dialogueHistoryUpTo(flow.turns, userTurnId)
+        val recallBlock = recallPromptBlock(plan.targetChunks, plan.blindTest)
+        val systemPrompt = systemPromptOf(plan.prompt, settingsController.memoryText.value, recallBlock)
+        val rawHistory = dialogueHistoryUpTo(flow.turns, userTurnId)
+        val history = if (rawHistory.isEmpty() && plan.blindTest) {
+            listOf(DialogueMessage("user", BlindTestOpeningPrompt))
+        } else {
+            rawHistory
+        }
         val synthesizer = settingsController.synthesizer(turnId = turnScope)
         val llmMode = settingsController.llmVendorLabel()
         val ttsMode = settingsController.ttsVendorLabel()
@@ -814,8 +852,14 @@ class ChatViewModel @JvmOverloads constructor(
         resetSegmentState()
     }
 
-    private fun resetSegmentState(turns: List<Turn> = emptyList(), resumed: SessionRecord? = null) {
-        plan = plan.resuming(settingsController.settings.value.prompt)
+    private fun resetSegmentState(
+        turns: List<Turn> = emptyList(),
+        resumed: SessionRecord? = null,
+        targetChunks: List<VocabCard> = currentDueRecallChunks(),
+        blindTest: Boolean = false,
+    ) {
+        recalledInSegment.clear()
+        plan = plan.resuming(settingsController.settings.value.prompt, targetChunks = targetChunks, blindTest = blindTest)
         continuing = resumed
         savedState[KEY_ACTIVE_SESSION_ID] = resumed?.id
         clearTranslationState()
@@ -855,6 +899,22 @@ class ChatViewModel @JvmOverloads constructor(
 
     fun leaveSession() { if (continuing != null) rollSegment() }
     fun startNewSession() = rollSegment()
+
+    /** 从生词库发起语块盲测会话：挑选最多三条待复习语块开新段并由陪练先抛出第一道真实场景。 */
+    fun startVocabBlindTest(): Boolean {
+        if (!requireOnline() || !requireReplyReady()) return false
+        val selected = selectBlindTestChunks(vocabController.vocab.value, startOfLocalDay(System.currentTimeMillis()))
+        if (selected.isEmpty()) {
+            showNotice("还没有可测试的语块")
+            return false
+        }
+        if (!endSegment()) return false
+        resumeJob = resumeJob.cancelAndClear()
+        ledger.begin()
+        resetSegmentState(targetChunks = selected, blindTest = true)
+        dispatch(TurnEvent.RequestOpening)
+        return true
+    }
     fun loadSessions() { viewModelScope.launch { segmentController.loadAll() } }
     fun backfillUnnamed() { viewModelScope.launch { segmentController.backfillUnnamed() } }
     fun deleteSession(sessionId: String) {

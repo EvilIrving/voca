@@ -2,6 +2,7 @@ package com.voca.speaker.ui.chat
 
 import com.voca.speaker.data.SessionStore
 import com.voca.speaker.domain.VocabCard
+import com.voca.speaker.domain.VocabMastery
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
@@ -116,6 +117,26 @@ class VocabController(
         merge(cards)
         enqueueWrite { runVocabCatching { store.recordVocab(cards) } }
         showNotice(NOTICE_SAVED)
+    }
+
+    /** 对话或盲测中命中待回收语块：乐观推进掌握度与复现次数并串行落库。 */
+    fun recordRecall(recalled: Map<String, VocabMastery>) {
+        if (recalled.isEmpty()) return
+        val now = nowMs()
+        val byKey = recalled.entries.associate { (word, mastery) -> word.lowercase() to mastery }
+        pendingWrites.incrementAndGet()
+        _vocab.update { current ->
+            current.map { card ->
+                val hit = byKey[card.word.lowercase()] ?: return@map card
+                val promoted = if (hit.code > card.mastery.code) hit else card.mastery
+                card.copy(mastery = promoted, repeats = card.repeats + 1, lastSeenAt = now)
+            }.sortedByDescending { it.lastSeenAt }
+        }
+        enqueueWrite {
+            runVocabCatching {
+                recalled.forEach { (word, mastery) -> store.recordVocabRecall(word, mastery, now) }
+            }
+        }
     }
 
     /** 忽略大小写乐观移除并按序删除数据库行。 */

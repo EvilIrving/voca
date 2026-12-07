@@ -10,17 +10,13 @@ package com.voca.speaker.domain
 const val MemoryMaxChars = 4000
 
 /**
- * 系统提示的拼法：角色提示词在前，记忆在后。记忆是一段叙述而不是指令清单，
- * 记忆块前面那句把它交出去，模型才不会把记住的事当成需要复述给对方听的材料。
+ * 系统提示的拼法：角色提示词在前，记忆在后，运行时语块回收协议（自由对练静默带入或显式盲测）接在末尾。
+ * 记忆是一段叙述而不是指令清单，前缀把它交出去，模型才不会把记住的事复述给对方听。
  */
-fun systemPromptOf(rolePrompt: String, memory: String): String {
-    val role = rolePrompt.trim()
-    val remembered = memoryBlock(memory)
-    return when {
-        remembered.isEmpty() -> role
-        role.isEmpty() -> remembered
-        else -> "$role\n\n$remembered"
-    }
+fun systemPromptOf(rolePrompt: String, memory: String, recallBlock: String = ""): String {
+    val parts = listOf(rolePrompt.trim(), memoryBlock(memory), recallBlock.trim())
+        .filter { it.isNotEmpty() }
+    return parts.joinToString("\n\n")
 }
 
 private fun memoryBlock(memory: String): String {

@@ -88,6 +88,7 @@ fun VocabScreen(
     onDelete: (String) -> Unit = {},
     onRestore: (VocabCard) -> Unit = {},
     onShowUndo: (String, () -> Unit) -> Unit = { _, _ -> },
+    onStartBlindTest: () -> Unit = {},
 ) {
     var filter by remember { mutableStateOf(VocabFilter.All) }
     var query by remember { mutableStateOf("") }
@@ -144,7 +145,21 @@ fun VocabScreen(
         ) {
             VocaBackButton(onClick = onDismiss)
             Spacer(Modifier.width(4.dp))
-            Text("生词库", style = Type.display)
+            Text("生词库", style = Type.display, modifier = Modifier.weight(1f))
+            if (cards.isNotEmpty()) {
+                Pressable(
+                    shape = RoundedCornerShape(Radius.pill),
+                    resting = Palette.clayTint,
+                    pressing = Palette.clayTintPressed,
+                    onClick = onStartBlindTest,
+                ) {
+                    Text(
+                        text = "语块盲测",
+                        style = Type.caption.copy(color = Palette.clayDeep, fontWeight = FontWeight.Medium),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
+            }
         }
         Spacer(Modifier.height(12.dp))
         VocaTextField(

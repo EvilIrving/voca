@@ -18,12 +18,13 @@ class MemoryTest {
     private fun echo(id: String, text: String) = Turn(id = id, speaker = Speaker.Echo, text = text)
 
     @Test
-    fun `角色提示词在前，记忆在后`() {
-        val prompt = systemPromptOf("你是陪练。", "他下周三要去面试。")
+    fun `角色提示词在前，记忆在中，运行时语块回收段在后`() {
+        val prompt = systemPromptOf("你是陪练。", "他下周三要去面试。", "待回收语块：snowed under")
 
         assertTrue("角色原样留在最前面", prompt.startsWith("你是陪练。"))
         assertTrue("记忆接着说", prompt.indexOf("他下周三要去面试。") > prompt.indexOf("你是陪练。"))
         assertTrue("记忆前面有一句交代", prompt.contains("当作你自己的记忆"))
+        assertTrue("语块回收段接在末尾", prompt.endsWith("待回收语块：snowed under"))
     }
 
     @Test

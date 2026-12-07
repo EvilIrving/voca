@@ -158,4 +158,17 @@ class VocabPageTest {
         assertEquals(listOf("americano"), page.sections.single().cards.map { it.word })
         assertEquals(1, page.counts.all)
     }
+
+    @Test
+    fun `待复习排序中未掌握语块排在提示后与已掌握之前`() {
+        val masteredOld = card("old mastered", repeats = 1, lastSeenAt = todayStart - 5 * day).copy(mastery = VocabMastery.Mastered)
+        val promptedOld = card("old prompted", repeats = 1, lastSeenAt = todayStart - 4 * day).copy(mastery = VocabMastery.Prompted)
+        val unmasteredNew = card("fresh new", repeats = 2, lastSeenAt = todayStart - day).copy(mastery = VocabMastery.New)
+
+        val page = vocabPage(listOf(masteredOld, promptedOld, unmasteredNew), todayStart, VocabFilter.Due)
+        assertEquals(
+            listOf("fresh new", "old prompted", "old mastered"),
+            page.sections.single().cards.map { it.word },
+        )
+    }
 }

@@ -16,6 +16,7 @@ import com.voca.speaker.domain.TurnEffect
 import com.voca.speaker.domain.TurnEvent
 import com.voca.speaker.domain.TurnFlow
 import com.voca.speaker.domain.TurnFlowState
+import com.voca.speaker.domain.VocabMastery
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -192,6 +193,31 @@ class SessionPersistenceTest {
 
         val stored = store.loadVocab().single { it.word == card.word }
         assertEquals("再次出现要累加，不是回写成一", 2, stored.repeats)
+    }
+
+    @Test
+    fun `升到十版时为生词表补齐掌握度与语体列且原有记录原样保留`() {
+        withDatabaseFile("voca.db", version = 9) { legacy ->
+            legacy.execSQL(TURN_TABLE_V9)
+            legacy.execSQL(VOCAB_TABLE_NOCASE)
+            legacy.execSQL(SESSION_TABLE)
+            legacy.execSQL(MODEL_CATALOG_TABLE)
+            legacy.execSQL(MEMORY_TABLE)
+            legacy.execSQL(row("snowed under", repeats = 2, firstSeenAt = 100, lastSeenAt = 500))
+        }
+
+        val store = SessionStore(app)
+        val migrated = runBlocking { store.loadVocab().single() }
+        assertEquals("snowed under", migrated.word)
+        assertEquals(2, migrated.repeats)
+        assertEquals(VocabMastery.New, migrated.mastery)
+        assertEquals("", migrated.register)
+
+        runBlocking { store.recordVocabRecall("SNOWED UNDER", VocabMastery.Mastered, now = 900L) }
+        val updated = runBlocking { store.loadVocab().single() }
+        assertEquals(VocabMastery.Mastered, updated.mastery)
+        assertEquals(3, updated.repeats)
+        assertEquals(900L, updated.lastSeenAt)
     }
 
     @Test
@@ -452,5 +478,18 @@ class SessionPersistenceTest {
             "`phonetic` TEXT NOT NULL, `meaning` TEXT NOT NULL, `example` TEXT NOT NULL, " +
             "`highlight` TEXT NOT NULL, `repeats` INTEGER NOT NULL, `firstSeenAt` INTEGER NOT NULL, " +
             "`lastSeenAt` INTEGER NOT NULL, PRIMARY KEY(`word`))"
+
+        const val VOCAB_TABLE_NOCASE = "CREATE TABLE IF NOT EXISTS `vocab` (`word` TEXT NOT NULL COLLATE NOCASE, " +
+            "`phonetic` TEXT NOT NULL, `meaning` TEXT NOT NULL, `example` TEXT NOT NULL, " +
+            "`highlight` TEXT NOT NULL, `repeats` INTEGER NOT NULL, `firstSeenAt` INTEGER NOT NULL, " +
+            "`lastSeenAt` INTEGER NOT NULL, PRIMARY KEY(`word`))"
+
+        const val TURN_TABLE_V9 = "CREATE TABLE IF NOT EXISTS `turn` (`id` TEXT NOT NULL, " +
+            "`speaker` TEXT NOT NULL, `text` TEXT NOT NULL, `reviewJson` TEXT, `createdAt` INTEGER NOT NULL, " +
+            "`audioPath` TEXT, `saved` INTEGER NOT NULL DEFAULT 0, `translation` TEXT, `sessionId` TEXT, " +
+            "`durationMs` INTEGER NOT NULL DEFAULT 0, `seq` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))"
+
+        const val MEMORY_TABLE = "CREATE TABLE IF NOT EXISTS `memory` (" +
+            "`id` TEXT NOT NULL, `text` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))"
     }
 }

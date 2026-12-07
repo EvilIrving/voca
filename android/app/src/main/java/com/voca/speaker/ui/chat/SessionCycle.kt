@@ -94,10 +94,19 @@ class SessionLedger(private val clock: () -> Long = System::currentTimeMillis) {
 }
 
 /**
- * 一段会话开场时定下的角色提示词，设置里改过的角色要等下一段开门才生效。
+ * 一段会话开场时定下的角色提示词与运行时语块回收目标：
+ * 普通自由对练静默带入最多三条待复习语块；由生词库发起的语块盲测将 [blindTest] 置真。
  */
-data class SegmentPlan(val prompt: String) {
+data class SegmentPlan(
+    val prompt: String,
+    val targetChunks: List<com.voca.speaker.domain.VocabCard> = emptyList(),
+    val blindTest: Boolean = false,
+) {
 
-    /** 开新的一段：提示词按当下设置刷新。 */
-    fun resuming(prompt: String): SegmentPlan = copy(prompt = prompt)
+    /** 开新的一段：提示词按当下设置刷新，并可绑定本场待回收语块与盲测标记。 */
+    fun resuming(
+        prompt: String,
+        targetChunks: List<com.voca.speaker.domain.VocabCard> = emptyList(),
+        blindTest: Boolean = false,
+    ): SegmentPlan = copy(prompt = prompt, targetChunks = targetChunks, blindTest = blindTest)
 }

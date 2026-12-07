@@ -43,6 +43,10 @@ data class VocabRow(
     val repeats: Int,
     val firstSeenAt: Long,
     val lastSeenAt: Long,
+    /** 掌握度编码：0 待激活、1 提示后用出、2 已主动掌握。 */
+    @ColumnInfo(defaultValue = "0") val mastery: Int = 0,
+    /** 语体标记：口语、中性、正式或空串。 */
+    @ColumnInfo(defaultValue = "") val register: String = "",
 )
 
 @Entity(tableName = "session")
@@ -152,10 +156,12 @@ interface VocabDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIfAbsent(row: VocabRow): Long
 
-    // 再次出现的词是复现，不是重录：内容刷新，复现次数在库里自己加一，调用方不传这个数。
+    // 再次出现的词是复现，不是重录：内容刷新，复现次数在库里自己加一，保留已达成的掌握度。
     @Query(
         "UPDATE vocab SET phonetic = :phonetic, meaning = :meaning, example = :example, " +
-            "highlight = :highlight, repeats = repeats + 1, lastSeenAt = :now WHERE word = :word",
+            "highlight = :highlight, " +
+            "register = CASE WHEN :register != '' THEN :register ELSE register END, " +
+            "repeats = repeats + 1, lastSeenAt = :now WHERE word = :word",
     )
     suspend fun refresh(
         word: String,
@@ -163,8 +169,16 @@ interface VocabDao {
         meaning: String,
         example: String,
         highlight: String,
+        register: String,
         now: Long,
     )
+
+    // 对话或盲测中用户用出待回收语块：复现次数加一、推进最近出现时间，并只向更高掌握度演进。
+    @Query(
+        "UPDATE vocab SET mastery = CASE WHEN :mastery > mastery THEN :mastery ELSE mastery END, " +
+            "repeats = repeats + 1, lastSeenAt = :now WHERE word = :word COLLATE NOCASE",
+    )
+    suspend fun recordRecall(word: String, mastery: Int, now: Long)
 
     @Query("SELECT COUNT(*) FROM vocab WHERE firstSeenAt >= :since")
     suspend fun countFirstSeenSince(since: Long): Int
@@ -358,6 +372,14 @@ val MIGRATION_6_7 = object : Migration(6, 7) {
     }
 }
 
+/** 九到十：生词表补齐掌握度与语体两列，老库词条默认待激活与空语体，原有复现记录原样保留。 */
+val MIGRATION_9_10 = object : Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `vocab` ADD COLUMN `mastery` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE `vocab` ADD COLUMN `register` TEXT NOT NULL DEFAULT ''")
+    }
+}
+
 /**
  * 表结构变更规约：改实体就把 version 加一，同一次改动里写好 [androidx.room.migration.Migration]，
  * 并在建库的地方用 addMigrations 注册，旧版本数据原样带过来；禁止 fallbackToDestructiveMigration，
@@ -367,7 +389,7 @@ val MIGRATION_6_7 = object : Migration(6, 7) {
  */
 @Database(
     entities = [TurnRow::class, VocabRow::class, SessionRow::class, ModelCatalogRow::class, MemoryRow::class],
-    version = 9,
+    version = 10,
     exportSchema = true,
 )
 abstract class VocaDatabase : RoomDatabase() {
@@ -395,6 +417,7 @@ object VocaDb {
         MIGRATION_6_7,
         MIGRATION_7_8,
         MIGRATION_8_9,
+        MIGRATION_9_10,
     )
 
     @Volatile

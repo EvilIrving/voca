@@ -116,6 +116,21 @@ class AnalysisReportTest {
         assertTrue(analysis!!.vocab.isEmpty())
     }
 
+    @Test
+    fun `语块可选语体字段正常解析，未知值自动忽略`() {
+        val raw = """{"score": 88, "vocab": [
+            {"word": "snowed under", "phonetic": "/snəʊd ˈʌndər/", "meaning": "忙得不可开交",
+             "example": "I've been snowed under lately.", "highlight": "snowed under", "register": "口语"},
+            {"word": "take into account", "phonetic": "", "meaning": "考虑到",
+             "example": "We should take that into account.", "highlight": "take that into account", "register": "正式"},
+            {"word": "wrap up", "phonetic": "", "meaning": "收尾",
+             "example": "Let's wrap up.", "highlight": "wrap up", "register": "未知语体"}
+        ]}"""
+        val cards = parseAnalysisReport(raw, ORIGINAL, "turn-10")!!.vocab
+
+        assertEquals(listOf("口语", "正式", ""), cards.map { it.register })
+    }
+
     private fun openAiEnvelope(content: String): String = buildJsonObject {
         putJsonArray("choices") {
             add(buildJsonObject {

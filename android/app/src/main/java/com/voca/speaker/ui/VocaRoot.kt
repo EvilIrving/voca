@@ -425,6 +425,9 @@ fun VocaRoot(
                 onDelete = vm::deleteVocab,
                 onRestore = vm::restoreVocab,
                 onShowUndo = { msg, onUndo -> vm.showActionNotice(msg, "撤销", 5_000L, onUndo) },
+                onStartBlindTest = {
+                    if (vm.startVocabBlindTest()) router.pop()
+                },
             )
         }
 

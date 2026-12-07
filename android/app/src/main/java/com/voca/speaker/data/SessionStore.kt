@@ -15,6 +15,7 @@ import com.voca.speaker.domain.Speaker
 import com.voca.speaker.domain.SpokenTurn
 import com.voca.speaker.domain.Turn
 import com.voca.speaker.domain.VocabCard
+import com.voca.speaker.domain.VocabMastery
 import com.voca.speaker.domain.withoutAnnotation
 import java.io.File
 import kotlin.math.roundToInt
@@ -119,6 +120,8 @@ class SessionStore(
                     repeats = card.repeats,
                     firstSeenAt = now,
                     lastSeenAt = now,
+                    mastery = card.mastery.code,
+                    register = card.register,
                 ),
             )
             // 已在库里的词是又出现了一次：内容刷新、复现次数加一，firstSeenAt 保持首次收录的时间。
@@ -129,16 +132,24 @@ class SessionStore(
                     meaning = card.meaning,
                     example = card.example,
                     highlight = card.highlight,
+                    register = card.register,
                     now = now,
                 )
             }
         }
     }
 
+    /** 记录对话或语块盲测中的调用结果，推进复现次数、最近出现时刻与掌握度。 */
+    suspend fun recordVocabRecall(
+        word: String,
+        mastery: VocabMastery,
+        now: Long = System.currentTimeMillis(),
+    ) = db.vocab().recordRecall(word, mastery.code, now)
+
     /** 左滑删掉的词先落库：界面已经乐观拿掉，库里不删就是下次冷启动又冒出来。 */
     suspend fun deleteVocab(word: String) = db.vocab().delete(word)
 
-    /** 撤销时整行插回去，复现次数是卡片带来的原值；首次收录时间卡片没带，只能取它带的那个时间。 */
+    /** 撤销时整行插回去，复现次数、掌握度与语体都按原值恢复。 */
     suspend fun restoreVocab(card: VocabCard) = db.vocab().restore(
         VocabRow(
             word = card.word,
@@ -149,6 +160,8 @@ class SessionStore(
             repeats = card.repeats,
             firstSeenAt = card.lastSeenAt,
             lastSeenAt = card.lastSeenAt,
+            mastery = card.mastery.code,
+            register = card.register,
         ),
     )
 
@@ -275,6 +288,8 @@ class SessionStore(
         highlight = highlight,
         repeats = repeats,
         lastSeenAt = lastSeenAt,
+        mastery = VocabMastery.of(mastery),
+        register = register,
     )
 
     private fun SessionRow.toRecord(): SessionRecord = SessionRecord(

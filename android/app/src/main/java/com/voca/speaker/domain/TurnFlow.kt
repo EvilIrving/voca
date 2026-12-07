@@ -59,6 +59,9 @@ sealed interface TurnEvent {
     /** 文字回合：跳过录音与转写，直接落用户气泡并并行触发回复与分析。 */
     data class TextTurn(val text: String) : TurnEvent
 
+    /** 专项训练（如语块盲测）开场由陪练主动抛出首句情境，不写入用户气泡。 */
+    data object RequestOpening : TurnEvent
+
     /** 流式文本回复增量。 */
     data class AssistantDelta(val echoTurnId: String, val delta: String) : TurnEvent
 
@@ -226,6 +229,23 @@ object TurnFlow {
                         durationMs = 0L,
                         effects = effects,
                         nextTurnId = nextTurnId,
+                    )
+                }
+            }
+
+            TurnEvent.RequestOpening -> {
+                if (state.phase != TurnPhase.Idle || state.turns.isNotEmpty()) {
+                    state
+                } else {
+                    val echoId = nextTurnId("echo")
+                    effects += TurnEffect.CancelInFlight
+                    effects += TurnEffect.StopPlayback
+                    effects += TurnEffect.RequestReply(null, echoId)
+                    state.copy(
+                        phase = TurnPhase.Responding(userTurnId = null, echoTurnId = echoId),
+                        cancelArmed = false,
+                        failedReplyTurnId = null,
+                        createdEchoTurnId = null,
                     )
                 }
             }

@@ -85,6 +85,18 @@ data class Turn(
     val seq: Long = 0,
 )
 
+/** 语块掌握度：待激活、提示后用出、无提示主动掌握。 */
+@Serializable
+enum class VocabMastery(val code: Int, val label: String) {
+    New(0, "待激活"),
+    Prompted(1, "提示后用出"),
+    Mastered(2, "已主动掌握");
+
+    companion object {
+        fun of(code: Int): VocabMastery = entries.firstOrNull { it.code == code } ?: New
+    }
+}
+
 @Immutable
 @Serializable
 data class VocabCard(
@@ -97,6 +109,8 @@ data class VocabCard(
     val repeats: Int,
     /** 0 表示这份词条还没从库里读出来，写入时由存储层盖上当下时间。 */
     val lastSeenAt: Long = 0,
+    val mastery: VocabMastery = VocabMastery.New,
+    val register: String = "",
 )
 
 /**
@@ -194,9 +208,9 @@ private fun VocabCard.bucket(todayStart: Long): VocabBucket = when {
     else -> VocabBucket.Earlier
 }
 
-/** 待复习里复现少的先看，同次数按出现日期旧的在前；今天与更早都按最近露面时间倒序。 */
+/** 待复习优先排未掌握语块，同掌握度按复现次数升序、旧日期在前；今天与更早按最近露面时间倒序。 */
 private fun VocabBucket.order(): Comparator<VocabCard> = when (this) {
-    VocabBucket.Due -> compareBy({ it.repeats }, { it.lastSeenAt }, { it.word.lowercase() })
+    VocabBucket.Due -> compareBy({ it.mastery.code }, { it.repeats }, { it.lastSeenAt }, { it.word.lowercase() })
     else -> compareByDescending<VocabCard> { it.lastSeenAt }.thenBy { it.word.lowercase() }
 }
 

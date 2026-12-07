@@ -5,6 +5,7 @@ import androidx.room.Room
 import com.voca.speaker.data.SessionStore
 import com.voca.speaker.data.db.VocaDatabase
 import com.voca.speaker.domain.VocabCard
+import com.voca.speaker.domain.VocabMastery
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -168,6 +169,34 @@ class VocabControllerTest {
 
         store.deleteVocab("catch up")
         awaitUntil { controller.vocab.value.map { it.word } == listOf("wrap up") }
+    }
+
+    @Test
+    fun `recordRecall 乐观推进掌握度与复现次数并持久化，且已掌握不回退`() = runBlocking {
+        var now = 10_000L
+        store.restoreVocab(card("snowed under", repeats = 1, lastSeenAt = 1_000L))
+        val controller = newController(nowMs = { now })
+        controller.loadNow()
+
+        controller.recordRecall(mapOf("SNOWED UNDER" to VocabMastery.Prompted))
+        val afterPrompt = controller.vocab.value.single()
+        assertEquals(VocabMastery.Prompted, afterPrompt.mastery)
+        assertEquals(2, afterPrompt.repeats)
+
+        now = 20_000L
+        controller.recordRecall(mapOf("snowed under" to VocabMastery.Mastered))
+        val afterMaster = controller.vocab.value.single()
+        assertEquals(VocabMastery.Mastered, afterMaster.mastery)
+        assertEquals(3, afterMaster.repeats)
+
+        // 已主动掌握的语块后续即便在提示场景再次用到，也不回退为 Prompted。
+        now = 30_000L
+        controller.recordRecall(mapOf("snowed under" to VocabMastery.Prompted))
+        controller.awaitIdle()
+        val persisted = store.loadVocab().single()
+        assertEquals(VocabMastery.Mastered, persisted.mastery)
+        assertEquals(4, persisted.repeats)
+        assertEquals(30_000L, persisted.lastSeenAt)
     }
 
     private suspend fun awaitUntil(timeoutMs: Long = 3_000L, condition: suspend () -> Boolean) {
