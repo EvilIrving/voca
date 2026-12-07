@@ -65,7 +65,7 @@ internal sealed interface TurnReviewOutcome {
     data class Failed(val notice: String) : TurnReviewOutcome
 }
 
-private data class PronunciationOutcome(
+internal data class PronunciationOutcome(
     val review: PronunciationReview? = null,
     val notice: String? = null,
 )
@@ -97,7 +97,7 @@ internal suspend fun evaluateTurn(
     locale: String,
 ): TurnReviewOutcome = coroutineScope {
     val analysisJob = async { analyzer.analyzeOutcome(text, turnId, context) }
-    val pronJob = async { runPronunciation(text, assessor, pcm, locale) }
+    val pronJob = async { assessPronunciation(text, assessor, pcm, locale) }
 
     val analysis = when (val outcome = analysisJob.await()) {
         is AnalysisOutcome.Done -> outcome.analysis
@@ -119,7 +119,8 @@ internal suspend fun evaluateTurn(
     )
 }
 
-private suspend fun runPronunciation(
+/** 复用声学评测管线：主对话单轮评测与评测抽屉改写句跟读共用同一套打分、音素提取与错误归类。 */
+internal suspend fun assessPronunciation(
     text: String,
     assessor: SpeechAssessor?,
     pcm: ByteArray,

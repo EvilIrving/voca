@@ -109,6 +109,7 @@ fun VocaRoot(
     val levelFrame by vm.levelFrame.collectAsStateWithLifecycle()
     val elapsedMs by vm.elapsedMs.collectAsStateWithLifecycle()
     val voicePreview by vm.voicePreview.collectAsStateWithLifecycle()
+    val shadowState by vm.shadowState.collectAsStateWithLifecycle()
 
     val vocab by vm.vocab.collectAsStateWithLifecycle()
     val todayStartMs = startOfLocalDay(System.currentTimeMillis())
@@ -250,6 +251,41 @@ fun VocaRoot(
         }
     }
 
+    val ensureMicPermission: () -> Boolean = remember(context, activity, overlayController, permissionLauncher) {
+        {
+            val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                true
+            } else {
+                val permanentlyDenied = askedMicOnce &&
+                    activity != null &&
+                    !ActivityCompat.shouldShowRequestPermissionRationale(
+                        activity,
+                        Manifest.permission.RECORD_AUDIO,
+                    )
+                if (permanentlyDenied) {
+                    overlayController.show(micPermissionDeniedModal(context, overlayController))
+                } else {
+                    overlayController.show(
+                        VocaModal.Confirm(
+                            title = LegalContent.MicPermissionTitle,
+                            body = LegalContent.MicPermissionRationale,
+                            confirmLabel = "继续授权",
+                            cancelLabel = "暂不",
+                            onConfirm = {
+                                overlayController.dismiss()
+                                askedMicOnce = true
+                                permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            },
+                        ),
+                    )
+                }
+                false
+            }
+        }
+    }
+
     val chatPlayback = remember(vm, playbackSessionId, playingTurnId) {
         ChatPlayback(
             streamingText = vm.streamingText,
@@ -259,40 +295,10 @@ fun VocaRoot(
         )
     }
 
-    val chatActions = remember(vm, context, activity, drawer, router, overlayController, permissionLauncher) {
+    val chatActions = remember(vm, drawer, router, ensureMicPermission) {
         ChatActions(
             onRecordPressStart = {
-                val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-                    PackageManager.PERMISSION_GRANTED
-                if (granted) {
-                    vm.onRecordPressStart()
-                } else {
-                    // 授权弹窗会吃掉这次按压，抬手事件不会回来，所以这一下当场作废。
-                    val permanentlyDenied = askedMicOnce &&
-                        activity != null &&
-                        !ActivityCompat.shouldShowRequestPermissionRationale(
-                            activity,
-                            Manifest.permission.RECORD_AUDIO,
-                        )
-                    if (permanentlyDenied) {
-                        overlayController.show(micPermissionDeniedModal(context, overlayController))
-                    } else {
-                        overlayController.show(
-                            VocaModal.Confirm(
-                                title = LegalContent.MicPermissionTitle,
-                                body = LegalContent.MicPermissionRationale,
-                                confirmLabel = "继续授权",
-                                cancelLabel = "暂不",
-                                onConfirm = {
-                                    overlayController.dismiss()
-                                    askedMicOnce = true
-                                    permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                },
-                            ),
-                        )
-                    }
-                    false
-                }
+                if (ensureMicPermission()) vm.onRecordPressStart() else false
             },
             onRecordArmed = vm::onRecordArmed,
             onRecordPressEnd = vm::onRecordPressEnd,
@@ -401,14 +407,27 @@ fun VocaRoot(
             reviewTurn?.let { turn ->
                 ReviewSheet(
                     turn = turn,
-                    onDismiss = { reviewTurn = null },
+                    onDismiss = {
+                        vm.cancelShadowPractice()
+                        reviewTurn = null
+                    },
                     onSaveToVocab = {
+                        vm.cancelShadowPractice()
                         reviewTurn?.let { vm.saveTurnVocab(it.id) }
                         reviewTurn = null
                     },
-                    onContinue = { reviewTurn = null },
+                    onContinue = {
+                        vm.cancelShadowPractice()
+                        reviewTurn = null
+                    },
                     onReplay = { reviewTurn?.let { vm.playTurn(it.id) } },
                     onSpeak = vm::speakText,
+                    shadowState = shadowState,
+                    onStartShadow = { target ->
+                        if (ensureMicPermission()) vm.startShadowPractice(target)
+                    },
+                    onStopShadow = vm::stopShadowPractice,
+                    onCancelShadow = vm::cancelShadowPractice,
                 )
             }
         }

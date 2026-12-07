@@ -8,6 +8,7 @@ import com.voca.speaker.data.assessor.AssessOutcome
 import com.voca.speaker.data.assessor.AssessResult
 import com.voca.speaker.data.assessor.SpeechAssessor
 import com.voca.speaker.domain.GrammarReview
+import com.voca.speaker.domain.PhonemeIssue
 import com.voca.speaker.domain.Review
 import com.voca.speaker.domain.Speaker
 import com.voca.speaker.domain.Turn
@@ -129,6 +130,40 @@ class TurnReviewPipelineTest {
         assertEquals("What did you have for lunch?", previousAssistantText(turns, "u-1"))
         assertEquals("What did you have for lunch?", previousAssistantText(turns, "u-2"))
         assertNull(previousAssistantText(turns, "e-1"))
+    }
+
+    @Test
+    fun `改写句声学跟读复用 assessPronunciation 透传参考文本并返回分值与音素建议`() = runBlocking {
+        var seenRef: String? = null
+        val assessor = object : SpeechAssessor {
+            override val requiresReferenceText = true
+            override val maxAudioMillis = 30_000
+            override suspend fun assess(pcm16k: ByteArray, referenceText: String?, locale: String): AssessOutcome {
+                seenRef = referenceText
+                return AssessOutcome.Scored(
+                    AssessResult(
+                        accuracy = 91.0,
+                        fluency = 86.0,
+                        prosody = 88.0,
+                        total = 89.0,
+                        issues = listOf(PhonemeIssue("snowed", "/snəʊd/", "元音偏短")),
+                    ),
+                )
+            }
+        }
+
+        val outcome = assessPronunciation(
+            text = "I've been snowed under lately.",
+            assessor = assessor,
+            pcm = ByteArray(128) { 3 },
+            locale = "en-US",
+        )
+
+        assertEquals("I've been snowed under lately.", seenRef)
+        assertEquals(89, outcome.review?.score)
+        assertEquals("准确度 91 · 流利度 86 · 韵律 88", outcome.review?.note)
+        assertEquals("snowed", outcome.review?.phonemes?.single()?.word)
+        assertNull(outcome.notice)
     }
 
     private open class StubAnalyzer : TurnAnalyzer {

@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,7 +40,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.voca.speaker.domain.DiffMark
 import com.voca.speaker.domain.DiffSpan
+import com.voca.speaker.domain.PronunciationReview
 import com.voca.speaker.domain.Register
+import com.voca.speaker.domain.ShadowState
 import com.voca.speaker.domain.Turn
 import com.voca.speaker.domain.diffSentence
 import com.voca.speaker.ui.component.FloatingPanel
@@ -75,8 +78,15 @@ fun ReviewSheet(
     onContinue: () -> Unit,
     onReplay: () -> Unit = {},
     onSpeak: (String) -> Unit = {},
+    shadowState: ShadowState = ShadowState.Idle,
+    onStartShadow: (String) -> Unit = {},
+    onStopShadow: () -> Unit = {},
+    onCancelShadow: () -> Unit = {},
 ) {
     val review = turn.review ?: return
+    DisposableEffect(turn.id) {
+        onDispose { onCancelShadow() }
+    }
     var register by remember(turn.id) { mutableStateOf(Register.Idiomatic) }
     val rewrite = review.rewrites.firstOrNull { it.register == register } ?: review.rewrites.firstOrNull()
     val diff = remember(review.original, rewrite?.text) {
@@ -176,21 +186,35 @@ fun ReviewSheet(
                             RegisterTab(
                                 label = entry.label,
                                 selected = entry == register,
-                                onClick = { register = entry },
+                                onClick = {
+                                    if (register != entry) {
+                                        onCancelShadow()
+                                        register = entry
+                                    }
+                                },
                             )
                         }
                     }
                     Spacer(Modifier.height(12.dp))
+                    val shadowRecording = shadowState is ShadowState.Recording && shadowState.targetText == rewrite.text
+                    val shadowAssessing = shadowState is ShadowState.Assessing && shadowState.targetText == rewrite.text
+                    val shadowResult = (shadowState as? ShadowState.Result)
+                        ?.takeIf { it.targetText == rewrite.text }
+                        ?.review
                     SoftCard(modifier = Modifier.fillMaxWidth()) {
                         Column {
                             Text(rewriteText, style = Type.prose)
                             Spacer(Modifier.height(4.dp))
                             Text(rewrite.gloss, style = Type.caption)
                             Spacer(Modifier.height(10.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.block)) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(Spacing.block),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
                                 // 朗读键压在 tint 的改写卡上，底色的台阶在这里落到 hair，按下才看得出来。
                                 Pressable(
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(28.dp),
+                                    shape = RoundedCornerShape(Radius.chip),
                                     pressing = Palette.hair,
                                     onClick = { onSpeak(rewrite.text) },
                                 ) {
@@ -201,6 +225,24 @@ fun ReviewSheet(
                                         tint = Palette.ink3,
                                     )
                                 }
+                                ShadowPill(
+                                    recording = shadowRecording,
+                                    assessing = shadowAssessing,
+                                    onClick = {
+                                        if (shadowRecording) onStopShadow() else onStartShadow(rewrite.text)
+                                    },
+                                )
+                            }
+                            if (shadowResult != null) {
+                                Spacer(Modifier.height(10.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(1.dp)
+                                        .background(Palette.hairSoft),
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                ShadowResultBlock(shadowResult)
                             }
                         }
                     }
@@ -223,6 +265,85 @@ fun ReviewSheet(
                     )
                 }
                 Spacer(Modifier.height(24.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShadowPill(
+    recording: Boolean,
+    assessing: Boolean,
+    onClick: () -> Unit,
+) {
+    val label = when {
+        recording -> "停止"
+        assessing -> "评测中"
+        else -> "跟读"
+    }
+    val resting = when {
+        recording -> Palette.clay
+        assessing -> Palette.hair
+        else -> Palette.card
+    }
+    val contentColor = when {
+        recording -> Color.White
+        assessing -> Palette.ink3
+        else -> Palette.ink2
+    }
+    Pressable(
+        shape = RoundedCornerShape(Radius.pill),
+        resting = resting,
+        pressing = if (recording) Palette.clayDeep else Palette.hair,
+        border = if (recording || assessing) null else BorderStroke(1.dp, Palette.hairSoft),
+        enabled = !assessing,
+        onClick = onClick,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                FluentIcons.Mic,
+                contentDescription = null,
+                modifier = Modifier.size(13.dp),
+                tint = contentColor,
+            )
+            Text(
+                text = label,
+                style = Type.caption.copy(color = contentColor, fontWeight = FontWeight.Medium),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ShadowResultBlock(review: PronunciationReview) {
+    val scoreColor = when {
+        review.score >= 85 -> Palette.olive
+        review.score >= 70 -> Palette.clayDeep
+        else -> Palette.danger
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "${review.score} 分",
+                style = Type.mono.copy(color = scoreColor, fontWeight = FontWeight.Medium),
+            )
+            if (review.note.isNotBlank()) {
+                Text(text = review.note, style = Type.caption)
+            }
+        }
+        val issue = review.phonemes.firstOrNull()
+        if (issue != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                WordChip("${issue.word}  ${issue.phonetic}")
+                Spacer(Modifier.width(Spacing.block))
+                Text(issue.note, style = Type.caption, modifier = Modifier.weight(1f))
             }
         }
     }

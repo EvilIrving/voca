@@ -32,6 +32,7 @@ import com.voca.speaker.domain.CaptureFailure
 import com.voca.speaker.domain.CheckInWeeks
 import com.voca.speaker.domain.ProviderGroup
 import com.voca.speaker.domain.ProviderLine
+import com.voca.speaker.domain.ShadowState
 import com.voca.speaker.domain.Speaker
 import com.voca.speaker.domain.SpeechGate
 import com.voca.speaker.domain.Turn
@@ -167,6 +168,8 @@ class ChatViewModel @JvmOverloads constructor(
     val levelFrame: StateFlow<Long> = _levelFrame.asStateFlow()
     private val _elapsedMs = MutableStateFlow(0L)
     val elapsedMs: StateFlow<Long> = _elapsedMs.asStateFlow()
+    private val _shadowState = MutableStateFlow<ShadowState>(ShadowState.Idle)
+    val shadowState: StateFlow<ShadowState> = _shadowState.asStateFlow()
 
     private val events = Channel<TurnEvent>(Channel.UNLIMITED)
     private val transcript = TranscriptBuffer()
@@ -183,6 +186,7 @@ class ChatViewModel @JvmOverloads constructor(
     private var replyJob: Job? = null
     private var resumeJob: Job? = null
     private var playTurnCheckJob: Job? = null
+    private var shadowJob: Job? = null
     private val expandedTranslations = mutableSetOf<String>()
     private val loadingTranslations = mutableSetOf<String>()
     private val translationJobs = ConcurrentHashMap<String, Job>()
@@ -193,6 +197,8 @@ class ChatViewModel @JvmOverloads constructor(
     private val vad = SileroVad { getApplication<Application>().assets.open(SileroVad.AssetName).readBytes() }
     private val uplinkLock = Any()
     private val uplink = ByteArrayOutputStream()
+    private val shadowUplinkLock = Any()
+    private val shadowUplink = ByteArrayOutputStream()
     private val turnUplinks = TurnUplinkCache()
     private val unregisterTrim = AppGraph.registerTrimCallback { turnUplinks.clear() }
 
@@ -557,6 +563,7 @@ class ChatViewModel @JvmOverloads constructor(
 
     /** 按下麦克风立即本地开录，无需等待网络长连接握手。 */
     fun onRecordPressStart(): Boolean {
+        cancelShadowPractice()
         ledger.touch()
         if (!settingsController.canTranscribe()) {
             showNotice(FillAsrKey)
@@ -809,6 +816,7 @@ class ChatViewModel @JvmOverloads constructor(
     }
 
     private fun stopActiveWork() {
+        cancelShadowPractice()
         playTurnCheckJob = playTurnCheckJob.cancelAndClear()
         cancelTranslationJobs()
         abortRecording()
@@ -944,7 +952,91 @@ class ChatViewModel @JvmOverloads constructor(
     fun speakText(text: String) {
         if (text.isBlank()) return
         if (!requireOnline()) return
+        if (_shadowState.value is ShadowState.Recording) cancelShadowPractice()
         playbackController.speakText(text)
+    }
+
+    /** 评测抽屉改写句声学跟读：独占本地录音与发音评测通道，与主对话互不串线。 */
+    fun startShadowPractice(targetText: String): Boolean {
+        val clean = targetText.trim()
+        if (clean.isEmpty() || isRecordingActive()) return false
+        if (!requireOnline()) return false
+        if (settingsController.assessor() == null) {
+            showNotice(FillAssessorNotice)
+            return false
+        }
+        cancelShadowPractice()
+        playbackController.stopPlayback()
+        dropShadowUplink()
+        val started = recorder.start(
+            getApplication<Application>().cacheDir,
+            onFrame = ::appendShadowUplink,
+            onLevel = {},
+            onInterrupted = { cause ->
+                viewModelScope.launch {
+                    cancelShadowPractice()
+                    showNotice(cause.notice)
+                }
+            },
+        )
+        if (!started) {
+            showNotice((recorder.lastFailure ?: CaptureFailure.Busy).notice)
+            return false
+        }
+        _shadowState.value = ShadowState.Recording(clean)
+        return true
+    }
+
+    fun stopShadowPractice() {
+        val recording = _shadowState.value as? ShadowState.Recording ?: return
+        _shadowState.value = ShadowState.Assessing(recording.targetText)
+        shadowJob?.cancel()
+        shadowJob = viewModelScope.launch {
+            val levels = recorder.peekLevels()
+            val clip = recorder.finish()
+            clip?.path?.let { path -> runCatching { File(path).delete() } }
+            val pcm16k = takeShadowUplink()
+            val silent = pcm16k.isEmpty() || withContext(container.dispatchers.default) {
+                val hasSpeech = vad.hasSpeech(Pcm.bytesToShorts(pcm16k))
+                val loudMs = SpeechGate.longestLoudMs(levels, VoiceRecorder.FRAME_MS.toLong())
+                !hasSpeech && SpeechGate.shouldDrop(loudMs)
+            }
+            if (silent) {
+                _shadowState.value = ShadowState.Idle
+                showNotice(NoSpeech)
+                return@launch
+            }
+            val assessor = settingsController.assessor(turnId = newTurnId("shadow"))
+            if (assessor == null) {
+                _shadowState.value = ShadowState.Idle
+                showNotice(FillAssessorNotice)
+                return@launch
+            }
+            val outcome = assessPronunciation(
+                text = recording.targetText,
+                assessor = assessor,
+                pcm = pcm16k,
+                locale = AssessorLocale,
+            )
+            val review = outcome.review
+            if (review != null) {
+                _shadowState.value = ShadowState.Result(recording.targetText, review)
+            } else {
+                _shadowState.value = ShadowState.Idle
+                outcome.notice?.takeIf { it.isNotBlank() }?.let(::showNotice)
+            }
+        }
+    }
+
+    fun cancelShadowPractice() {
+        shadowJob = shadowJob.cancelAndClear()
+        if (_shadowState.value is ShadowState.Recording) {
+            recorder.cancel()
+        }
+        dropShadowUplink()
+        if (_shadowState.value != ShadowState.Idle) {
+            _shadowState.value = ShadowState.Idle
+        }
     }
 
     fun probeProvider(group: ProviderGroup) {
@@ -1016,6 +1108,22 @@ class ChatViewModel @JvmOverloads constructor(
 
     private fun takeUplink(): ByteArray = synchronized(uplinkLock) { uplink.toByteArray().also { uplink.reset() } }
     private fun dropUplink() = synchronized(uplinkLock) { uplink.reset() }
+
+    private fun appendShadowUplink(frame: ShortArray) {
+        synchronized(shadowUplinkLock) {
+            if (shadowUplink.size() >= MaxShadowUplinkBytes) return
+            for (sample in frame) {
+                val value = sample.toInt()
+                shadowUplink.write(value and 0xFF)
+                shadowUplink.write((value shr 8) and 0xFF)
+            }
+        }
+    }
+
+    private fun takeShadowUplink(): ByteArray =
+        synchronized(shadowUplinkLock) { shadowUplink.toByteArray().also { shadowUplink.reset() } }
+
+    private fun dropShadowUplink() = synchronized(shadowUplinkLock) { shadowUplink.reset() }
     private fun newTurnId(prefix: String) = "$prefix-${SystemClock.elapsedRealtimeNanos()}"
 
     private fun nextTurnSeq(): Long {
@@ -1038,6 +1146,7 @@ class ChatViewModel @JvmOverloads constructor(
         unregisterTrim()
         VocaNet.setUnauthorizedHandler(null)
         events.close()
+        cancelShadowPractice()
         playTurnCheckJob = playTurnCheckJob.cancelAndClear()
         cancelTranslationJobs()
         cancelCaptureJobs()
@@ -1069,6 +1178,7 @@ class ChatViewModel @JvmOverloads constructor(
         internal const val KEY_ACTIVE_SESSION_ID = "active_session_id"
         private const val OfflineNotice = "网络未连接，请检查网络"
         private const val TranslateFailedNotice = "翻译失败，请稍后重试"
+        private const val FillAssessorNotice = "请先在设置中配置发音评测"
         private const val TranscriptWindowMs = 32L
         private const val Tag = "ChatViewModel"
         private const val CopyLabel = "Voca"
@@ -1076,6 +1186,8 @@ class ChatViewModel @JvmOverloads constructor(
         private const val ExitPersistMs = 2_000L
         /** 单轮最长支持 5 分钟录音（16kHz 16bit 单声道约 9.6MB）。 */
         private const val MaxUplinkBytes = 16_000 * 2 * 300
+        /** 改写句跟读上限 30 秒，与短音频评测上限对齐。 */
+        private const val MaxShadowUplinkBytes = 16_000 * 2 * 30
     }
 }
 

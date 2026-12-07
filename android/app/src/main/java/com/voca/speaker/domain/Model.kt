@@ -97,6 +97,15 @@ enum class VocabMastery(val code: Int, val label: String) {
     }
 }
 
+/** 评测抽屉改写句声学跟读状态：同一时刻只绑定一条改写文本。 */
+@Immutable
+sealed interface ShadowState {
+    data object Idle : ShadowState
+    data class Recording(val targetText: String) : ShadowState
+    data class Assessing(val targetText: String) : ShadowState
+    data class Result(val targetText: String, val review: PronunciationReview) : ShadowState
+}
+
 @Immutable
 @Serializable
 data class VocabCard(
