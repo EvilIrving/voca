@@ -158,6 +158,20 @@ class ModelCatalogStoreTest {
         assertFalse("非对话模型不进清单", models.any { it.id.contains("embedding") })
     }
 
+    @Test
+    fun `自定义端点缺少窗口字段时从全量目录原厂优先补齐真实上下文`() = runBlocking {
+        val store = store()
+        val models = store.refresh(
+            provider = TextProviderCatalog.custom,
+            apiKey = "sk-custom",
+            endpoint = "https://proxy.example.com/v1",
+        )
+
+        val chat = models.first { it.id == "deepseek-chat" }
+        assertEquals("原厂 deepseek 目录优先于 openrouter 转售值", 128000, chat.context)
+        assertEquals(128000, store.model(TextProviderCatalog.CustomId, "deepseek-chat-2025-03-24")?.context)
+    }
+
     private fun store(): ModelCatalogStore = ModelCatalogStore(
         dao = db.modelCatalogs(),
         fetcher = ModelCatalogFetcher(OkHttpClient.Builder().addInterceptor(server).build()),

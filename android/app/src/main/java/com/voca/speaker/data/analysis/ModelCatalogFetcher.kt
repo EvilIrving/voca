@@ -30,6 +30,12 @@ class ModelCatalogFetcher(
         body(request)?.let { ModelCatalog.directory(it, key) }.orEmpty()
     }
 
+    /** 自定义端点兜底查全量目录（原厂优先），仅用于补齐 /models 未返回的窗口与输出上限。 */
+    suspend fun directoryAll(): List<TextModel> = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url(DirectoryUrl).get().build()
+        body(request)?.let(ModelCatalog::directoryAll).orEmpty()
+    }
+
     private suspend fun body(request: Request): String? = try {
         VocaNet.withRetry(
             maxAttempts = 2,

@@ -230,4 +230,41 @@ class ModelCatalogTest {
         assertFalse(ModelCatalog.isChatModel("text-embedding-3-large"))
         assertTrue(ModelCatalog.isChatModel("deepseek-chat"))
     }
+
+    @Test
+    fun `大小写差异、日期快照后缀与厂商前缀都能对上真实窗口`() {
+        val live = ModelCatalog.available(
+            """{"data": [
+                 {"id": "qwen3.8-flash-2026-08-26"},
+                 {"id": "ZHIPU/GLM-5.3"},
+                 {"id": "DeepSeek-Flash"}]}""",
+        )
+        val directory = listOf(
+            TextModel(id = "qwen3.8-flash", context = 1_000_000, maxOutput = 131_072),
+            TextModel(id = "glm-5.3", context = 1_000_000, maxOutput = 131_072),
+            TextModel(id = "deepseek-flash", context = 1_048_576, maxOutput = 393_216),
+        )
+
+        val merged = ModelCatalog.merged(live, directory).associateBy { it.id }
+
+        assertEquals(1_000_000, merged["qwen3.8-flash-2026-08-26"]?.context)
+        assertEquals(1_000_000, merged["ZHIPU/GLM-5.3"]?.context)
+        assertEquals(1_048_576, merged["DeepSeek-Flash"]?.context)
+        assertEquals(1_000_000, ModelCatalog.find(directory, "qwen3.8-flash-2026-08-26")?.context)
+    }
+
+    @Test
+    fun `全量目录优先原厂窗口，不被转售渠道缩小`() {
+        val raw = """{
+            "openrouter": {"models": {
+                "deepseek-flash": {"limit": {"context": 65536, "output": 8192}},
+                "reseller-only": {"limit": {"context": 200000, "output": 16384}}}},
+            "deepseek": {"models": {
+                "deepseek-flash": {"limit": {"context": 1048576, "output": 393216}}}}}"""
+
+        val all = ModelCatalog.directoryAll(raw).associateBy { it.id }
+
+        assertEquals(1_048_576, all["deepseek-flash"]?.context)
+        assertEquals(200_000, all["reseller-only"]?.context)
+    }
 }

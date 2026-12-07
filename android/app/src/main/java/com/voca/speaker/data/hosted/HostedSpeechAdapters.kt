@@ -6,6 +6,7 @@ import com.voca.speaker.data.ProviderFault
 import com.voca.speaker.data.analysis.AuthSpec
 import com.voca.speaker.data.analysis.OpenAiCompatibleEngine
 import com.voca.speaker.data.analysis.TextEngineConfig
+import com.voca.speaker.data.analysis.TextModel
 import com.voca.speaker.data.analysis.TextProvider
 import com.voca.speaker.data.analysis.ThinkingOffMode
 import com.voca.speaker.data.analysis.TurnAnalyzer
@@ -53,6 +54,16 @@ private val PcmMediaType = "audio/pcm".toMediaType()
 
 private const val HOSTED_MODEL_ID = "voca-hosted"
 private const val SSE_CREDITS_PREFIX = "voca-credits="
+
+/**
+ * 托管文本网关默认窗口元数据：后端主备 deepseek-flash（1,048,576）与 qwen3.8-flash（1,000,000）
+ * 均具备百万级输入窗口，取两者公共真实上限 1,000,000 token。
+ */
+internal val HostedDefaultModelMeta = TextModel(
+    id = HOSTED_MODEL_ID,
+    context = 1_000_000,
+    maxOutput = 131_072,
+)
 
 private val HostedTextProvider = TextProvider(
     id = "hosted",
@@ -283,6 +294,7 @@ fun hostedTurnAnalyzer(
     hosted: HostedSettings,
     client: OkHttpClient = HostedHttp.client,
     turnId: String? = null,
+    modelMeta: TextModel = HostedDefaultModelMeta,
     onCredits: ((Long) -> Unit)? = null,
 ): TurnAnalyzer {
     val base = hosted.normalizedBaseUrl
@@ -297,6 +309,7 @@ fun hostedTurnAnalyzer(
         auth = AuthSpec.bearer(),
         apiKey = tokenSnapshot,
         thinking = false,
+        modelMeta = modelMeta,
         headers = turnHeaders,
     )
     return OpenAiCompatibleEngine(

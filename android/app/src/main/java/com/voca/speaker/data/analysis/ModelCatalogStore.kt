@@ -27,9 +27,9 @@ class ModelCatalogStore(
     suspend fun models(providerId: String): List<TextModel> =
         ModelCatalog.visible(entryOf(providerId)?.models.orEmpty())
 
-    /** 装配请求时按 id 取元数据，越出展示截断的模型也能查到。 */
+    /** 装配请求时按 id 取元数据，越出展示截断的模型与日期快照也能查到。 */
     suspend fun model(providerId: String, modelId: String): TextModel? =
-        entryOf(providerId)?.models?.firstOrNull { it.id == modelId }
+        ModelCatalog.find(entryOf(providerId)?.models.orEmpty(), modelId)
 
     /** 上一次拉取成功的时间，没成功过返回 null。 */
     suspend fun fetchedAt(providerId: String): Long? = entryOf(providerId)?.fetchedAt
@@ -60,9 +60,14 @@ class ModelCatalogStore(
         )
         val live = fetcher.models(config)
         val merged = live?.let { models ->
+            val available = ModelCatalog.available(models)
             val key = TextProviderCatalog.catalogKeyOf(provider.id)
-            val directory = key?.let { fetcher.directory(it) }.orEmpty()
-            ModelCatalog.merged(ModelCatalog.available(models), directory)
+            val directory = when {
+                key != null -> fetcher.directory(key)
+                available.any { it.context <= 0 || it.maxOutput <= 0 } -> fetcher.directoryAll()
+                else -> emptyList()
+            }
+            ModelCatalog.merged(available, directory)
         }
         if (merged == null) {
             if (previous != null && sameKey == null) clear(provider.id)

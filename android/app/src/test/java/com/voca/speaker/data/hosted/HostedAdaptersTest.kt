@@ -23,6 +23,7 @@ import java.net.URLDecoder
 import java.util.concurrent.Executors
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
@@ -649,6 +650,31 @@ class HostedAdaptersTest {
                 ),
                 turnHeaders,
             )
+        }
+    }
+
+    @Test
+    fun `hostedTurnAnalyzer 使用百万级真实窗口，超过 128000 字符的长历史完整送达`() = runBlocking {
+        var sentMessages = 0
+        withServer({ ex ->
+            val raw = ex.requestBody.readBytes().toString(Charsets.UTF_8)
+            val parsed = Json.parseToJsonElement(raw).jsonObject
+            sentMessages = parsed["messages"]!!.jsonArray.size
+            ex.responseHeaders.add("Content-Type", "text/event-stream; charset=utf-8")
+            ex.sendResponseHeaders(200, 0)
+            ex.responseBody.use {
+                it.write("data: {\"choices\":[{\"delta\":{\"content\":\"Got it.\"}}]}\n\ndata: [DONE]\n\n".toByteArray())
+            }
+        }) { baseUrl ->
+            val hosted = HostedSettings(enabled = true, baseUrl = baseUrl, sessionToken = "tok-ctx")
+            val hugeHistory = (1..20).map { i ->
+                DialogueMessage(if (i % 2 == 1) "user" else "assistant", "T$i:" + "a".repeat(10_000))
+            }
+            val engine = hostedTurnAnalyzer(hosted, httpClient)
+            val outcome = engine.streamReply("System prompt.", hugeHistory) {}
+            assertEquals(DialogueOutcome.Done("Got it."), outcome)
+            // 1 条 system + 20 条历史全部保留，不再被旧 128000 字符兜底截断。
+            assertEquals(21, sentMessages)
         }
     }
 

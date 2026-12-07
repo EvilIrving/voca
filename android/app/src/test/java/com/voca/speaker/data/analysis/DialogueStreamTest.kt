@@ -159,6 +159,43 @@ class DialogueStreamTest {
         }
     }
 
+    @Test
+    fun `历史消息严格依据每个模型真实上下文窗口裁剪，未知窗口不设人为兜底截断`() {
+        val longHistory = (1..40).map { i ->
+            DialogueMessage(if (i % 2 == 1) "user" else "assistant", "Turn $i: I've been snowed under with work lately.")
+        }
+        val millionContext = TextEngineConfig.of(
+            provider = TextProviderCatalog.deepseek,
+            model = "deepseek-flash",
+            apiKey = "sk-test",
+            meta = TextModel(id = "deepseek-flash", context = 1_048_576, maxOutput = 393_216),
+        )
+        assertEquals(40, millionContext.historyWithinContext("System prompt.", longHistory).size)
+
+        // 超过旧 128000 字符兜底上限（约 20 万字符）的长对话在百万窗口与未知窗口下都完整保留。
+        val hugeHistory = (1..20).map { i ->
+            DialogueMessage(if (i % 2 == 1) "user" else "assistant", "T$i:" + "a".repeat(10_000))
+        }
+        assertEquals(20, millionContext.historyWithinContext("System prompt.", hugeHistory).size)
+        val unknownMetaConfig = TextEngineConfig.of(
+            provider = TextProviderCatalog.custom,
+            model = "custom-model",
+            apiKey = "sk-test",
+        )
+        assertEquals(20, unknownMetaConfig.historyWithinContext("System prompt.", hugeHistory).size)
+
+        // 真正撞到该模型自身窗口上限时从最早轮次开始裁剪，保留最新轮次。
+        val smallContext = TextEngineConfig.of(
+            provider = TextProviderCatalog.deepseek,
+            model = "tiny-chat",
+            apiKey = "sk-test",
+            meta = TextModel(id = "tiny-chat", context = 1_000, maxOutput = 512),
+        )
+        val trimmed = smallContext.historyWithinContext("System.", longHistory)
+        assertTrue("小窗口应按该模型真实预算裁剪，实际 ${trimmed.size}", trimmed.size in 1 until 40)
+        assertEquals(longHistory.last(), trimmed.last())
+    }
+
     private fun bodyOf(request: okhttp3.Request): String {
         val buffer = Buffer()
         request.body?.writeTo(buffer)

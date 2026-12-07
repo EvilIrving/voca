@@ -103,6 +103,8 @@ class SettingsController(
     private val memory = MemoryLedger(persist = { store.saveMemory(it) })
     private val telemetryThrottleLock = Any()
     private var lastTelemetryFlushAttemptMs: Long? = null
+    private val metaSyncLock = Any()
+    private val attemptedMetaSyncKeys = mutableSetOf<String>()
 
     val settings: StateFlow<AppSettings> = settingsStore.settings
     val defaultPrompt: String get() = settingsStore.defaultPrompt
@@ -556,15 +558,55 @@ class SettingsController(
 
     private suspend fun textEngineConfigOf(analysis: AnalysisSettings, providerId: String): TextEngineConfig {
         val selected = analysis.select(providerId)
-        return TextEngineConfig.of(selected, metaOf(providerId, selected.model))
+        val credentials = analysis.of(providerId)
+        return TextEngineConfig.of(selected, metaOf(providerId, selected.model, credentials))
     }
 
-    private suspend fun metaOf(providerId: String, modelId: String): List<TextModel> {
+    private suspend fun metaOf(
+        providerId: String,
+        modelId: String,
+        credentials: AnalysisCredentials,
+    ): List<TextModel> {
         if (providerId.isBlank()) return emptyList()
         if (modelId.isNotBlank()) {
-            return listOfNotNull(runSettingsCatching { catalogs.model(providerId, modelId) }.getOrNull())
+            val hit = runSettingsCatching { catalogs.model(providerId, modelId) }.getOrNull()
+            if (hit != null) {
+                if (hit.context <= 0) syncMissingModelMeta(providerId, credentials)
+                return listOf(hit)
+            }
+            syncMissingModelMeta(providerId, credentials)
+            return emptyList()
         }
-        return runSettingsCatching { catalogs.models(providerId) }.getOrDefault(emptyList())
+        val list = runSettingsCatching { catalogs.models(providerId) }.getOrDefault(emptyList())
+        if (list.isEmpty()) syncMissingModelMeta(providerId, credentials)
+        return list
+    }
+
+    /**
+     * 对话触发时若当前模型尚未缓存真实上下文窗口，在后台静默补拉一次清单落库，
+     * 不阻塞当前首字响应，也不覆盖用户已选模型名；每组凭据最多触发一次。
+     */
+    private fun syncMissingModelMeta(providerId: String, credentials: AnalysisCredentials) {
+        if (!credentials.ready) return
+        val provider = TextProviderCatalog.of(providerId) ?: return
+        val endpoint = credentials.endpoint.ifBlank { provider.endpoint }
+        if (endpoint.isBlank()) return
+        val syncKey = "$providerId:${credentials.apiKey.hashCode()}:$endpoint"
+        val shouldLaunch = synchronized(metaSyncLock) { attemptedMetaSyncKeys.add(syncKey) }
+        if (!shouldLaunch) return
+        scope.launch(ioDispatcher) {
+            val models = runSettingsCatching {
+                catalogs.refresh(
+                    provider = provider,
+                    apiKey = credentials.apiKey,
+                    endpoint = endpoint,
+                    auth = credentials.authSpec(provider),
+                )
+            }.getOrDefault(emptyList())
+            if (models.isNotEmpty()) {
+                _textProviders.update { injectModels(it, provider.id, models) }
+            }
+        }
     }
 
     private fun adoptModel(providerId: String, models: List<TextModel>) {
@@ -587,7 +629,12 @@ class SettingsController(
         val ids = (before.saved.keys + after.saved.keys).ifEmpty { setOf(after.provider) }
         // 仅在密钥、端点或鉴权变更时重新拉取目录；单纯切换模型不重拉，防止异步回写覆盖刚选的模型。
         ids.forEach { id ->
-            if (before.of(id).catalogConnectionChanged(after.of(id))) refreshModels(id)
+            if (before.of(id).catalogConnectionChanged(after.of(id))) {
+                synchronized(metaSyncLock) {
+                    attemptedMetaSyncKeys.removeAll { it.startsWith("$id:") }
+                }
+                refreshModels(id)
+            }
         }
     }
 

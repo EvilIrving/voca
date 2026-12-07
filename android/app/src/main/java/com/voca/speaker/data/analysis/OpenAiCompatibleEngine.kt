@@ -44,10 +44,6 @@ internal const val DialogueMaxOutput = 512
 /** 会话短语上限：截在十二字内避免侧边栏标题折行。 */
 internal const val TextMaxNameChars = 12
 
-/** 多轮对话最多保留最近 24 条消息（12 个来回），超出窗口时按字符预算继续裁。 */
-private const val DialogueMaxMessages = 24
-private const val DialogueFallbackChars = 12_000
-
 /**
  * 文本引擎的两类任务：结构化分析允许按用户开关开启思考并要求 JSON；
  * 译文、会话命名与记忆合并属于纯文本轻任务，强制关闭思考且不使用 JSON 系统提示。
@@ -122,7 +118,7 @@ data class TextEngineConfig(
                 auth = settings.authSpec(provider),
                 apiKey = settings.apiKey,
                 thinking = settings.thinking,
-                modelMeta = models.firstOrNull { it.id == model },
+                modelMeta = ModelCatalog.find(models, model),
             )
         }
     }
@@ -245,11 +241,11 @@ internal fun TextEngineConfig.historyWithinContext(
     systemPrompt: String,
     history: List<DialogueMessage>,
 ): List<DialogueMessage> {
-    val valid = history.filter { it.content.isNotBlank() }.takeLast(DialogueMaxMessages)
+    val valid = history.filter { it.content.isNotBlank() }
     if (valid.isEmpty()) return emptyList()
-    val totalCharsBudget = modelMeta?.context?.takeIf { it > 0 }?.let { context ->
-        (context - DialogueMaxOutput).coerceAtLeast(context / 2) * CharsPerToken
-    } ?: DialogueFallbackChars
+    // 与 promptWithinContext 保持一致：窗口已知时严格依据该模型真实上下文裁剪，未知时不设人为截断上限。
+    val context = modelMeta?.context?.takeIf { it > 0 } ?: return valid
+    val totalCharsBudget = (context - DialogueMaxOutput).coerceAtLeast(context / 2) * CharsPerToken
     var remaining = (totalCharsBudget - systemPrompt.length).coerceAtLeast(1_024)
     val kept = mutableListOf<DialogueMessage>()
     for (message in valid.asReversed()) {
