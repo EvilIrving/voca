@@ -28,8 +28,8 @@ android {
         applicationId = "com.voca.speaker"
         minSdk = 26
         targetSdk = 37
-        versionCode = providers.gradleProperty("voca.versionCode").orNull?.trim()?.takeIf { it.isNotEmpty() }?.toInt() ?: 1
-        versionName = providers.gradleProperty("voca.versionName").orNull?.trim()?.takeIf { it.isNotEmpty() } ?: "0.1.0"
+        versionCode = providers.gradleProperty("voca.versionCode").orNull?.trim()?.takeIf { it.isNotEmpty() }?.toInt() ?: 9
+        versionName = providers.gradleProperty("voca.versionName").orNull?.trim()?.takeIf { it.isNotEmpty() } ?: "0.9.0"
 
         // 密钥只进 debug 包，.env 里的值在这一层留空，release 包和开源分发不带任何开发者凭据。
         // 模型名与音色不是凭据，出厂默认值照旧随包走。
