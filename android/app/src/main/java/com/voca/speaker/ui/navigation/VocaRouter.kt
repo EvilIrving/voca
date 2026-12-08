@@ -9,10 +9,24 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshots.SnapshotStateList
+import com.voca.speaker.domain.ProviderGroup
+
+enum class NightEditorKind(val wire: String, val title: String) {
+    Prompt("prompt", "系统提示词"),
+    Memory("memory", "全局记忆");
+
+    companion object {
+        fun of(wire: String?): NightEditorKind? = entries.firstOrNull { it.wire == wire }
+    }
+}
 
 @Immutable
 sealed interface VocaRoute {
     val key: String
+
+    data object Onboarding : VocaRoute {
+        override val key: String = "onboarding"
+    }
 
     data object Chat : VocaRoute {
         override val key: String = "chat"
@@ -22,18 +36,71 @@ sealed interface VocaRoute {
         override val key: String = "vocab"
     }
 
+    data class VocabDetail(val word: String) : VocaRoute {
+        override val key: String = "vocab_detail:$word"
+    }
+
+    data object BlindTest : VocaRoute {
+        override val key: String = "blind_test"
+    }
+
+    data object Profile : VocaRoute {
+        override val key: String = "profile"
+    }
+
+    data object Topup : VocaRoute {
+        override val key: String = "topup"
+    }
+
+    data class TopupSuccess(val addedCredits: Long, val totalCredits: Long) : VocaRoute {
+        override val key: String = "topup_success:$addedCredits:$totalCredits"
+    }
+
     data object Settings : VocaRoute {
         override val key: String = "settings"
+    }
+
+    data class ProviderDetail(val group: ProviderGroup) : VocaRoute {
+        override val key: String = "provider_detail:${group.name.lowercase()}"
+    }
+
+    data class TextEditor(val kind: NightEditorKind) : VocaRoute {
+        override val key: String = "editor:${kind.wire}"
     }
 
     companion object {
         private const val DeepLinkScheme = "voca"
 
-        fun fromKey(key: String): VocaRoute? = when (key.trim().lowercase()) {
-            Chat.key -> Chat
-            Vocab.key -> Vocab
-            Settings.key -> Settings
-            else -> null
+        fun fromKey(key: String): VocaRoute? {
+            val raw = key.trim()
+            val lower = raw.lowercase()
+            return when {
+                lower == Onboarding.key -> Onboarding
+                lower == Chat.key -> Chat
+                lower == Vocab.key -> Vocab
+                lower == BlindTest.key -> BlindTest
+                lower == Profile.key -> Profile
+                lower == Topup.key -> Topup
+                lower == Settings.key -> Settings
+                raw.startsWith("vocab_detail:") -> {
+                    val word = raw.removePrefix("vocab_detail:")
+                    if (word.isNotBlank()) VocabDetail(word) else null
+                }
+                raw.startsWith("topup_success:") -> {
+                    val parts = raw.removePrefix("topup_success:").split(":")
+                    val added = parts.getOrNull(0)?.toLongOrNull() ?: return null
+                    val total = parts.getOrNull(1)?.toLongOrNull() ?: return null
+                    TopupSuccess(added, total)
+                }
+                lower.startsWith("provider_detail:") -> {
+                    val gName = lower.removePrefix("provider_detail:")
+                    ProviderGroup.entries.firstOrNull { it.name.lowercase() == gName }?.let(::ProviderDetail)
+                }
+                lower.startsWith("editor:") -> {
+                    NightEditorKind.of(lower.removePrefix("editor:"))?.let(::TextEditor)
+                }
+                else -> null
+            }
         }
 
         // 手动拆分 scheme 与 host 而不依赖 android.net.Uri，保证纯 JVM 单元测试与运行时行为一致。
@@ -56,7 +123,14 @@ sealed interface VocaRoute {
             }
             val path = remainder.substring(hostEnd, pathEnd).trim('/')
             if (path.isNotEmpty()) return null
-            return fromKey(host)
+            return when (host.lowercase()) {
+                Chat.key -> Chat
+                Vocab.key -> Vocab
+                Settings.key -> Settings
+                Profile.key -> Profile
+                Topup.key -> Topup
+                else -> null
+            }
         }
     }
 }
@@ -120,7 +194,6 @@ class VocaRouter(
         }
         val existingIndex = _backStack.indexOf(target)
         if (existingIndex >= 0) {
-            // 已在栈内的顶层路由直接清退其上方页面，杜绝重复压栈与来回跳转回退死循环。
             while (_backStack.size > existingIndex + 1) {
                 _backStack.removeAt(_backStack.lastIndex)
             }
@@ -161,7 +234,6 @@ fun rememberVocaRouter(
     guard: ((VocaRoute) -> VocaRoute?)? = null,
 ): VocaRouter {
     val currentGuard = rememberUpdatedState(guard)
-    // 路由守卫常捕获最新页面状态，通过持久委托桥接避免守卫引用变化触发路由栈重建。
     val delegatingGuard: (VocaRoute) -> VocaRoute? = remember {
         { route ->
             val active = currentGuard.value

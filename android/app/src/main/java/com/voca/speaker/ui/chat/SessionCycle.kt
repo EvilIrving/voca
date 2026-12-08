@@ -1,5 +1,7 @@
 package com.voca.speaker.ui.chat
 
+import com.voca.speaker.domain.PracticeMode
+
 /**
  * 静默收段：界面没有操作、也没有在收音，距上次活动满三十分钟就该收。
  * 判定是纯函数，走表只放在 ViewModel，界面不自己起定时器。
@@ -94,19 +96,33 @@ class SessionLedger(private val clock: () -> Long = System::currentTimeMillis) {
 }
 
 /**
- * 一段会话开场时定下的角色提示词与运行时语块回收目标：
- * 普通自由对练静默带入最多三条待复习语块；由生词库发起的语块盲测将 [blindTest] 置真。
+ * 一段会话开场时定下的角色提示词、运行时语块回收目标与轻量 i+1 扩词候选：
+ * 普通自由对练静默带入最多三条目标（待复习语块优先，空余槽位由本机核心词库补齐）；
+ * 由生词库发起的语块盲测将 [blindTest] 置真且不附加扩词候选。
  */
 data class SegmentPlan(
     val prompt: String,
     val targetChunks: List<com.voca.speaker.domain.VocabCard> = emptyList(),
+    val expansionWords: List<com.voca.speaker.domain.LexiconEntry> = emptyList(),
     val blindTest: Boolean = false,
+    val mode: PracticeMode = PracticeMode.Free,
+    val scriptText: String = "",
 ) {
 
-    /** 开新的一段：提示词按当下设置刷新，并可绑定本场待回收语块与盲测标记。 */
+    /** 开新的一段：提示词按当下设置刷新，并绑定本场待回收语块、扩词候选、盲测标记与练习模式。 */
     fun resuming(
         prompt: String,
         targetChunks: List<com.voca.speaker.domain.VocabCard> = emptyList(),
+        expansionWords: List<com.voca.speaker.domain.LexiconEntry> = emptyList(),
         blindTest: Boolean = false,
-    ): SegmentPlan = copy(prompt = prompt, targetChunks = targetChunks, blindTest = blindTest)
+        mode: PracticeMode = PracticeMode.Free,
+        scriptText: String = "",
+    ): SegmentPlan = copy(
+        prompt = prompt,
+        targetChunks = targetChunks,
+        expansionWords = expansionWords,
+        blindTest = blindTest,
+        mode = mode,
+        scriptText = scriptText,
+    )
 }

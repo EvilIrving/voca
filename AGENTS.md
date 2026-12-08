@@ -4,7 +4,7 @@
 
 ## 目录
 
-`android/` 是 Kotlin 与 Compose。`prompts/` 里是出厂提示词的仓库副本，客户端不读它，出厂文字只存在于 `SeedContent`，改文字时仓库副本与它一起改。`docs/design/product.md` 是产品与技术的现状记录。`site/` 是公开官网与协议页静态站点。`tools/` 放验收脚本与画板生成。调研与逆向的结论、原始取证材料只留本机，进了索引由 `tools/repo-hygiene.sh` 当场拦下。
+`android/` 是 Kotlin 与 Compose。`prompts/` 里是出厂提示词的仓库副本，客户端不读它，出厂文字只存在于 `SeedContent`，改文字时仓库副本与它一起改。`docs/design/concept.md` 是产品概念与习得机制设计，`docs/design/product.md` 是产品与技术的现状记录。`site/` 是公开官网与协议页静态站点。`tools/` 放验收脚本与画板生成。调研与逆向的结论、原始取证材料只留本机，进了索引由 `tools/repo-hygiene.sh` 当场拦下。
 
 ## 验证
 

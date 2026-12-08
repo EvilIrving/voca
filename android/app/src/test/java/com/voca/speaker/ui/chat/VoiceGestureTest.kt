@@ -329,6 +329,32 @@ class VoiceGestureTest {
         assertEquals("0:00,0", formatBarClock(0))
         assertEquals("0:04,6", formatBarClock(4_600))
         assertEquals("1:05,0", formatBarClock(65_000))
+        assertEquals("0:07", formatClockShort(7_400))
+        assertEquals("2:41", formatClockShort(161_000))
+    }
+
+    @Test
+    fun `夜光圆钮短按直入免手持，免手持与暂停态可转文字草稿`() {
+        val handsFree = start()
+            .play(VoiceInputEvent.Down(1_000))
+            .reduce(VoiceInputEvent.Up(0f, 0f, tapStartsHandsFree = true))
+        assertEquals(VoicePhase.Locked, handsFree.state.phase)
+        assertEquals(listOf(VoiceEffect.StartRecording), handsFree.effects)
+
+        val toTextFromLocked = handsFree.state.reduce(VoiceInputEvent.ToText)
+        assertEquals(VoicePhase.Idle, toTextFromLocked.state.phase)
+        assertEquals(listOf(VoiceEffect.TranscribeToDraft), toTextFromLocked.effects)
+
+        val toTextFromPaused = handsFree.state.play(VoiceInputEvent.Pause).reduce(VoiceInputEvent.ToText)
+        assertEquals(VoicePhase.Idle, toTextFromPaused.state.phase)
+        assertEquals(listOf(VoiceEffect.TranscribeToDraft), toTextFromPaused.effects)
+    }
+
+    @Test
+    fun `夜光按住态滑出圆钮松手直接作废`() {
+        val dropped = holding().reduce(VoiceInputEvent.Up(0f, 0f, outsideOrb = true))
+        assertEquals(VoicePhase.Idle, dropped.state.phase)
+        assertEquals(listOf(VoiceEffect.Finish(cancelled = true)), dropped.effects)
     }
 
     private fun start() = VoiceGestureState()

@@ -10,11 +10,16 @@ package com.voca.speaker.domain
 const val MemoryMaxChars = 4000
 
 /**
- * 系统提示的拼法：角色提示词在前，记忆在后，运行时语块回收协议（自由对练静默带入或显式盲测）接在末尾。
+ * 系统提示的拼法：角色提示词在前，记忆在中，运行时语块回收与轻量 i+1 扩词提示接在末尾。
  * 记忆是一段叙述而不是指令清单，前缀把它交出去，模型才不会把记住的事复述给对方听。
  */
-fun systemPromptOf(rolePrompt: String, memory: String, recallBlock: String = ""): String {
-    val parts = listOf(rolePrompt.trim(), memoryBlock(memory), recallBlock.trim())
+fun systemPromptOf(
+    rolePrompt: String,
+    memory: String,
+    recallBlock: String = "",
+    expansionBlock: String = "",
+): String {
+    val parts = listOf(rolePrompt.trim(), memoryBlock(memory), recallBlock.trim(), expansionBlock.trim())
         .filter { it.isNotEmpty() }
     return parts.joinToString("\n\n")
 }
@@ -92,17 +97,30 @@ internal fun memoryLine(turn: Turn): String {
 fun shouldRefreshDailyMemory(lastUpdatedAt: Long, todayStart: Long): Boolean =
     lastUpdatedAt < todayStart
 
-/** 将上次更新之后累积的对话与语法评测压成单份材料；超预算保留最新那一段，无有效对话返回 null。 */
-fun dailyMemoryMaterial(turns: List<Turn>, budget: Int = DailyMemoryMaterialChars): String? {
+/**
+ * 将上次更新之后累积的对话与语法评测压成单份材料；超预算保留最新那一段，无有效对话返回 null。
+ * 附带本机词库离线画像 [lexiconSummary] 时置于材料开头，帮助每日记忆维持客观水平判断。
+ */
+fun dailyMemoryMaterial(
+    turns: List<Turn>,
+    budget: Int = DailyMemoryMaterialChars,
+    lexiconSummary: String? = null,
+): String? {
     val lines = turns.filter { it.text.isNotBlank() }.map(::memoryLine)
     if (lines.isEmpty()) return null
+    val summary = lexiconSummary?.trim()?.takeIf { it.isNotEmpty() }
+    val summaryCost = if (summary != null) summary.length + 1 else 0
+    val dialogueBudget = if (summary != null && budget > summaryCost) budget - summaryCost else budget
     val kept = mutableListOf<String>()
-    var remaining = budget
+    var remaining = dialogueBudget
     for (line in lines.reversed()) {
         val cost = line.length + if (kept.isEmpty()) 0 else 1
         if (cost > remaining) break
         kept.add(0, line)
         remaining -= cost
+    }
+    if (summary != null && budget > summaryCost && kept.isNotEmpty()) {
+        kept.add(0, summary)
     }
     return kept.joinToString("\n").takeIf { it.isNotBlank() }
 }

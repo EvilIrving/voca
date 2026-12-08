@@ -46,11 +46,13 @@ import com.voca.speaker.domain.AnalysisSettings
 import com.voca.speaker.domain.AppSettings
 import com.voca.speaker.domain.AsrVendor
 import com.voca.speaker.domain.AssessorProvider
+import com.voca.speaker.domain.CoreLexicon
 import com.voca.speaker.domain.ProviderGroup
 import com.voca.speaker.domain.ProviderLine
 import com.voca.speaker.domain.TtsVendor
 import com.voca.speaker.domain.Turn
 import com.voca.speaker.domain.dailyMemoryMaterial
+import com.voca.speaker.domain.lexiconProfileSummary
 import com.voca.speaker.domain.transcriptLine
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -82,6 +84,7 @@ class SettingsController(
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val memoryRewrite: (suspend (current: String, material: String) -> String?)? = null,
     private val probeRunner: (suspend (ProviderGroup, AppSettings) -> ProbeResult)? = null,
+    private val lexiconProvider: () -> CoreLexicon = { CoreLexicon.Empty },
 ) {
     constructor(
         scope: CoroutineScope,
@@ -98,6 +101,7 @@ class SettingsController(
         remoteConfigStore = container.remoteConfigStore,
         clientReporter = container.clientReporter,
         ioDispatcher = container.dispatchers.io,
+        lexiconProvider = { container.coreLexicon },
     )
 
     private val memory = MemoryLedger(persist = { store.saveMemory(it) })
@@ -110,6 +114,8 @@ class SettingsController(
     val defaultPrompt: String get() = settingsStore.defaultPrompt
     val defaultMemory: String get() = SeedContent.DefaultMemory
     val memoryText: StateFlow<String> = memory.text
+    private val _memoryUpdatedAt = MutableStateFlow(0L)
+    val memoryUpdatedAt: StateFlow<Long> = _memoryUpdatedAt.asStateFlow()
     val remoteConfig: StateFlow<RemoteConfig> =
         remoteConfigStore?.config ?: MutableStateFlow(RemoteConfig()).asStateFlow()
 
@@ -128,6 +134,7 @@ class SettingsController(
         publishCachedModels()
         val record = runSettingsCatching { store.globalMemoryRecord() }.getOrNull()
         memory.seedWith(record?.text ?: SeedContent.DefaultMemory)
+        _memoryUpdatedAt.value = record?.updatedAt ?: 0L
         if (record != null) {
             scope.launch { refreshDailyMemory(record) }
         }
@@ -237,7 +244,15 @@ class SettingsController(
                 lastUpdatedAt = target.updatedAt,
                 todayStart = startOfLocalDay(now),
                 materialProvider = {
-                    dailyMemoryMaterial(store.turnsSince(target.updatedAt + 1, now))
+                    val turns = store.turnsSince(target.updatedAt + 1, now)
+                    val lexicon = withContext(ioDispatcher) { lexiconProvider() }
+                    val summary = if (lexicon.isEmpty) {
+                        null
+                    } else {
+                        val userTexts = runSettingsCatching { store.loadUserTexts() }.getOrDefault(emptyList())
+                        lexiconProfileSummary(lexicon.diagnose(userTexts))
+                    }
+                    dailyMemoryMaterial(turns, lexiconSummary = summary)
                 },
                 rewrite = { current, material ->
                     val custom = memoryRewrite
@@ -313,6 +328,7 @@ class SettingsController(
     fun updateMemory(text: String) {
         scope.launch {
             memory.replace(text)
+            _memoryUpdatedAt.value = nowMs()
             showNotice(NOTICE_MEMORY_UPDATED)
         }
     }

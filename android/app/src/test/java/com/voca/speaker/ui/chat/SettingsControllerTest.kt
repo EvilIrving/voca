@@ -35,6 +35,8 @@ import com.voca.speaker.domain.AnalysisCredentials
 import com.voca.speaker.domain.AppSettings
 import com.voca.speaker.domain.AsrVendor
 import com.voca.speaker.domain.AssessorProvider
+import com.voca.speaker.domain.CoreLexicon
+import com.voca.speaker.domain.CoreLexiconAssetName
 import com.voca.speaker.domain.HostedSettings
 import com.voca.speaker.domain.ProviderGroup
 import com.voca.speaker.domain.Speaker
@@ -293,6 +295,56 @@ class SettingsControllerTest {
         // 同一天内再次刷新直接跳过，不重复发起文本请求。
         assertFalse(dailyController.refreshDailyMemory())
         assertEquals(1, rewriteCalls.get())
+    }
+
+    @Test
+    fun `每日记忆刷新携带本机核心词库离线统计出的主动口语水平画像`() = runBlocking {
+        val now = System.currentTimeMillis()
+        val yesterday = startOfLocalDay(now) - 3_600_000L
+        db.memory().put(MemoryRow(id = "global", text = "旧记忆", updatedAt = yesterday))
+        val sampleTurns = listOf(
+            "Yesterday I went to the office early and talked with my manager about our quarterly budget plan.",
+            "We need to analyze customer feedback, organize the project schedule, and solve the delivery issue.",
+            "After dinner I walked home, watched a short movie, and practiced English speaking with my friends.",
+        )
+        sampleTurns.forEachIndexed { idx, text ->
+            db.turns().insertIfAbsent(
+                TurnRow(
+                    id = "u-lex-$idx",
+                    speaker = Speaker.User.name,
+                    text = text,
+                    reviewJson = null,
+                    createdAt = yesterday + (idx + 1) * 60_000L,
+                    seq = idx.toLong() + 1L,
+                ),
+            )
+        }
+        val lexiconFile = listOf(
+            File("src/main/assets/$CoreLexiconAssetName"),
+            File("app/src/main/assets/$CoreLexiconAssetName"),
+        ).first { it.isFile }
+        val lexicon = CoreLexicon.parse(lexiconFile.readText())
+        val capturedMaterial = AtomicReference("")
+        val controller = SettingsController(
+            scope = scope,
+            settingsStore = settingsStore,
+            catalogs = catalogStore,
+            store = sessionStore,
+            showNotice = notices::add,
+            ioDispatcher = Dispatchers.IO,
+            nowMs = { now },
+            memoryRewrite = { _, material ->
+                capturedMaterial.set(material)
+                "已吸收主动词汇画像的新记忆。"
+            },
+            lexiconProvider = { lexicon },
+        )
+
+        assertTrue(controller.refreshDailyMemory())
+        assertTrue(
+            "每日记忆材料应附带本机词库统计摘要，实际=${capturedMaterial.get()}",
+            capturedMaterial.get().contains("本机词库统计："),
+        )
     }
 
     @Test

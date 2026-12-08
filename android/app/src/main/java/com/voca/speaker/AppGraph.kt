@@ -12,6 +12,8 @@ import com.voca.speaker.data.db.VocaDb
 import com.voca.speaker.data.hosted.HostedAccountClient
 import com.voca.speaker.data.net.NetworkMonitor
 import com.voca.speaker.data.settings.SettingsStore
+import com.voca.speaker.domain.CoreLexicon
+import com.voca.speaker.domain.CoreLexiconAssetName
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -55,6 +57,11 @@ class AppContainer(
 
     val remoteConfigStore: RemoteConfigStore by lazy { RemoteConfigStore(appCtx) }
     val clientReporter: ClientReporter by lazy { ClientReporter() }
+    val coreLexicon: CoreLexicon by lazy {
+        runCatching {
+            appCtx.assets.open(CoreLexiconAssetName).bufferedReader().use { CoreLexicon.parse(it.readText()) }
+        }.getOrDefault(CoreLexicon.Empty)
+    }
 
     internal fun close() {
         if (networkMonitorLazy.isInitialized()) {

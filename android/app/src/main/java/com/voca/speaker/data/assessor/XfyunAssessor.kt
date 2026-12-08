@@ -9,6 +9,7 @@ import com.voca.speaker.data.net.stringField
 import com.voca.speaker.domain.AssessorProvider
 import com.voca.speaker.domain.PhonemeIssue
 import com.voca.speaker.domain.ProviderRegistry
+import com.voca.speaker.domain.WordScore
 import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.time.Instant
@@ -19,6 +20,7 @@ import java.util.Locale
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import javax.xml.parsers.DocumentBuilderFactory
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -285,6 +287,7 @@ internal fun parseXfyunResult(raw: String): AssessResult? {
         completeness = integrity,
         total = paper.double("total_score") ?: weightedTotal(accuracy, fluency, standard, integrity),
         issues = issuesOf(paper),
+        words = wordsOf(paper),
     )
 }
 
@@ -324,6 +327,14 @@ private fun issuesOf(paper: Element): List<PhonemeIssue> =
                 note = noteOf(dp, serr),
             )
         }
+    }
+
+private fun wordsOf(paper: Element): List<WordScore> =
+    paper.children("word").mapNotNull { word ->
+        val text = word.attribute("content")?.trim().orEmpty()
+        if (text.isEmpty()) return@mapNotNull null
+        val score = word.double("total_score") ?: return@mapNotNull null
+        WordScore(word = text, score = score.roundToInt().coerceIn(0, 100))
     }
 
 private fun noteOf(dp: Int, serr: Int): String = when {

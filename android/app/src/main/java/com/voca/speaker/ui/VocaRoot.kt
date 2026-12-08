@@ -66,31 +66,55 @@ import com.voca.speaker.data.RemoteConfig
 import com.voca.speaker.data.UpdateCheckResult
 import com.voca.speaker.data.startOfLocalDay
 import com.voca.speaker.domain.LegalContent
+import com.voca.speaker.domain.PracticeMode
+import com.voca.speaker.domain.PronunciationReview
+import com.voca.speaker.domain.Speaker
 import com.voca.speaker.domain.Turn
+import com.voca.speaker.domain.VocabFilter
+import com.voca.speaker.domain.currentStreakDays
+import com.voca.speaker.domain.todayMinutes
+import com.voca.speaker.domain.vocabPage
 import com.voca.speaker.ui.chat.ChatActions
 import com.voca.speaker.ui.chat.ChatPlayback
 import com.voca.speaker.ui.chat.ChatScreen
 import com.voca.speaker.ui.chat.ChatViewModel
 import com.voca.speaker.ui.component.Pressable
 import com.voca.speaker.ui.icon.FluentIcons
+import com.voca.speaker.ui.navigation.NightEditorKind
 import com.voca.speaker.ui.navigation.VocaRoute
 import com.voca.speaker.ui.navigation.rememberVocaRouter
+import com.voca.speaker.ui.onboarding.OnboardingFlow
 import com.voca.speaker.ui.overlay.OverlayController
 import com.voca.speaker.ui.overlay.VocaModal
 import com.voca.speaker.ui.overlay.VocaNoticeHost
 import com.voca.speaker.ui.overlay.VocaOverlayHost
+import com.voca.speaker.ui.profile.ProfileScreen
+import com.voca.speaker.ui.profile.TopupScreen
+import com.voca.speaker.ui.profile.TopupSuccessScreen
+import com.voca.speaker.ui.profile.formatMemoryTimestamp
 import com.voca.speaker.ui.review.ReviewSheet
+import com.voca.speaker.ui.review.ShadowPracticeScreen
 import com.voca.speaker.ui.session.DrawerScaffold
+import com.voca.speaker.ui.session.NewSessionModeSheet
 import com.voca.speaker.ui.session.SessionDrawer
 import com.voca.speaker.ui.session.rememberDrawerState
 import com.voca.speaker.ui.settings.HostedActions
+import com.voca.speaker.ui.settings.NightTextEditorScreen
+import com.voca.speaker.ui.settings.ProviderDetailScreen
 import com.voca.speaker.ui.settings.SettingsScreen
 import com.voca.speaker.ui.theme.Palette
 import com.voca.speaker.ui.theme.Radius
 import com.voca.speaker.ui.theme.Spacing
 import com.voca.speaker.ui.theme.Type
+import com.voca.speaker.ui.vocab.BlindTestScreen
+import com.voca.speaker.ui.vocab.VocabDetailScreen
 import com.voca.speaker.ui.vocab.VocabScreen
 import kotlinx.coroutines.launch
+
+private data class ActiveShadow(
+    val targetText: String,
+    val baseline: PronunciationReview?,
+)
 
 @Composable
 fun VocaRoot(
@@ -110,20 +134,29 @@ fun VocaRoot(
     val elapsedMs by vm.elapsedMs.collectAsStateWithLifecycle()
     val voicePreview by vm.voicePreview.collectAsStateWithLifecycle()
     val shadowState by vm.shadowState.collectAsStateWithLifecycle()
+    val blindTestState by vm.blindTestState.collectAsStateWithLifecycle()
+    val blindRecording by vm.blindRecording.collectAsStateWithLifecycle()
+    val blindTranscribing by vm.blindTranscribing.collectAsStateWithLifecycle()
 
     val vocab by vm.vocab.collectAsStateWithLifecycle()
-    val todayStartMs = startOfLocalDay(System.currentTimeMillis())
-    // 与 VocabCard.bucket 同口径：今天露过面的词条才计入今日角标，避免每次重组跑全量分档与排序。
+    val nowMs = System.currentTimeMillis()
+    val todayStartMs = startOfLocalDay(nowMs)
     val vocabToday = remember(vocab, todayStartMs) {
         vocab.count { it.lastSeenAt >= todayStartMs }
     }
+    val vocabDue = remember(vocab, todayStartMs) {
+        vocabPage(vocab, todayStartMs, VocabFilter.Due).counts.due
+    }
     val sessions by vm.sessions.collectAsStateWithLifecycle()
     val checkIn by vm.checkIn.collectAsStateWithLifecycle()
+    val streakDays = remember(checkIn, todayStartMs) { checkIn.currentStreakDays(nowMs) }
+    val todayMinutes = remember(checkIn, todayStartMs) { checkIn.todayMinutes(nowMs) }
     val settings by vm.settings.collectAsStateWithLifecycle()
     val hostedBusy by vm.hostedBusy.collectAsStateWithLifecycle()
     val otpCooldownSec by vm.otpCooldownSec.collectAsStateWithLifecycle()
     val pendingTopupUrl by vm.pendingTopupUrl.collectAsStateWithLifecycle()
     val trialTopupAvailable by vm.trialTopupAvailable.collectAsStateWithLifecycle()
+    val lastTopupSuccess by vm.lastTopupSuccess.collectAsStateWithLifecycle()
     val isOnline by vm.isOnline.collectAsStateWithLifecycle()
     val remoteConfig by vm.remoteConfig.collectAsStateWithLifecycle()
     val hostedActions = remember(vm) {
@@ -142,11 +175,15 @@ fun VocaRoot(
     val textProviders by vm.textProviders.collectAsStateWithLifecycle()
     val probingGroup by vm.probingGroup.collectAsStateWithLifecycle()
     val memory by vm.memoryText.collectAsStateWithLifecycle()
+    val memoryUpdatedAt by vm.memoryUpdatedAt.collectAsStateWithLifecycle()
 
     val router = rememberVocaRouter()
     val overlayController = remember { OverlayController() }
     val activeModal by overlayController.activeModal.collectAsStateWithLifecycle()
-    var reviewTurn by remember { mutableStateOf<Turn?>(null) }
+    var reviewTurnId by remember { mutableStateOf<String?>(null) }
+    var activeShadow by remember { mutableStateOf<ActiveShadow?>(null) }
+    var showModeSheet by remember { mutableStateOf(false) }
+    var modeSheetInitial by remember { mutableStateOf(PracticeMode.Free) }
     var dismissedBanner by rememberSaveable { mutableStateOf<String?>(null) }
     var promptedOptionalVersion by rememberSaveable { mutableStateOf(0) }
     var askedMicOnce by rememberSaveable { mutableStateOf(false) }
@@ -154,8 +191,21 @@ fun VocaRoot(
     var checkingUpdate by remember { mutableStateOf(false) }
     val drawer = rememberDrawerState()
     val drawerShown by remember(drawer) { derivedStateOf { drawer.current > 0.001f } }
-    // 屏幕上是不是接着某条历史会话聊：那一条的名字与标识都由视图模型一处报上来。
     val continuing = state.sessionId != null
+
+    val reviewTurn = remember(reviewTurnId, state.turns) {
+        val id = reviewTurnId ?: return@remember null
+        state.turns.firstOrNull { it.id == id }
+    }
+    val reviewRoundNumber = remember(reviewTurnId, state.turns) {
+        val id = reviewTurnId ?: return@remember 0
+        var count = 0
+        for (t in state.turns) {
+            if (t.speaker == Speaker.User && t.text.isNotBlank()) count += 1
+            if (t.id == id) return@remember count
+        }
+        0
+    }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, vm) {
@@ -183,12 +233,20 @@ fun VocaRoot(
         }
     }
 
+    LaunchedEffect(lastTopupSuccess) {
+        val info = lastTopupSuccess ?: return@LaunchedEffect
+        vm.consumeTopupSuccess()
+        router.navigate(VocaRoute.TopupSuccess(info.addedCredits, info.totalCredits))
+    }
+
     LaunchedEffect(initialDeepLink) {
         val link = initialDeepLink ?: return@LaunchedEffect
         if (router.handleDeepLink(link)) {
-            reviewTurn = null
+            reviewTurnId = null
+            activeShadow = null
+            showModeSheet = false
             drawer.close()
-            if (router.current == VocaRoute.Settings) {
+            if (router.current == VocaRoute.Settings || router.current == VocaRoute.Topup || router.current == VocaRoute.Profile) {
                 vm.onHostedForegroundResume()
             }
         }
@@ -211,7 +269,6 @@ fun VocaRoot(
             }
 
             else -> {
-                // 服务端解除维护或强更后先撤掉强阻断窗，避免拦截后续普通可选更新提示。
                 if (overlayController.activeModal.value is VocaModal.BlockingNotice) {
                     overlayController.dismiss()
                 }
@@ -228,21 +285,18 @@ fun VocaRoot(
 
     LaunchedEffect(drawerShown) {
         if (drawerShown) {
-            // 抽屉要占住整条左栏，飘着的轻提示先收掉，免得压住新会话那一行。
             vm.dismissNotice()
             vm.loadSessions()
         }
     }
 
     LaunchedEffect(router.current) {
-        // 设置页里的打卡热力图读收段记录，和抽屉用的是同一份加载；已登录托管账号顺带同步一次额度。
-        if (router.current == VocaRoute.Settings) {
+        if (router.current == VocaRoute.Settings || router.current == VocaRoute.Profile || router.current == VocaRoute.Topup) {
             vm.loadSessions()
             if (settings.hosted.signedIn) vm.refreshHostedAccount()
         }
     }
 
-    // 授权弹窗会吃掉当前这次按压，手指抬起事件不会回来。授权后只提示，等下一次真实按压再收音。
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
             vm.showNotice("麦克风已授权")
@@ -286,6 +340,15 @@ fun VocaRoot(
         }
     }
 
+    val openShadow: (String, PronunciationReview?) -> Unit = remember(vm, ensureMicPermission) {
+        { targetText, baseline ->
+            activeShadow = ActiveShadow(targetText, baseline)
+            if (ensureMicPermission()) {
+                vm.startShadowPractice(targetText)
+            }
+        }
+    }
+
     val chatPlayback = remember(vm, playbackSessionId, playingTurnId) {
         ChatPlayback(
             streamingText = vm.streamingText,
@@ -295,7 +358,7 @@ fun VocaRoot(
         )
     }
 
-    val chatActions = remember(vm, drawer, router, ensureMicPermission) {
+    val chatActions = remember(vm, drawer, router, ensureMicPermission, openShadow) {
         ChatActions(
             onRecordPressStart = {
                 if (ensureMicPermission()) vm.onRecordPressStart() else false
@@ -307,7 +370,7 @@ fun VocaRoot(
             onSendText = vm::sendText,
             onStopResponding = vm::stopResponding,
             onPlayTurn = vm::playTurn,
-            onReviewClick = { reviewTurn = it },
+            onReviewClick = { reviewTurnId = it.id },
             onRetryReply = vm::retryReply,
             onRetryAnalysis = vm::retryAnalysis,
             onSaveTurn = vm::setSaved,
@@ -317,24 +380,64 @@ fun VocaRoot(
             onVocabClick = { router.navigate(VocaRoute.Vocab) },
             onNewSession = vm::startNewSession,
             onExitSession = vm::leaveSession,
-            // 切会话有两条路：底栏以上向右横滑拉出抽屉；或者看不见的那一块——点会话名。
             onSessionNameTap = { drawer.open() },
+            onOpenDrawer = { drawer.open() },
+            onOpenProfile = { router.navigate(VocaRoute.Profile) },
+            onOpenModeSheet = {
+                modeSheetInitial = vm.state.value.mode
+                showModeSheet = true
+            },
+            onSelectStageMode = vm::selectStageMode,
+            onStartStageMode = { mode ->
+                if (mode == PracticeMode.BlindRecall) {
+                    if (vm.openBlindTest()) router.navigate(VocaRoute.BlindTest)
+                } else {
+                    modeSheetInitial = mode
+                    showModeSheet = true
+                }
+            },
+            onTranscribeToDraft = vm::requestTranscribeToDraft,
+            onUpdateVoiceDraft = vm::updateVoiceDraftText,
+            onSendVoiceDraft = vm::sendVoiceDraft,
+            onDiscardVoiceDraft = vm::discardVoiceDraft,
+            onPlayVoiceDraft = vm::playVoiceDraftPreview,
+            onShadowRewrite = { turn, text -> openShadow(text, turn.review?.pronunciation) },
+            onQuickSaveChunk = vm::quickSaveChunk,
         )
     }
 
+    val showFirstRunOnboarding = !settings.onboardingCompleted
+
     BackHandler(
-        enabled = activeModal != null || reviewTurn != null || drawerShown || router.canPop || continuing,
+        enabled = activeModal != null ||
+            activeShadow != null ||
+            reviewTurn != null ||
+            showModeSheet ||
+            drawerShown ||
+            router.canPop ||
+            continuing,
     ) {
         when {
             activeModal != null -> overlayController.requestDismiss()
-            reviewTurn != null -> reviewTurn = null
+            activeShadow != null -> {
+                vm.cancelShadowPractice()
+                activeShadow = null
+            }
+            reviewTurn != null -> {
+                vm.cancelShadowPractice()
+                reviewTurnId = null
+            }
+            showModeSheet -> showModeSheet = false
             drawerShown -> drawer.close()
-            router.canPop -> router.pop()
+            router.canPop -> {
+                if (router.current == VocaRoute.BlindTest) vm.closeBlindTest()
+                router.pop()
+            }
             continuing -> vm.leaveSession()
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(Palette.paper)) {
+    Box(modifier = Modifier.fillMaxSize().background(Palette.bg)) {
         DrawerScaffold(
             state = drawer,
             drawer = {
@@ -344,11 +447,11 @@ fun VocaRoot(
                     open = drawerShown,
                     onNewSession = {
                         drawer.close()
-                        vm.startNewSession()
+                        modeSheetInitial = PracticeMode.Free
+                        showModeSheet = true
                     },
                     onPick = { id ->
                         drawer.close()
-                        // 抽屉里点一条旧会话就接着它聊：顶栏换成那一条的名字与返回箭头，输入条照旧能用。
                         sessions.firstOrNull { it.id == id }?.let(vm::resumeSession)
                     },
                     onSettings = {
@@ -359,6 +462,11 @@ fun VocaRoot(
                     onRename = vm::renameSession,
                     onDeleteMany = vm::deleteSessions,
                     overlay = overlayController,
+                    streakDays = streakDays,
+                    onOpenProfile = {
+                        drawer.close()
+                        router.navigate(VocaRoute.Profile)
+                    },
                 )
             },
         ) {
@@ -372,6 +480,9 @@ fun VocaRoot(
                     levels = levels,
                     levelFrame = levelFrame,
                     preview = voicePreview,
+                    streakDays = streakDays,
+                    todayMinutes = todayMinutes,
+                    vocabDue = vocabDue,
                 )
 
                 val bannerText = remoteConfig.noticeBanner
@@ -380,6 +491,7 @@ fun VocaRoot(
                     if (bannerText.isNotBlank()) carriedBanner = bannerText
                 }
                 val showBanner = router.current == VocaRoute.Chat &&
+                    !showFirstRunOnboarding &&
                     bannerText.isNotBlank() &&
                     dismissedBanner != bannerText
                 AnimatedVisibility(
@@ -389,7 +501,7 @@ fun VocaRoot(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .statusBarsPadding()
-                        .padding(top = 48.dp, start = Spacing.screen, end = Spacing.screen),
+                        .padding(top = 54.dp, start = Spacing.screen, end = Spacing.screen),
                 ) {
                     NoticeBanner(
                         text = if (bannerText.isNotBlank()) bannerText else carriedBanner,
@@ -399,29 +511,55 @@ fun VocaRoot(
             }
         }
 
+        // C6 新会话玩法面板
         AnimatedVisibility(
-            visible = reviewTurn != null,
+            visible = showModeSheet,
+            enter = slideInVertically { it } + fadeIn(),
+            exit = slideOutVertically { it } + fadeOut(),
+        ) {
+            NewSessionModeSheet(
+                vocab = vocab,
+                initialMode = modeSheetInitial,
+                onDismiss = { showModeSheet = false },
+                onStart = { mode, selectedChunks, scriptText ->
+                    if (mode == PracticeMode.BlindRecall) {
+                        if (vm.openBlindTest(selectedChunks.takeIf { it.isNotEmpty() })) {
+                            showModeSheet = false
+                            router.navigate(VocaRoute.BlindTest)
+                        }
+                    } else if (vm.startSessionWithMode(mode, selectedChunks, scriptText)) {
+                        showModeSheet = false
+                    }
+                },
+            )
+        }
+
+        // D1/D2 回合复盘抽屉
+        AnimatedVisibility(
+            visible = reviewTurn != null && activeShadow == null,
             enter = slideInVertically { it } + fadeIn(),
             exit = slideOutVertically { it } + fadeOut(),
         ) {
             reviewTurn?.let { turn ->
                 ReviewSheet(
                     turn = turn,
+                    roundNumber = reviewRoundNumber,
                     onDismiss = {
                         vm.cancelShadowPractice()
-                        reviewTurn = null
+                        reviewTurnId = null
                     },
                     onSaveToVocab = {
                         vm.cancelShadowPractice()
-                        reviewTurn?.let { vm.saveTurnVocab(it.id) }
-                        reviewTurn = null
+                        reviewTurnId?.let(vm::saveTurnVocab)
+                        reviewTurnId = null
                     },
                     onContinue = {
                         vm.cancelShadowPractice()
-                        reviewTurn = null
+                        reviewTurnId = null
                     },
-                    onReplay = { reviewTurn?.let { vm.playTurn(it.id) } },
+                    onReplay = { reviewTurnId?.let(vm::playTurn) },
                     onSpeak = vm::speakText,
+                    onOpenShadow = { targetText, baseline -> openShadow(targetText, baseline) },
                     shadowState = shadowState,
                     onStartShadow = { target ->
                         if (ensureMicPermission()) vm.startShadowPractice(target)
@@ -432,6 +570,38 @@ fun VocaRoot(
             }
         }
 
+        // D3/D4 全屏跟读与成绩庆贺
+        AnimatedVisibility(
+            visible = activeShadow != null,
+            enter = slideInVertically { it } + fadeIn(),
+            exit = slideOutVertically { it } + fadeOut(),
+        ) {
+            activeShadow?.let { session ->
+                ShadowPracticeScreen(
+                    targetText = session.targetText,
+                    baseline = session.baseline,
+                    shadowState = shadowState,
+                    elapsedMs = elapsedMs,
+                    levels = levels,
+                    levelFrame = levelFrame,
+                    onDismiss = {
+                        vm.cancelShadowPractice()
+                        activeShadow = null
+                    },
+                    onStart = { target ->
+                        if (ensureMicPermission()) vm.startShadowPractice(target)
+                    },
+                    onStop = vm::stopShadowPractice,
+                    onRetry = {
+                        vm.cancelShadowPractice()
+                        if (ensureMicPermission()) vm.startShadowPractice(session.targetText)
+                    },
+                    onSpeak = vm::speakText,
+                )
+            }
+        }
+
+        // E1 语块库
         AnimatedVisibility(
             visible = router.current == VocaRoute.Vocab,
             enter = slideInVertically { it },
@@ -445,11 +615,116 @@ fun VocaRoot(
                 onRestore = vm::restoreVocab,
                 onShowUndo = { msg, onUndo -> vm.showActionNotice(msg, "撤销", 5_000L, onUndo) },
                 onStartBlindTest = {
-                    if (vm.startVocabBlindTest()) router.pop()
+                    if (vm.openBlindTest()) router.navigate(VocaRoute.BlindTest)
                 },
+                onOpenDetail = { card -> router.navigate(VocaRoute.VocabDetail(card.word)) },
             )
         }
 
+        // E2 语块详情
+        val detailRoute = router.current as? VocaRoute.VocabDetail
+        AnimatedVisibility(
+            visible = detailRoute != null,
+            enter = slideInHorizontally { it } + fadeIn(),
+            exit = slideOutHorizontally { it } + fadeOut(),
+        ) {
+            val card = detailRoute?.let { target ->
+                vocab.firstOrNull { it.word.equals(target.word, ignoreCase = true) }
+            }
+            if (card != null) {
+                VocabDetailScreen(
+                    card = card,
+                    onDismiss = { router.pop() },
+                    onSpeak = vm::speakCard,
+                    onPracticeChunk = { chosen ->
+                        if (vm.startSessionWithMode(PracticeMode.ChunkDrill, listOf(chosen))) {
+                            router.popToRoot()
+                        }
+                    },
+                    onDelete = { vm.deleteVocab(it.word) },
+                )
+            }
+        }
+
+        // E3/E4 盲测与结算
+        AnimatedVisibility(
+            visible = router.current == VocaRoute.BlindTest,
+            enter = slideInVertically { it } + fadeIn(),
+            exit = slideOutVertically { it } + fadeOut(),
+        ) {
+            BlindTestScreen(
+                state = blindTestState,
+                recording = blindRecording,
+                transcribing = blindTranscribing,
+                elapsedMs = elapsedMs,
+                levels = levels,
+                levelFrame = levelFrame,
+                onDismiss = {
+                    vm.closeBlindTest()
+                    router.pop()
+                },
+                onRevealScaffold = vm::revealBlindScaffold,
+                onStartVoice = { if (ensureMicPermission()) vm.startBlindVoice() else false },
+                onStopVoice = vm::stopBlindVoice,
+                onSubmitText = vm::submitBlindAnswer,
+                onSkip = vm::skipBlindItem,
+                onRestart = vm::restartBlindTest,
+            )
+        }
+
+        // F1 我
+        AnimatedVisibility(
+            visible = router.current == VocaRoute.Profile,
+            enter = slideInHorizontally { it } + fadeIn(),
+            exit = slideOutHorizontally { it } + fadeOut(),
+        ) {
+            ProfileScreen(
+                checkIn = checkIn,
+                sessions = sessions,
+                vocab = vocab,
+                settings = settings,
+                memoryUpdatedAt = memoryUpdatedAt,
+                onDismiss = { router.pop() },
+                onOpenTopup = { router.navigate(VocaRoute.Topup) },
+                onOpenSettings = { router.navigate(VocaRoute.Settings) },
+                onOpenMemory = { router.navigate(VocaRoute.TextEditor(NightEditorKind.Memory)) },
+                onOpenLogin = { router.navigate(VocaRoute.Onboarding) },
+            )
+        }
+
+        // F2 充值
+        AnimatedVisibility(
+            visible = router.current == VocaRoute.Topup,
+            enter = slideInHorizontally { it } + fadeIn(),
+            exit = slideOutHorizontally { it } + fadeOut(),
+        ) {
+            TopupScreen(
+                credits = settings.hosted.credits,
+                trialAvailable = trialTopupAvailable,
+                busy = hostedBusy,
+                onDismiss = { router.pop() },
+                onCheckout = vm::requestHostedTopup,
+                onRedeem = vm::redeemHostedCode,
+            )
+        }
+
+        // F3 支付成功
+        val topupSuccessRoute = router.current as? VocaRoute.TopupSuccess
+        AnimatedVisibility(
+            visible = topupSuccessRoute != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+        ) {
+            topupSuccessRoute?.let { info ->
+                TopupSuccessScreen(
+                    addedCredits = info.addedCredits,
+                    totalCredits = info.totalCredits,
+                    onDone = { router.popToRoot() },
+                )
+            }
+        }
+
+        // F4 设置
         AnimatedVisibility(
             visible = router.current == VocaRoute.Settings,
             enter = slideInHorizontally { it } + fadeIn(),
@@ -473,6 +748,11 @@ fun VocaRoot(
                 overlay = overlayController,
                 otpCooldownSec = otpCooldownSec,
                 isOnline = isOnline,
+                memoryUpdatedAt = memoryUpdatedAt,
+                onOpenProviderDetail = { group -> router.navigate(VocaRoute.ProviderDetail(group)) },
+                onOpenEditor = { kind -> router.navigate(VocaRoute.TextEditor(kind)) },
+                onOpenLogin = { router.navigate(VocaRoute.Onboarding) },
+                onOpenTopup = { router.navigate(VocaRoute.Topup) },
                 onOpenFeedback = {
                     overlayController.show(
                         VocaModal.Feedback { message, contact, includeLog ->
@@ -552,6 +832,83 @@ fun VocaRoot(
             )
         }
 
+        // F5 服务详情
+        val providerRoute = router.current as? VocaRoute.ProviderDetail
+        AnimatedVisibility(
+            visible = providerRoute != null,
+            enter = slideInHorizontally { it } + fadeIn(),
+            exit = slideOutHorizontally { it } + fadeOut(),
+        ) {
+            providerRoute?.let { detail ->
+                ProviderDetailScreen(
+                    group = detail.group,
+                    settings = settings,
+                    textProviders = textProviders,
+                    probing = probingGroup == detail.group,
+                    onDismiss = { router.pop() },
+                    onUpdate = vm::updateSettings,
+                    onLoadModels = vm::loadModels,
+                    onProbe = vm::probeProvider,
+                    onNotice = vm::showNotice,
+                )
+            }
+        }
+
+        // F6 系统提示词 / 全局记忆全屏编辑
+        val editorRoute = router.current as? VocaRoute.TextEditor
+        AnimatedVisibility(
+            visible = editorRoute != null,
+            enter = slideInHorizontally { it } + fadeIn(),
+            exit = slideOutHorizontally { it } + fadeOut(),
+        ) {
+            editorRoute?.let { editor ->
+                val isMemory = editor.kind == NightEditorKind.Memory
+                NightTextEditorScreen(
+                    title = editor.kind.title,
+                    updatedAtLabel = if (isMemory) formatMemoryTimestamp(memoryUpdatedAt) else "",
+                    initialText = if (isMemory) memory else settings.prompt,
+                    defaultText = if (isMemory) vm.defaultMemory else vm.defaultPrompt,
+                    onDismiss = { router.pop() },
+                    onSave = { text ->
+                        if (isMemory) {
+                            vm.updateMemory(text)
+                        } else {
+                            vm.updateSettings { it.copy(prompt = text) }
+                        }
+                        router.pop()
+                    },
+                )
+            }
+        }
+
+        // A1–A4 首装引导或显式登录入口
+        AnimatedVisibility(
+            visible = showFirstRunOnboarding || router.current == VocaRoute.Onboarding,
+            enter = fadeIn(),
+            exit = fadeOut(),
+        ) {
+            OnboardingFlow(
+                hostedBusy = hostedBusy,
+                otpCooldownSec = otpCooldownSec,
+                isOnline = isOnline,
+                signedIn = settings.hosted.signedIn,
+                onSendOtp = vm::sendHostedOtp,
+                onVerifyOtp = vm::verifyHostedOtp,
+                onOpenDocument = { title, body ->
+                    overlayController.show(VocaModal.Document(title = title, body = body))
+                },
+                onChooseByok = {
+                    vm.completeOnboarding()
+                    if (router.current == VocaRoute.Onboarding) router.pop()
+                    router.navigate(VocaRoute.Settings)
+                },
+                onComplete = {
+                    vm.completeOnboarding()
+                    if (router.current == VocaRoute.Onboarding) router.pop()
+                },
+            )
+        }
+
         VocaNoticeHost(
             item = notice,
             onDismiss = { id -> vm.dismissNotice(id) },
@@ -568,20 +925,20 @@ private fun NoticeBanner(
     onDismiss: () -> Unit,
 ) {
     Surface(
-        color = Palette.clayTint,
+        color = Palette.s2,
         shape = RoundedCornerShape(Radius.control),
-        border = BorderStroke(1.dp, Palette.hairSoft),
+        border = BorderStroke(1.dp, Palette.lime.copy(alpha = 0.25f)),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = text,
-                style = Type.captionInk2,
+                style = Type.nightBody.copy(color = Palette.text1),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -592,14 +949,14 @@ private fun NoticeBanner(
                     .size(28.dp)
                     .semantics { role = Role.Button },
                 shape = CircleShape,
-                pressing = Palette.clayTintPressed,
+                pressing = Palette.s3,
                 contentDescription = "关闭公告",
                 onClick = onDismiss,
             ) {
                 Icon(
                     imageVector = FluentIcons.Dismiss,
                     contentDescription = null,
-                    tint = Palette.clayDeep,
+                    tint = Palette.text2,
                     modifier = Modifier.size(14.dp),
                 )
             }

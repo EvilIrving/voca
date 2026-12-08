@@ -108,16 +108,17 @@ private val ModalShadow = Shadow(
     color = Palette.shade,
     offset = DpOffset(0.dp, 4.dp),
 )
-private val NoticeMessageStyle = Type.caption.copy(
-    fontSize = 12.5.sp,
-    lineHeight = 18.sp,
-    color = Palette.ink2,
+private val NoticeMessageStyle = Type.nightBody.copy(
+    fontSize = 14.sp,
+    lineHeight = 20.sp,
+    fontWeight = FontWeight.Medium,
+    color = Palette.text1,
 )
-private val NoticeActionStyle = Type.caption.copy(
-    fontSize = 12.5.sp,
-    lineHeight = 18.sp,
-    fontWeight = FontWeight.SemiBold,
-    color = Palette.clay,
+private val NoticeActionStyle = Type.nightLabel.copy(
+    fontSize = 13.sp,
+    lineHeight = 16.sp,
+    fontWeight = FontWeight.Bold,
+    color = Palette.bg,
 )
 
 @Immutable
@@ -285,8 +286,9 @@ private fun PlainNoticeCapsule(
 ) {
     Pressable(
         shape = NoticePillShape,
-        resting = Palette.tint,
-        border = BorderStroke(1.dp, Palette.hairSoft),
+        resting = Palette.s3,
+        pressing = Palette.s2,
+        border = BorderStroke(1.dp, Palette.strokeSoft),
         onClick = onDismiss,
     ) {
         Text(
@@ -294,7 +296,7 @@ private fun PlainNoticeCapsule(
             style = NoticeMessageStyle,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
         )
     }
 }
@@ -306,10 +308,12 @@ private fun ActionNoticeCapsule(
     onAction: () -> Unit,
 ) {
     Surface(
-        color = Palette.card,
+        color = Palette.s3,
         shape = NoticePillShape,
-        border = BorderStroke(1.dp, Palette.hairSoft),
-        modifier = Modifier.dropShadow(NoticePillShape, NoticeActionShadow),
+        border = BorderStroke(1.dp, Palette.strokeSoft),
+        modifier = Modifier
+            .widthIn(min = 240.dp, max = 328.dp)
+            .dropShadow(NoticePillShape, NoticeActionShadow),
     ) {
         Row(
             modifier = Modifier
@@ -318,7 +322,7 @@ private fun ActionNoticeCapsule(
                     indication = null,
                     onClick = onDismiss,
                 )
-                .padding(start = 16.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
+                .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -326,19 +330,20 @@ private fun ActionNoticeCapsule(
                 style = NoticeMessageStyle,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(10.dp))
             Pressable(
                 modifier = Modifier.semantics { role = Role.Button },
                 shape = NoticePillShape,
-                resting = Color.Transparent,
-                pressing = Palette.clayTint,
+                resting = Palette.lime,
+                pressing = Palette.lime.copy(alpha = 0.85f),
                 onClick = onAction,
             ) {
                 Text(
                     text = item.actionLabel.orEmpty(),
                     style = NoticeActionStyle,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             }
         }

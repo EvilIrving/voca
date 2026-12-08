@@ -107,11 +107,11 @@ internal suspend fun evaluateTurn(
         }
     }
     val pron = pronJob.await()
-    val merged = if (pron.review != null) {
-        analysis.review.copy(pronunciation = pron.review)
-    } else {
-        analysis.review
-    }
+    val chunks = analysis.vocab.map { it.word }
+    val merged = analysis.review.copy(
+        pronunciation = pron.review ?: analysis.review.pronunciation,
+        chunks = chunks,
+    )
     TurnReviewOutcome.Done(
         review = merged,
         vocab = analysis.vocab,
@@ -170,6 +170,10 @@ internal suspend fun assessPronunciation(
             score = score.coerceIn(0, 100),
             note = note,
             phonemes = result.issues,
+            accuracy = result.accuracy?.roundToInt()?.coerceIn(0, 100),
+            fluency = result.fluency?.roundToInt()?.coerceIn(0, 100),
+            prosody = result.prosody?.roundToInt()?.coerceIn(0, 100),
+            words = result.words,
         ),
     )
 }

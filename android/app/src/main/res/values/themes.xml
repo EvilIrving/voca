@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="paper">#FAF9F5</color>
-    <color name="clay">#D97757</color>
-    <color name="ink">#141413</color>
+    <color name="night_bg">#0F0F14</color>
+    <color name="night_lime">#C8FF2E</color>
+    <color name="night_text">#F4F3F8</color>
 
-    <style name="Theme.Voca" parent="@android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">@color/paper</item>
+    <style name="Theme.Voca" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/night_bg</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
-        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightStatusBar">false</item>
     </style>
 </resources>

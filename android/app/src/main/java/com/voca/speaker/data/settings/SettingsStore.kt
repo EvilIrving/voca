@@ -99,10 +99,17 @@ class SettingsStore internal constructor(
         val analysisProvider = TextDefaultOrder.firstOrNull { analysis.of(it).ready }
             ?: analysisSaved.keys.firstOrNull().orEmpty()
 
+        val resolvedAsr = asrProvider?.let { asrBase.select(it) } ?: asrBase
+        val resolvedTts = ttsProvider?.let { ttsBase.select(it) } ?: ttsBase
+        val resolvedAnalysis = analysis.select(analysisProvider)
+        val resolvedHosted = HostedSettings(baseUrl = BuildConfig.VOCA_HOSTED_URL.trim())
+        // 首次安装仅在既未登录托管也未注入自带密钥时进入首启引导，避免拦住开发配置或既有用户。
+        val onboardingCompleted = resolvedHosted.signedIn || resolvedAsr.ready || resolvedAnalysis.active.ready
+
         return AppSettings(
-            asr = asrProvider?.let { asrBase.select(it) } ?: asrBase,
-            tts = ttsProvider?.let { ttsBase.select(it) } ?: ttsBase,
-            analysis = analysis.select(analysisProvider),
+            asr = resolvedAsr,
+            tts = resolvedTts,
+            analysis = resolvedAnalysis,
             assessor = AssessorSettings()
                 .withAzure(BuildConfig.DEV_AZURE_SPEECH_KEY, BuildConfig.DEV_AZURE_SPEECH_REGION)
                 .withTencent(
@@ -116,7 +123,8 @@ class SettingsStore internal constructor(
                     BuildConfig.DEV_XFYUN_API_SECRET,
                 ),
             prompt = defaultPrompt,
-            hosted = HostedSettings(baseUrl = BuildConfig.VOCA_HOSTED_URL.trim()),
+            hosted = resolvedHosted,
+            onboardingCompleted = onboardingCompleted,
         )
     }
 
@@ -134,6 +142,8 @@ class SettingsStore internal constructor(
             assessor = readAssessor(prefs),
             prompt = readPrompt(prefs, defaultPrompt),
             hosted = readHosted(prefs, BuildConfig.VOCA_HOSTED_URL),
+            // 既有安装缺少该键时默认视为已完成引导，升级用户不被拉回首启页。
+            onboardingCompleted = prefs.getBoolean(KEY_ONBOARDING_COMPLETED, true),
         )
         val merged = if (BuildConfig.DEBUG) mergeDevDefaults(loaded) else settleProviders(loaded)
         if (merged != loaded ||
@@ -141,6 +151,7 @@ class SettingsStore internal constructor(
             !prefs.contains(KEY_TTS_INITIALIZED) ||
             !prefs.contains(KEY_ASR_TENCENT_APP_ID) ||
             !prefs.contains(KEY_TTS_TENCENT_APP_ID) ||
+            !prefs.contains(KEY_ONBOARDING_COMPLETED) ||
             prefs.contains(LEGACY_HOSTED_BALANCE_MICRO)
         ) {
             write(merged)
@@ -301,6 +312,7 @@ class SettingsStore internal constructor(
             .putAssessor(settings.assessor)
             .putString(KEY_PROMPT, settings.prompt)
             .putHosted(settings.hosted)
+            .putBoolean(KEY_ONBOARDING_COMPLETED, settings.onboardingCompleted)
             .apply()
     }
 
@@ -315,6 +327,7 @@ class SettingsStore internal constructor(
 
     private companion object {
         const val KEY_SEEDED = "seeded"
+        const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
 
         val AsrDefaultOrder = listOf(AsrVendor.Qwen, AsrVendor.Doubao, AsrVendor.Tencent, AsrVendor.Gemini, AsrVendor.OpenAi)
         val TtsDefaultOrder = listOf(TtsVendor.Qwen, TtsVendor.Doubao, TtsVendor.Tencent, TtsVendor.Gemini, TtsVendor.OpenAi, TtsVendor.Azure)

@@ -158,6 +158,16 @@ class VocaRouterTest {
         assertEquals(VocaRoute.Chat, VocaRoute.fromKey("chat"))
         assertEquals(VocaRoute.Vocab, VocaRoute.fromKey(" VOCAB "))
         assertEquals(VocaRoute.Settings, VocaRoute.fromKey("Settings"))
+        assertEquals(VocaRoute.Profile, VocaRoute.fromKey("profile"))
+        assertEquals(VocaRoute.Topup, VocaRoute.fromKey("topup"))
+        assertEquals(VocaRoute.BlindTest, VocaRoute.fromKey("blind_test"))
+        assertEquals(VocaRoute.VocabDetail("snowed under"), VocaRoute.fromKey("vocab_detail:snowed under"))
+        assertEquals(VocaRoute.TopupSuccess(1000L, 2280L), VocaRoute.fromKey("topup_success:1000:2280"))
+        assertEquals(
+            VocaRoute.ProviderDetail(com.voca.speaker.domain.ProviderGroup.Text),
+            VocaRoute.fromKey("provider_detail:text"),
+        )
+        assertEquals(VocaRoute.TextEditor(NightEditorKind.Memory), VocaRoute.fromKey("editor:memory"))
         assertNull(VocaRoute.fromKey(""))
         assertNull(VocaRoute.fromKey("review"))
     }

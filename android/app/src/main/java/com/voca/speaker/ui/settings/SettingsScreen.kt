@@ -1,56 +1,47 @@
 package com.voca.speaker.ui.settings
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.voca.speaker.BuildConfig
 import com.voca.speaker.data.analysis.TextProvider
 import com.voca.speaker.domain.AppSettings
@@ -58,46 +49,53 @@ import com.voca.speaker.domain.CheckInWeeks
 import com.voca.speaker.domain.LegalContent
 import com.voca.speaker.domain.ProviderGroup
 import com.voca.speaker.domain.ProviderLine
-import com.voca.speaker.domain.monthLabels
-import com.voca.speaker.domain.readout
-import com.voca.speaker.domain.summary
-import com.voca.speaker.ui.component.Pressable
-import com.voca.speaker.ui.component.VocaBackButton
+import com.voca.speaker.ui.component.NightAmbientCanvas
+import com.voca.speaker.ui.component.NightButton
+import com.voca.speaker.ui.component.NightButtonKind
+import com.voca.speaker.ui.component.NightButtonSize
+import com.voca.speaker.ui.component.NightCard
+import com.voca.speaker.ui.component.NightDivider
+import com.voca.speaker.ui.component.NightTopBar
+import com.voca.speaker.ui.component.NightTopBarKind
 import com.voca.speaker.ui.icon.FluentIcons
+import com.voca.speaker.ui.navigation.NightEditorKind
 import com.voca.speaker.ui.overlay.OverlayController
 import com.voca.speaker.ui.overlay.VocaModal
+import com.voca.speaker.ui.profile.formatMemoryTimestamp
 import com.voca.speaker.ui.theme.Palette
-import com.voca.speaker.ui.theme.Radius
-import com.voca.speaker.ui.theme.Spacing
 import com.voca.speaker.ui.theme.Type
 
-/** 卡片内缩十四，行与行之间那道细线也从这里起。 */
-internal val CardInset = 14.dp
+internal const val SettingsDisabledAlpha = 0.4f
+private const val HostedLockedNotice = "已启用托管服务，请先切回自带密钥"
 
 /**
- * 设置页。顶部托管服务卡与下方四组自带密钥各占一张卡：收着只留生效那 1 行，点开在卡内铺开同组全部几家，
- * 谁被选中谁生效。已配置那家摊开只剩可挑的那一项与行尾清除，没配过的就地铺凭据与保存，
- * 边填边算草稿，按下保存才落盘。底下是打卡热力图、系统提示词与全局记忆。
+ * 夜光设置页（F4）：顶部账号与模式卡、四组服务概览、陪练提示词与全局记忆、关于与账号退出/注销。
+ * 未接入外层导航回调时，支持就地打开服务详情与全屏文本编辑器。
  */
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
     providers: List<ProviderLine>,
     textProviders: List<TextProvider>,
-    checkIn: CheckInWeeks,
-    memory: String,
-    defaultPrompt: String,
-    defaultMemory: String,
+    checkIn: CheckInWeeks = CheckInWeeks(emptyList(), 0, 0L),
+    memory: String = "",
+    defaultPrompt: String = "",
+    defaultMemory: String = "",
     onDismiss: () -> Unit,
-    onUpdate: ((AppSettings) -> AppSettings) -> Unit,
-    onUpdateMemory: (String) -> Unit,
-    onLoadModels: (String) -> Unit,
+    onUpdate: ((AppSettings) -> AppSettings) -> Unit = {},
+    onUpdateMemory: (String) -> Unit = {},
+    onLoadModels: (String) -> Unit = {},
     hostedBusy: Boolean = false,
     hostedActions: HostedActions = HostedActions(),
     trialTopupAvailable: Boolean = true,
     overlay: OverlayController? = null,
     otpCooldownSec: Int = 0,
     isOnline: Boolean = true,
+    memoryUpdatedAt: Long = 0L,
+    onOpenProviderDetail: ((ProviderGroup) -> Unit)? = null,
+    onOpenEditor: ((NightEditorKind) -> Unit)? = null,
+    onOpenLogin: (() -> Unit)? = null,
+    onOpenTopup: (() -> Unit)? = null,
     onOpenFeedback: (() -> Unit)? = null,
     onUploadDiagLog: (() -> Unit)? = null,
     onCheckUpdate: (() -> Unit)? = null,
@@ -105,408 +103,419 @@ fun SettingsScreen(
     probingGroup: ProviderGroup? = null,
     onProbeProvider: ((ProviderGroup) -> Unit)? = null,
 ) {
-    var open by remember { mutableStateOf<OpenLine?>(null) }
-    var hostedOpen by remember { mutableStateOf(false) }
-    val hostedActive = settings.hosted.ready
+    // checkIn 与 trialTopupAvailable 留在签名里兼容既有调用方，F4 页自身已迁往「我」与「充值」。
+    @Suppress("UNUSED_VARIABLE")
+    val unusedCompat = checkIn to trialTopupAvailable
 
-    // 开启托管后四组自带密钥全部让位，收起已摊开的自带密钥表单，避免误操作。
-    LaunchedEffect(hostedActive) {
-        if (hostedActive) open = null
+    val hostedActive = settings.hosted.ready
+    val memoryTimestamp = remember(memoryUpdatedAt) { formatMemoryTimestamp(memoryUpdatedAt) }
+    var localProviderGroup by remember { mutableStateOf<ProviderGroup?>(null) }
+    var localEditorKind by remember { mutableStateOf<NightEditorKind?>(null) }
+
+    val activeLocalGroup = if (onOpenProviderDetail == null) localProviderGroup else null
+    val activeLocalEditor = if (onOpenEditor == null) localEditorKind else null
+
+    BackHandler(enabled = activeLocalGroup != null || activeLocalEditor != null) {
+        localProviderGroup = null
+        localEditorKind = null
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Palette.paper)
-            .windowInsetsPadding(WindowInsets.statusBars),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Spacing.screen)
-                .height(44.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            VocaBackButton(onClick = onDismiss)
-            Spacer(Modifier.width(4.dp))
-            Text("设置", style = Type.display, modifier = Modifier.weight(1f))
-        }
+    if (activeLocalGroup != null) {
+        ProviderDetailScreen(
+            group = activeLocalGroup,
+            settings = settings,
+            textProviders = textProviders,
+            probing = probingGroup == activeLocalGroup,
+            onDismiss = { localProviderGroup = null },
+            onUpdate = onUpdate,
+            onLoadModels = onLoadModels,
+            onProbe = { group -> onProbeProvider?.invoke(group) },
+            onNotice = { msg -> onNotice?.invoke(msg) },
+        )
+        return
+    }
+
+    if (activeLocalEditor != null) {
+        val isMemory = activeLocalEditor == NightEditorKind.Memory
+        NightTextEditorScreen(
+            title = activeLocalEditor.title,
+            updatedAtLabel = if (isMemory) memoryTimestamp else "",
+            initialText = if (isMemory) memory else settings.prompt,
+            defaultText = if (isMemory) defaultMemory else defaultPrompt,
+            onDismiss = { localEditorKind = null },
+            onSave = { text ->
+                if (isMemory) onUpdateMemory(text) else onUpdate { it.copy(prompt = text) }
+                localEditorKind = null
+            },
+        )
+        return
+    }
+
+    NightAmbientCanvas {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .statusBarsPadding()
                 .navigationBarsPadding()
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = Spacing.screen),
-            verticalArrangement = Arrangement.spacedBy(Spacing.cardInner),
+                .imePadding(),
         ) {
-            Group("账号") {
+            NightTopBar(
+                kind = NightTopBarKind.Back,
+                title = "设置",
+                onLeadingClick = onDismiss,
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Spacer(Modifier.height(2.dp))
                 HostedCard(
                     hosted = settings.hosted,
-                    open = hostedOpen,
                     busy = hostedBusy,
                     otpCooldownSec = otpCooldownSec,
                     isOnline = isOnline,
-                    trialTopupAvailable = trialTopupAvailable,
-                    onToggleOpen = {
-                        val next = !hostedOpen
-                        hostedOpen = next
-                        if (next) open = null
-                    },
                     actions = hostedActions,
                     overlay = overlay,
+                    onOpenLogin = onOpenLogin,
+                    onOpenTopup = onOpenTopup,
                     onNotice = onNotice,
                 )
-            }
-            ProviderSettingsSection(
-                settings = settings,
-                providers = providers,
-                textProviders = textProviders,
-                open = if (hostedActive) null else open,
-                hostedActive = hostedActive,
-                onHostedLocked = { onNotice?.invoke(HostedLockedNotice) },
-                onOpenChange = { next ->
-                    hostedOpen = false
-                    open = next
-                },
-                onUpdate = onUpdate,
-                onLoadModels = onLoadModels,
-                probingGroup = probingGroup,
-                onProbeProvider = onProbeProvider,
-            )
-            Group("打卡统计") { CheckInCard(checkIn) }
-            Group("系统提示词") {
-                ProseCard(
-                    text = settings.prompt,
-                    action = "编辑提示词",
-                    onEdit = {
-                        overlay?.show(
-                            VocaModal.TextEditor(
-                                title = "系统提示词",
-                                initialText = settings.prompt,
-                                singleLine = false,
-                                confirmLabel = "保存",
-                                secondaryLabel = "恢复默认",
-                                onSecondary = { defaultPrompt },
-                                onConfirm = { text -> onUpdate { it.copy(prompt = text) } },
-                            ),
-                        )
+
+                Spacer(Modifier.height(4.dp))
+                SettingsSectionHeader(title = "服务", dimmed = hostedActive)
+                ProviderSummaryCard(
+                    providers = providers,
+                    hostedActive = hostedActive,
+                    onHostedLocked = { onNotice?.invoke(HostedLockedNotice) },
+                    onOpenGroup = { group ->
+                        if (onOpenProviderDetail != null) {
+                            onOpenProviderDetail(group)
+                        } else {
+                            localProviderGroup = group
+                        }
                     },
                 )
-            }
-            Group("全局记忆") {
-                ProseCard(
-                    text = memory,
-                    action = "编辑记忆",
-                    onEdit = {
-                        overlay?.show(
-                            VocaModal.TextEditor(
-                                title = "全局记忆",
-                                initialText = memory,
-                                singleLine = false,
-                                confirmLabel = "保存",
-                                secondaryLabel = "恢复默认",
-                                onSecondary = { defaultMemory },
-                                onConfirm = onUpdateMemory,
-                            ),
+
+                Spacer(Modifier.height(4.dp))
+                SettingsSectionHeader(title = "陪练")
+                NightCard(modifier = Modifier.fillMaxWidth(), padding = 0.dp) {
+                    Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                        NightSettingRow(
+                            icon = FluentIcons.Chats,
+                            label = "系统提示词",
+                            onClick = {
+                                if (onOpenEditor != null) {
+                                    onOpenEditor(NightEditorKind.Prompt)
+                                } else {
+                                    localEditorKind = NightEditorKind.Prompt
+                                }
+                            },
                         )
-                    },
-                )
+                        NightSettingRow(
+                            icon = FluentIcons.Brain,
+                            label = "全局记忆",
+                            value = memoryTimestamp,
+                            onClick = {
+                                if (onOpenEditor != null) {
+                                    onOpenEditor(NightEditorKind.Memory)
+                                } else {
+                                    localEditorKind = NightEditorKind.Memory
+                                }
+                            },
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(4.dp))
+                SettingsSectionHeader(title = "关于")
+                NightCard(modifier = Modifier.fillMaxWidth(), padding = 0.dp) {
+                    Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                        if (onOpenFeedback != null) {
+                            NightSettingRow(
+                                icon = FluentIcons.Edit,
+                                label = "意见反馈",
+                                onClick = onOpenFeedback,
+                            )
+                        }
+                        if (onUploadDiagLog != null) {
+                            NightSettingRow(
+                                icon = FluentIcons.Cloud,
+                                label = "上传诊断日志",
+                                onClick = onUploadDiagLog,
+                            )
+                        }
+                        NightSettingRow(
+                            icon = FluentIcons.Sync,
+                            label = if (onCheckUpdate != null) "检查更新" else "版本",
+                            value = "v${BuildConfig.VERSION_NAME}",
+                            onClick = onCheckUpdate,
+                        )
+                        NightSettingRow(
+                            icon = FluentIcons.Book,
+                            label = LegalContent.UserAgreementTitle,
+                            onClick = {
+                                overlay?.show(
+                                    VocaModal.Document(
+                                        title = LegalContent.UserAgreementTitle,
+                                        body = LegalContent.UserAgreementBody,
+                                    ),
+                                )
+                            },
+                        )
+                        NightSettingRow(
+                            icon = FluentIcons.Shield,
+                            label = LegalContent.PrivacyPolicyTitle,
+                            onClick = {
+                                overlay?.show(
+                                    VocaModal.Document(
+                                        title = LegalContent.PrivacyPolicyTitle,
+                                        body = LegalContent.PrivacyPolicyBody,
+                                    ),
+                                )
+                            },
+                        )
+                        if (settings.hosted.signedIn) {
+                            NightDivider(modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp))
+                            NightSettingRow(
+                                icon = FluentIcons.Signout,
+                                label = "退出账号",
+                                enabled = !hostedBusy,
+                                onClick = hostedActions.onLogout,
+                            )
+                            NightSettingRow(
+                                icon = FluentIcons.Delete,
+                                label = "删除账号",
+                                danger = true,
+                                enabled = !hostedBusy,
+                                onClick = {
+                                    val hosted = settings.hosted
+                                    val body = buildString {
+                                        if (hosted.email.isNotBlank()) {
+                                            append(hosted.email)
+                                            append('\n')
+                                        }
+                                        append("删除后剩余 ${hosted.credits} Credits 清零且不可恢复，本机对话与生词保留。")
+                                    }
+                                    if (overlay != null) {
+                                        overlay.show(
+                                            VocaModal.Confirm(
+                                                title = "删除账号",
+                                                body = body,
+                                                confirmLabel = "删除",
+                                                destructive = true,
+                                                busy = hostedBusy,
+                                                onConfirm = {
+                                                    overlay.dismiss()
+                                                    hostedActions.onDeleteAccount()
+                                                },
+                                            ),
+                                        )
+                                    } else {
+                                        hostedActions.onDeleteAccount()
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(24.dp))
             }
-            Group("关于") {
-                SettingsAboutList(
-                    overlay = overlay,
-                    onOpenFeedback = onOpenFeedback,
-                    onUploadDiagLog = onUploadDiagLog,
-                    onCheckUpdate = onCheckUpdate,
-                )
-            }
-            Spacer(Modifier.height(Spacing.sheet))
         }
     }
 }
 
-/** 一节是一行轴标加一张卡，节与节之间隔八个。 */
 @Composable
-internal fun Group(
+private fun SettingsSectionHeader(
     title: String,
     dimmed: Boolean = false,
-    content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(Spacing.cardInner),
+    Text(
+        text = title,
+        style = Type.sectionLabel,
+        modifier = Modifier
+            .padding(horizontal = 4.dp)
+            .then(if (dimmed) Modifier.alpha(SettingsDisabledAlpha) else Modifier),
+    )
+}
+
+@Composable
+private fun NightSettingRow(
+    icon: ImageVector,
+    label: String,
+    value: String? = null,
+    danger: Boolean = false,
+    enabled: Boolean = true,
+    onClick: (() -> Unit)? = null,
+) {
+    val tileFill = if (danger) Palette.dangerTint else Palette.s3
+    val tileTint = if (danger) Palette.danger else Palette.text2
+    val labelColor = if (danger) Palette.danger else Palette.text1
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .alpha(if (enabled) 1f else 0.45f)
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        enabled = enabled,
+                        role = Role.Button,
+                        onClick = onClick,
+                    )
+                } else {
+                    Modifier
+                },
+            )
+            .padding(horizontal = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier
-                .fillMaxWidth()
-                .height(18.dp)
-                .then(if (dimmed) Modifier.alpha(SettingsDisabledAlpha) else Modifier),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            Text(title, style = Type.sectionLabel)
-        }
-        content()
-    }
-}
-
-internal const val SettingsDisabledAlpha = 0.4f
-private const val HostedLockedNotice = "已启用托管服务，请先切回自带密钥"
-
-@Composable
-internal fun SettingsCard(fill: Color = Palette.card, content: @Composable ColumnScope.() -> Unit) {
-    Surface(
-        color = fill,
-        shape = RoundedCornerShape(Radius.vocabCard),
-        border = BorderStroke(1.dp, Palette.hairSoft),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(content = content)
-    }
-}
-
-/** 一段整块交出去的中文叙述：角色提示词与全局记忆共用这张卡，点一下进编辑台。 */
-@Composable
-private fun ProseCard(text: String, action: String, onEdit: () -> Unit) {
-    SettingsCard(fill = Palette.paper) {
-        Pressable(modifier = Modifier.fillMaxWidth(), onClick = onEdit) {
-            Column(Modifier.padding(horizontal = CardInset, vertical = 12.dp)) {
-                // 提示词是所有会话共享的那一段，记忆是跨会话留下来的那一段，都是建连接时整段带走。
-                Text(
-                    text = text,
-                    style = Type.promptProse,
-                    maxLines = 5,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = FluentIcons.Edit,
-                        contentDescription = null,
-                        tint = Palette.clayDeep,
-                        modifier = Modifier.size(13.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(text = action, style = Type.captionClay)
-                }
-            }
-        }
-    }
-}
-
-private data class SettingsRowItem(
-    val label: String,
-    val value: String? = null,
-    val onClick: (() -> Unit)?,
-)
-
-/** 标准纵向平铺设置列表：与上方分组共用纸面卡与缩进细边线，不另造底栏形态。 */
-@Composable
-private fun SettingsAboutList(
-    overlay: OverlayController?,
-    onOpenFeedback: (() -> Unit)?,
-    onUploadDiagLog: (() -> Unit)?,
-    onCheckUpdate: (() -> Unit)?,
-) {
-    val version = "v${BuildConfig.VERSION_NAME}"
-    val rows = buildList {
-        if (onOpenFeedback != null) add(SettingsRowItem("意见反馈", onClick = onOpenFeedback))
-        if (onUploadDiagLog != null) add(SettingsRowItem("上传诊断日志", onClick = onUploadDiagLog))
-        add(
-            SettingsRowItem(
-                label = if (onCheckUpdate != null) "检查更新" else "版本",
-                value = version,
-                onClick = onCheckUpdate,
-            ),
-        )
-        add(
-            SettingsRowItem(
-                label = LegalContent.UserAgreementTitle,
-                onClick = {
-                    overlay?.show(
-                        VocaModal.Document(
-                            title = LegalContent.UserAgreementTitle,
-                            body = LegalContent.UserAgreementBody,
-                        ),
-                    )
-                },
-            ),
-        )
-        add(
-            SettingsRowItem(
-                label = LegalContent.PrivacyPolicyTitle,
-                onClick = {
-                    overlay?.show(
-                        VocaModal.Document(
-                            title = LegalContent.PrivacyPolicyTitle,
-                            body = LegalContent.PrivacyPolicyBody,
-                        ),
-                    )
-                },
-            ),
-        )
-    }
-    SettingsCard {
-        rows.forEachIndexed { index, item ->
-            if (index > 0) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = CardInset)
-                        .height(1.dp)
-                        .background(Palette.hairSoft),
-                )
-            }
-            SettingsActionRow(item = item)
-        }
-    }
-}
-
-@Composable
-private fun SettingsActionRow(item: SettingsRowItem) {
-    val content: @Composable () -> Unit = {
-        Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .padding(horizontal = CardInset, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(tileFill),
+            contentAlignment = Alignment.Center,
         ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tileTint,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        Text(
+            text = label,
+            style = Type.uiStrong.copy(
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                color = labelColor,
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (!value.isNullOrBlank()) {
             Text(
-                text = item.label,
-                style = Type.uiInk,
+                text = value,
+                style = Type.nightLabel.copy(
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = Palette.text3,
+                ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
             )
-            if (item.value != null) {
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = item.value,
-                    style = Type.clockInk4,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (item.onClick != null) {
-                Spacer(Modifier.width(6.dp))
-                Icon(
-                    imageVector = FluentIcons.ChevRight,
-                    contentDescription = null,
-                    tint = Palette.ink4,
-                    modifier = Modifier.size(14.dp),
-                )
-            }
         }
-    }
-    if (item.onClick != null) {
-        Pressable(
-            modifier = Modifier
-                .fillMaxWidth()
-                .semantics { role = Role.Button },
-            onClick = item.onClick,
-        ) {
-            content()
+        if (onClick != null && !danger) {
+            Icon(
+                imageVector = FluentIcons.ChevR,
+                contentDescription = null,
+                tint = Palette.text4,
+                modifier = Modifier.size(18.dp),
+            )
         }
-    } else {
-        content()
     }
 }
 
 /**
- * 打卡热力图：一列一周、一行一个日子，行首是周一；左边一列十个宽的周标只标一三五，
- * 上面一行月份只在跨月那一列起字。格宽由卡片可用宽度除出来，182 个方块在一个 Canvas 里画完；
- * 点中某一格就把底下那行换成那天的日期与时长，不足一分钟写秒，并在格上套一圈墨色细边。
+ * 全屏文本编辑器（F6）：用于编辑「全局记忆」与「系统提示词」，支持恢复默认与保存。
  */
 @Composable
-private fun CheckInCard(stats: CheckInWeeks) {
-    var picked by remember(stats) { mutableStateOf<Pair<Int, Int>?>(null) }
-    SettingsCard {
-        Column(Modifier.padding(horizontal = CardInset, vertical = 12.dp)) {
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val axisWidth = 10.dp
-                val gap = 3.dp
-                val cell = (maxWidth - axisWidth - gap * CheckInWeeks.Columns) / CheckInWeeks.Columns
-                val pitch = cell + gap
-                Column {
-                    Box(Modifier.fillMaxWidth().height(12.dp)) {
-                        stats.monthLabels().forEach { entry ->
-                            Text(
-                                text = entry.label,
-                                style = Type.heatAxis,
-                                maxLines = 1,
-                                modifier = Modifier.offset(x = axisWidth + gap + pitch * entry.column),
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(2.dp))
-                    Row {
-                        Box(Modifier.width(axisWidth).height(cell * CheckInWeeks.Rows + gap * (CheckInWeeks.Rows - 1))) {
-                            CheckInWeekdays.forEach { (row, label) ->
-                                Text(
-                                    text = label,
-                                    style = Type.heatAxis,
-                                    maxLines = 1,
-                                    textAlign = TextAlign.End,
-                                    modifier = Modifier.width(axisWidth).offset(y = pitch * row - 1.dp),
-                                )
-                            }
-                        }
-                        Spacer(Modifier.width(gap))
-                        Canvas(
-                            Modifier
-                                .width(cell * CheckInWeeks.Columns + gap * (CheckInWeeks.Columns - 1))
-                                .height(cell * CheckInWeeks.Rows + gap * (CheckInWeeks.Rows - 1))
-                                .pointerInput(stats) {
-                                    detectTapGestures { at ->
-                                        val step = (cell + gap).toPx()
-                                        val column = (at.x / step).toInt()
-                                        val row = (at.y / step).toInt()
-                                        if (column in 0 until CheckInWeeks.Columns && row in 0 until CheckInWeeks.Rows) {
-                                            picked = if (picked == column to row) null else column to row
-                                        }
-                                    }
-                                },
-                        ) {
-                            val step = (cell + gap).toPx()
-                            val side = cell.toPx()
-                            val corner = CornerRadius(2.dp.toPx())
-                            stats.weeks.forEachIndexed { column, days ->
-                                days.forEachIndexed { row, day ->
-                                    drawRoundRect(
-                                        color = Palette.heat[day.level.ordinal],
-                                        topLeft = Offset(column * step, row * step),
-                                        size = Size(side, side),
-                                        cornerRadius = corner,
-                                    )
-                                }
-                            }
-                            picked?.let { (column, row) ->
-                                val ring = 1.dp.toPx()
-                                drawRoundRect(
-                                    color = Palette.ink,
-                                    topLeft = Offset(column * step - ring, row * step - ring),
-                                    size = Size(side + ring * 2, side + ring * 2),
-                                    cornerRadius = CornerRadius(3.dp.toPx()),
-                                    style = Stroke(width = ring),
-                                )
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
+fun NightTextEditorScreen(
+    title: String,
+    updatedAtLabel: String,
+    initialText: String,
+    defaultText: String,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+) {
+    var text by rememberSaveable(title, initialText) { mutableStateOf(initialText) }
+    val editorShape = RoundedCornerShape(24.dp)
+
+    NightAmbientCanvas {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding(),
+        ) {
+            NightTopBar(
+                kind = NightTopBarKind.Back,
+                title = title,
+                onLeadingClick = onDismiss,
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+            ) {
+                if (updatedAtLabel.isNotBlank()) {
                     Text(
-                        text = picked?.let { (column, row) -> stats.weeks[column][row].readout() } ?: stats.summary(),
-                        style = Type.clock.copy(color = if (picked != null) Palette.ink2 else Palette.ink4),
+                        text = updatedAtLabel,
+                        style = Type.nightLabel.copy(
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Palette.text3,
+                        ),
+                        modifier = Modifier.padding(start = 4.dp, bottom = 10.dp),
+                    )
+                } else {
+                    Spacer(Modifier.height(6.dp))
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .clip(editorShape)
+                        .background(Palette.s1)
+                        .border(1.dp, Palette.lime.copy(alpha = 0.50f), editorShape)
+                        .padding(18.dp),
+                ) {
+                    BasicTextField(
+                        value = text,
+                        onValueChange = { text = it },
+                        textStyle = Type.nightChatCn.copy(
+                            fontSize = 15.sp,
+                            lineHeight = 26.sp,
+                            fontWeight = FontWeight.Normal,
+                            color = Palette.text2,
+                        ),
+                        cursorBrush = SolidColor(Palette.lime),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState()),
                     )
                 }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                NightButton(
+                    label = "恢复默认",
+                    onClick = { text = defaultText },
+                    kind = NightButtonKind.Secondary,
+                    size = NightButtonSize.M,
+                    modifier = Modifier.weight(1f),
+                )
+                NightButton(
+                    label = "保存",
+                    onClick = { onSave(text) },
+                    kind = NightButtonKind.Primary,
+                    size = NightButtonSize.M,
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }
 }
-
-/** 周标只标一、三、五三行，七行都写反而更读不出来。 */
-private val CheckInWeekdays = listOf(0 to "一", 2 to "三", 4 to "五")

@@ -1,6 +1,7 @@
 package com.voca.speaker.data
 
 import androidx.compose.runtime.Immutable
+import com.voca.speaker.domain.PracticeMode
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -20,6 +21,7 @@ data class SessionRecord(
     val grammarAvg: Int?,
     val newWordCount: Int,
     val manualName: Boolean,
+    val mode: PracticeMode = PracticeMode.Free,
 )
 
 @Immutable

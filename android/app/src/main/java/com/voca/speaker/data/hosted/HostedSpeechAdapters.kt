@@ -34,7 +34,9 @@ import com.voca.speaker.data.speech.TtsResult
 import com.voca.speaker.domain.HostedSettings
 import com.voca.speaker.domain.HostedVoiceCatalog
 import com.voca.speaker.domain.PhonemeIssue
+import com.voca.speaker.domain.WordScore
 import java.io.IOException
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -255,6 +257,14 @@ class HostedSpeechAssessor(
                             note = item.stringField("note").orEmpty(),
                         )
                     }
+                    val words = root.arrayField("words").orEmpty().mapNotNull { elem ->
+                        val item = elem as? JsonObject ?: return@mapNotNull null
+                        val word = item.stringField("word")?.trim().orEmpty()
+                        if (word.isEmpty()) return@mapNotNull null
+                        val score = item.doubleField("score")?.roundToInt()?.coerceIn(0, 100)
+                            ?: return@mapNotNull null
+                        WordScore(word = word, score = score)
+                    }
                     val result = AssessResult(
                         accuracy = root.doubleField("accuracy"),
                         fluency = root.doubleField("fluency"),
@@ -262,6 +272,7 @@ class HostedSpeechAssessor(
                         completeness = root.doubleField("completeness"),
                         total = root.doubleField("total"),
                         issues = issues,
+                        words = words,
                     )
                     if (result.total != null || result.accuracy != null) {
                         AssessOutcome.Scored(result)

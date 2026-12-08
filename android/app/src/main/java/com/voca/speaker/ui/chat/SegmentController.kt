@@ -4,6 +4,7 @@ import com.voca.speaker.audio.TurnAudioStore
 import com.voca.speaker.data.SessionRecord
 import com.voca.speaker.data.SessionStore
 import com.voca.speaker.domain.CheckInWeeks
+import com.voca.speaker.domain.PracticeMode
 import com.voca.speaker.domain.Turn
 import com.voca.speaker.domain.checkInWeeks
 import com.voca.speaker.domain.checkInWindowStart
@@ -20,15 +21,18 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-/** 一次会话收口交给持久化层的最小标识与时间边界。 */
+/** 一次会话收口交给持久化层的最小标识、时间边界与练习模式。 */
 data class SessionClosure(
     val id: String,
     val startedAt: Long,
     val endedAt: Long? = null,
+    val mode: PracticeMode = PracticeMode.Free,
 )
 
-fun Segment.toClosure(endedAt: Long? = null): SessionClosure =
-    SessionClosure(id = id, startedAt = startedAt, endedAt = endedAt)
+fun Segment.toClosure(
+    endedAt: Long? = null,
+    mode: PracticeMode = PracticeMode.Free,
+): SessionClosure = SessionClosure(id = id, startedAt = startedAt, endedAt = endedAt, mode = mode)
 
 /**
  * 会话段控制器：承接会话列表与打卡热力图加载、收段落盘、异步自动命名、改名、
@@ -79,7 +83,7 @@ class SegmentController(
     suspend fun closeAndRecord(closure: SessionClosure, turns: List<Turn>): SessionRecord? {
         val endedAt = closure.endedAt ?: nowMs()
         val record = runCancellableCatching {
-            store.closeSession(closure.id, closure.startedAt, endedAt)
+            store.closeSession(closure.id, closure.startedAt, endedAt, closure.mode)
         }.getOrNull()
         if (record == null) {
             loadAll()

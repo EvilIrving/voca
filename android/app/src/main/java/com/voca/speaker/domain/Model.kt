@@ -17,10 +17,29 @@ data class PhonemeIssue(
 
 @Immutable
 @Serializable
+data class WordScore(
+    val word: String,
+    val score: Int,
+)
+
+@Immutable
+@Serializable
+data class GrammarFix(
+    val original: String,
+    val fixed: String,
+    val reason: String,
+)
+
+@Immutable
+@Serializable
 data class PronunciationReview(
     val score: Int,
     val note: String,
     val phonemes: List<PhonemeIssue> = emptyList(),
+    val accuracy: Int? = null,
+    val fluency: Int? = null,
+    val prosody: Int? = null,
+    val words: List<WordScore> = emptyList(),
 )
 
 @Immutable
@@ -28,6 +47,7 @@ data class PronunciationReview(
 data class GrammarReview(
     val score: Int,
     val note: String,
+    val issues: List<GrammarFix> = emptyList(),
 )
 
 @Serializable
@@ -51,6 +71,7 @@ data class Review(
     val grammar: GrammarReview,
     val pronunciation: PronunciationReview?,
     val rewrites: List<Rewrite>,
+    val chunks: List<String> = emptyList(),
 )
 
 /**

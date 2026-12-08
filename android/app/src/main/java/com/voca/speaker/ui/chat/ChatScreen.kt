@@ -1,16 +1,14 @@
 package com.voca.speaker.ui.chat
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,14 +26,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,43 +47,41 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.ContentDrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.node.DrawModifierNode
-import androidx.compose.ui.node.ModifierNodeElement
-import androidx.compose.ui.node.invalidateDraw
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.voca.speaker.domain.PracticeMode
 import com.voca.speaker.domain.Speaker
 import com.voca.speaker.domain.Turn
+import com.voca.speaker.ui.component.CoachTypingBubble
 import com.voca.speaker.ui.component.EchoTurn
 import com.voca.speaker.ui.component.HintCard
+import com.voca.speaker.ui.component.NightAmbientCanvas
+import com.voca.speaker.ui.component.NightPill
+import com.voca.speaker.ui.component.NightStatChip
+import com.voca.speaker.ui.component.NightTopBar
+import com.voca.speaker.ui.component.NightTopBarKind
 import com.voca.speaker.ui.component.PlaybackState
-import com.voca.speaker.ui.component.VocaBackButton
-import com.voca.speaker.ui.component.VocaIconButton
-import com.voca.speaker.ui.component.Pressable
 import com.voca.speaker.ui.component.UserBubble
+import com.voca.speaker.ui.component.YouPendingBubble
+import com.voca.speaker.ui.component.nightGlow
+import com.voca.speaker.ui.component.practiceModeVisual
 import com.voca.speaker.ui.icon.FluentIcons
 import com.voca.speaker.ui.theme.Palette
-import com.voca.speaker.ui.theme.Radius
 import com.voca.speaker.ui.theme.Spacing
 import com.voca.speaker.ui.theme.Type
 import kotlinx.coroutines.flow.StateFlow
 
-// 列表底只留这一道 18 加胶囊行的高度：输入条浮在列表之上，只占底下 56，条上方那段留给列表看。
-// 这条 18 是气泡之间的呼吸，不是底栏的占位。
-private val ListBottomPadding = InputBarSpec.RowHeight + 18.dp
+private val ListBottomPadding = NightDockSpec.TotalBottomClearance + 12.dp
+private val StatusPillBottomPadding = NightDockSpec.DockHeight + NightDockSpec.BottomPadding + 10.dp
 
 /**
- * 主对话页的全部交互回调：收拢顶栏导航、语音采集、文本发送与气泡操作，
- * 不提供空实现默认值，避免上层漏接线时在运行期静默失效。
+ * 主对话页的全部交互回调：收拢顶栏导航、语音采集、文本发送、玩法切换、草稿编辑与气泡操作。
  */
 @Immutable
 data class ChatActions(
@@ -106,9 +104,21 @@ data class ChatActions(
     val onNewSession: () -> Unit,
     val onExitSession: () -> Unit,
     val onSessionNameTap: () -> Unit,
+    val onOpenDrawer: () -> Unit = onSessionNameTap,
+    val onOpenProfile: () -> Unit = {},
+    val onOpenModeSheet: () -> Unit = onNewSession,
+    val onSelectStageMode: (PracticeMode) -> Unit = {},
+    val onStartStageMode: (PracticeMode) -> Unit = {},
+    val onTranscribeToDraft: () -> Unit = {},
+    val onUpdateVoiceDraft: (String) -> Unit = {},
+    val onSendVoiceDraft: () -> Unit = {},
+    val onDiscardVoiceDraft: () -> Unit = {},
+    val onPlayVoiceDraft: () -> Unit = {},
+    val onShadowRewrite: (Turn, String) -> Unit = { _, _ -> },
+    val onQuickSaveChunk: (word: String, example: String) -> Unit = { _, _ -> },
 )
 
-/** 流式字幕与当前音频播报句柄的打包投影，配合 [ChatActions] 将主对话页入参收敛到 10 个以内。 */
+/** 流式字幕与当前音频播报句柄的打包投影。 */
 @Immutable
 data class ChatPlayback(
     val streamingText: StateFlow<String>,
@@ -127,17 +137,18 @@ fun ChatScreen(
     levels: FloatArray,
     levelFrame: Long,
     preview: VoicePreview? = null,
+    streakDays: Int = 0,
+    todayMinutes: Int = 0,
+    vocabDue: Int = 0,
 ) {
     val turns = state.turns
     val sessionName = state.sessionName.orEmpty()
-    val continuing = state.sessionId != null
     val streamingText = playback.streamingText
     val playbackState = playback.state
     val playbackSessionId = playback.sessionId
     val playingTurnId = playback.playingTurnId
 
-    // 还没出字的草稿轮占的是轮次的位置，不是界面上的一格。
-    // 识别文本回来得比回复晚时，它已经带着自己的位置站在那一轮前面了。
+    // 还没出字的草稿轮占的是轮次位置，不直接画成空泡。
     val shown = remember(turns, state.streamingTurnId) {
         turns.filter { it.text.isNotBlank() || it.id == state.streamingTurnId }
     }
@@ -151,219 +162,397 @@ fun ChatScreen(
             }
         }
     }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Palette.paper)
-            .windowInsetsPadding(WindowInsets.statusBars)
-            // 录音胶囊与输入框贴着系统导航条会叠在一起，取导航条与键盘两者的较大值抬起来。
-            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
-    ) {
-        TopBar(
-            sessionName = sessionName,
-            continuing = continuing,
-            canStartNew = showNewSessionAction(continuing, shown.size),
-            vocabToday = vocabToday,
-            onExitSession = actions.onExitSession,
-            onNewSession = actions.onNewSession,
-            onVocabClick = actions.onVocabClick,
-            onSessionNameTap = actions.onSessionNameTap,
-        )
-
-        // 列表与输入条叠在同一块里：输入条只占底下胶囊那一条，上方那七十几的留白归列表，
-        // 滚到末尾时气泡停在胶囊上沿外十八，不再按整块一百二给底栏让位。
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-        ) {
-            val showPhasePill = state.phase == ChatPhase.Transcribing ||
-                state.phase == ChatPhase.Thinking ||
-                state.phase == ChatPhase.Speaking
-
-            // 空态留给首屏那三段字，有了第一轮就换成列表。
-            if (shown.isEmpty()) {
-                NewSessionHero(Modifier.fillMaxSize())
-            } else {
-                val listState = rememberLazyListState()
-                val newestId = shown.lastOrNull()?.id
-                var pinnedNewest by remember { mutableStateOf<String?>(null) }
-                SideEffect {
-                    if (newestId != null && newestId != pinnedNewest) {
-                        listState.requestScrollToItem(0)
-                        pinnedNewest = newestId
+    // 陪练气泡下可一键收录的语块：优先取陪练轮自身，否则从紧邻的本轮用户评测中提取。
+    val echoChunks = remember(turns) {
+        buildMap {
+            for (index in turns.indices) {
+                val turn = turns[index]
+                if (turn.speaker == Speaker.Echo) {
+                    val own = turn.review?.chunks.orEmpty()
+                    val fromUser = if (own.isEmpty() && index > 0 && turns[index - 1].speaker == Speaker.User) {
+                        turns[index - 1].review?.chunks.orEmpty()
+                    } else {
+                        emptyList()
                     }
-                }
-                LazyColumn(
-                    state = listState,
-                    reverseLayout = true,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        start = Spacing.screen,
-                        end = Spacing.screen,
-                        top = Spacing.bubble,
-                        bottom = if (showPhasePill) ListBottomPadding + 42.dp else ListBottomPadding,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.bubble, Alignment.Bottom),
-                ) {
-                    state.hint?.let { hint ->
-                        item(key = "hint", contentType = "hint") { HintCard(hint) }
-                    }
-                    items(
-                        items = reversed,
-                        key = { it.id },
-                        contentType = { it.speaker },
-                    ) { turn ->
-                        when (turn.speaker) {
-                            Speaker.Echo -> {
-                                val isStreaming = turn.id == state.streamingTurnId
-                                val isPlaying = turn.id == playingTurnId
-                                val retryTarget = retryTargets[turn.id]
-                                EchoRow(
-                                    turn = turn,
-                                    streaming = isStreaming,
-                                    streamingText = if (isStreaming) streamingText else null,
-                                    playbackState = if (isStreaming || isPlaying) playbackState else null,
-                                    playbackSessionId = if (isStreaming || isPlaying) playbackSessionId else 0L,
-                                    translation = turn.translation,
-                                    expanded = turn.id in state.expandedTranslations,
-                                    translating = turn.id in state.loadingTranslations,
-                                    retryable = retryTarget != null,
-                                    onPlay = { actions.onPlayTurn(turn.id) },
-                                    onTranslate = { actions.onTranslateTurn(turn.id) },
-                                    onSave = { actions.onSaveTurn(turn.id, !turn.saved) },
-                                    onCopy = { actions.onCopyTurn(turn.id) },
-                                    onRetry = { retryTarget?.let(actions.onRetryAnalysis) },
-                                    onDelete = { actions.onDeleteTurn(turn.id) },
-                                )
-                            }
-
-                            Speaker.User -> UserBubble(
-                                turn = turn,
-                                onOpenReview = { actions.onReviewClick(turn) },
-                                onRetryAnalysis = { actions.onRetryAnalysis(turn.id) },
-                                replyFailed = state.failedReplyTurnId == turn.id,
-                                onRetryReply = { actions.onRetryReply(turn.id) },
-                            )
-                        }
-                    }
+                    val chunks = (own.ifEmpty { fromUser }).filter { it.isNotBlank() }.take(2)
+                    if (chunks.isNotEmpty()) put(turn.id, chunks)
                 }
             }
+        }
+    }
 
-            // 转写、思考、播报期间在输入条正上方给出一枚克制状态与停止胶囊，不压住录音态与首屏排版。
-            androidx.compose.animation.AnimatedVisibility(
-                visible = showPhasePill,
-                enter = fadeIn(tween(150)),
-                exit = fadeOut(tween(150)),
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = InputBarSpec.RowHeight + 10.dp),
-            ) {
-                PhaseStatusPill(
-                    phase = state.phase,
-                    onStop = actions.onStopResponding,
+    val isEmptyStage = shown.isEmpty() &&
+        state.phase != ChatPhase.Transcribing &&
+        state.phase != ChatPhase.Thinking
+
+    NightAmbientCanvas {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
+        ) {
+            if (isEmptyStage) {
+                NightTopBar(
+                    kind = NightTopBarKind.Home,
+                    onLeadingClick = actions.onOpenDrawer,
+                    onTrailingClick = actions.onOpenProfile,
+                )
+            } else {
+                NightTopBar(
+                    kind = NightTopBarKind.Chat,
+                    title = sessionName.ifBlank { state.mode.label },
+                    subtitle = "${state.mode.label} · 第 ${state.round.coerceAtLeast(1)} 回合",
+                    onLeadingClick = actions.onOpenDrawer,
+                    onTitleClick = actions.onOpenDrawer,
+                    onTrailingClick = actions.onOpenModeSheet,
                 )
             }
 
-            VoiceInputBar(
-                elapsedMs = elapsedMs,
-                levels = levels,
-                levelFrame = levelFrame,
-                recording = state.recording,
-                acceptsText = true,
-                preview = preview,
-                onPressStart = actions.onRecordPressStart,
-                onArmed = actions.onRecordArmed,
-                onPressEnd = actions.onRecordPressEnd,
-                onHold = actions.onRecordHold,
-                onPreviewToggle = actions.onPreviewToggle,
-                onSendText = actions.onSendText,
-                modifier = Modifier.align(Alignment.BottomCenter),
-            )
-        }
-    }
-}
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+            ) {
+                val showPhasePill = state.phase == ChatPhase.Transcribing ||
+                    state.phase == ChatPhase.Thinking ||
+                    state.phase == ChatPhase.Speaking
 
-/** 新会话首屏：产品名与双语标语居中上调，下方以双箭头循环往复下跳动效牵引底部输入区。 */
-@Composable
-private fun NewSessionHero(modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Spacer(modifier = Modifier.weight(0.38f))
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(text = "Voca", style = Type.hero)
-            Text(
-                text = "Speak freely, learn naturally.",
-                style = Type.heroTagline,
-                textAlign = TextAlign.Center,
-            )
-            Text(text = "自由开口，自然习得", style = Type.heroCn)
-        }
-        Spacer(modifier = Modifier.weight(0.62f))
-        DoubleChevronDownIndicator()
-        // 箭头压在胶囊行上沿外一百：输入条浮在列表底上，不再占掉一百二。
-        Spacer(modifier = Modifier.height(InputBarSpec.RowHeight + 100.dp))
-    }
-}
+                if (isEmptyStage) {
+                    EmptyStageContent(
+                        selectedMode = state.mode,
+                        streakDays = streakDays,
+                        todayMinutes = todayMinutes,
+                        vocabDue = vocabDue,
+                        onOpenProfile = actions.onOpenProfile,
+                        onOpenVocab = actions.onVocabClick,
+                        onSelectMode = { mode ->
+                            actions.onSelectStageMode(mode)
+                            if (mode != PracticeMode.Free) {
+                                actions.onStartStageMode(mode)
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    if (!state.recording && state.voiceDraft == null) {
+                        NightPill(
+                            label = "按住说话 · 点一下长说",
+                            height = 30.dp,
+                            fill = Palette.s2,
+                            contentColor = Palette.text2,
+                            textStyle = Type.nightLabel.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = StatusPillBottomPadding),
+                        )
+                    }
+                } else {
+                    val listState = rememberLazyListState()
+                    val newestKey = when {
+                        state.phase == ChatPhase.Thinking && state.streamingTurnId == null -> "coach-typing"
+                        state.phase == ChatPhase.Transcribing -> "you-pending"
+                        else -> shown.lastOrNull()?.id
+                    }
+                    var pinnedNewest by remember { mutableStateOf<String?>(null) }
+                    SideEffect {
+                        if (newestKey != null && newestKey != pinnedNewest) {
+                            listState.requestScrollToItem(0)
+                            pinnedNewest = newestKey
+                        }
+                    }
 
-@Composable
-private fun DoubleChevronDownIndicator(modifier: Modifier = Modifier) {
-    val infiniteTransition = rememberInfiniteTransition(label = "doubleChevronBounce")
-    val bounceProgress by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 650, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "chevronBounce",
-    )
+                    LazyColumn(
+                        state = listState,
+                        reverseLayout = true,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = Spacing.screen,
+                            end = Spacing.screen,
+                            top = Spacing.bubble,
+                            bottom = if (showPhasePill) ListBottomPadding + 46.dp else ListBottomPadding,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.bubble, Alignment.Bottom),
+                    ) {
+                        if (state.phase == ChatPhase.Thinking && state.streamingTurnId == null) {
+                            item(key = "coach-typing", contentType = "typing") {
+                                CoachTypingBubble()
+                            }
+                        }
+                        if (state.phase == ChatPhase.Transcribing) {
+                            item(key = "you-pending", contentType = "pending") {
+                                YouPendingBubble()
+                            }
+                        }
+                        state.hint?.let { hint ->
+                            item(key = "hint", contentType = "hint") { HintCard(hint) }
+                        }
+                        items(
+                            items = reversed,
+                            key = { it.id },
+                            contentType = { it.speaker },
+                        ) { turn ->
+                            when (turn.speaker) {
+                                Speaker.Echo -> {
+                                    val isStreaming = turn.id == state.streamingTurnId
+                                    val isPlaying = turn.id == playingTurnId
+                                    val retryTarget = retryTargets[turn.id]
+                                    EchoRow(
+                                        turn = turn,
+                                        streaming = isStreaming,
+                                        isPlaying = isPlaying,
+                                        streamingText = if (isStreaming) streamingText else null,
+                                        playbackState = if (isStreaming || isPlaying) playbackState else null,
+                                        playbackSessionId = if (isStreaming || isPlaying) playbackSessionId else 0L,
+                                        translation = turn.translation,
+                                        expanded = turn.id in state.expandedTranslations,
+                                        translating = turn.id in state.loadingTranslations,
+                                        retryable = retryTarget != null,
+                                        chunks = echoChunks[turn.id].orEmpty(),
+                                        onPlay = { actions.onPlayTurn(turn.id) },
+                                        onTranslate = { actions.onTranslateTurn(turn.id) },
+                                        onSave = { actions.onSaveTurn(turn.id, !turn.saved) },
+                                        onCopy = { actions.onCopyTurn(turn.id) },
+                                        onRetry = { retryTarget?.let(actions.onRetryAnalysis) },
+                                        onDelete = { actions.onDeleteTurn(turn.id) },
+                                        onQuickSaveChunk = { chunk -> actions.onQuickSaveChunk(chunk, turn.text) },
+                                    )
+                                }
 
-    val bounceOffset = bounceProgress * 6f
-    val topAlpha = 0.35f + bounceProgress * 0.40f
-    val bottomAlpha = 0.85f + bounceProgress * 0.15f
+                                Speaker.User -> UserBubble(
+                                    turn = turn,
+                                    onOpenReview = { actions.onReviewClick(turn) },
+                                    onRetryAnalysis = { actions.onRetryAnalysis(turn.id) },
+                                    replyFailed = state.failedReplyTurnId == turn.id,
+                                    onRetryReply = { actions.onRetryReply(turn.id) },
+                                    onShadowRewrite = { rewriteText -> actions.onShadowRewrite(turn, rewriteText) },
+                                )
+                            }
+                        }
+                    }
+                }
 
-    Canvas(
-        modifier = modifier.size(width = 20.dp, height = 32.dp),
-    ) {
-        val stroke = Stroke(
-            width = 2.dp.toPx(),
-            cap = StrokeCap.Round,
-            join = StrokeJoin.Round,
-        )
+                // C1/C2/播报阶段状态胶囊：青柠点（转写）或紫光点（思考/播放）+ 单点停止。
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showPhasePill && !state.recording && state.voiceDraft == null,
+                    enter = fadeIn(tween(150)),
+                    exit = fadeOut(tween(150)),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = StatusPillBottomPadding),
+                ) {
+                    NightStatusPill(
+                        phase = state.phase,
+                        onStop = actions.onStopResponding,
+                    )
+                }
 
-        fun drawChevron(yOffset: Float, alpha: Float) {
-            val path = Path().apply {
-                moveTo(3.dp.toPx(), (yOffset + 3f).dp.toPx())
-                lineTo(10.dp.toPx(), (yOffset + 10f).dp.toPx())
-                lineTo(17.dp.toPx(), (yOffset + 3f).dp.toPx())
+                VoiceInputBar(
+                    elapsedMs = elapsedMs,
+                    levels = levels,
+                    levelFrame = levelFrame,
+                    recording = state.recording,
+                    acceptsText = true,
+                    preview = preview,
+                    vocabToday = vocabToday,
+                    voiceDraft = state.voiceDraft,
+                    onVocabClick = actions.onVocabClick,
+                    onTranscribeToDraft = actions.onTranscribeToDraft,
+                    onUpdateVoiceDraft = actions.onUpdateVoiceDraft,
+                    onSendVoiceDraft = actions.onSendVoiceDraft,
+                    onDiscardVoiceDraft = actions.onDiscardVoiceDraft,
+                    onPlayVoiceDraft = actions.onPlayVoiceDraft,
+                    onPressStart = actions.onRecordPressStart,
+                    onArmed = actions.onRecordArmed,
+                    onPressEnd = actions.onRecordPressEnd,
+                    onHold = actions.onRecordHold,
+                    onPreviewToggle = actions.onPreviewToggle,
+                    onSendText = actions.onSendText,
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
-            drawPath(
-                path = path,
-                color = Palette.clay.copy(alpha = alpha),
-                style = stroke,
-            )
         }
-
-        drawChevron(yOffset = bounceOffset, alpha = topAlpha)
-        drawChevron(yOffset = bounceOffset + 8f, alpha = bottomAlpha)
     }
 }
 
-/**
- * 一轮智能体消息：气泡在上，动作条以画板那道四像素的缝紧贴在下，两行都靠左。
- * 动作条常驻，不再靠长按拉出浮层，所以气泡本身不接指针。
- */
+/** B1 · 空舞台：大标题 + 发光青柠点 + 三枚统计芯片 + 横滑六种玩法卡。 */
+@Composable
+private fun EmptyStageContent(
+    selectedMode: PracticeMode,
+    streakDays: Int,
+    todayMinutes: Int,
+    vocabDue: Int,
+    onOpenProfile: () -> Unit,
+    onOpenVocab: () -> Unit,
+    onSelectMode: (PracticeMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .verticalScroll(rememberScrollState())
+            .padding(top = 28.dp, bottom = StatusPillBottomPadding + 48.dp),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 24.dp)) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    text = "Voca",
+                    style = Type.nightDisplay,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .padding(bottom = 11.dp)
+                        .size(14.dp)
+                        .nightGlow(Palette.lime, alpha = 0.8f, radius = 14.dp)
+                        .clip(CircleShape)
+                        .background(Palette.lime),
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Speak freely.",
+                style = Type.heroTagline,
+                maxLines = 1,
+            )
+            Spacer(Modifier.height(28.dp))
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                NightStatChip(
+                    label = "$streakDays 天",
+                    icon = FluentIcons.Fire,
+                    iconTint = Palette.amber,
+                    onClick = onOpenProfile,
+                )
+                NightStatChip(
+                    label = "$todayMinutes 分钟",
+                    icon = FluentIcons.Timer,
+                    iconTint = Palette.text2,
+                    onClick = onOpenProfile,
+                )
+                NightStatChip(
+                    label = "待复习 $vocabDue",
+                    icon = FluentIcons.Flash,
+                    iconTint = Palette.pink,
+                    onClick = onOpenVocab,
+                )
+            }
+            Spacer(Modifier.height(42.dp))
+            Text(
+                text = "玩法",
+                style = Type.nightLabel.copy(fontSize = 13.sp, color = Palette.text3),
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(items = PracticeMode.entries, key = { it.wire }) { mode ->
+                val (icon, tint) = practiceModeVisual(mode)
+                val meta = if (mode == PracticeMode.BlindRecall && vocabDue > 0) {
+                    "$vocabDue 条"
+                } else {
+                    mode.meta
+                }
+                StageModeCard(
+                    name = mode.label,
+                    meta = meta,
+                    icon = icon,
+                    accent = tint,
+                    selected = mode == selectedMode,
+                    onClick = { onSelectMode(mode) },
+                )
+            }
+        }
+    }
+}
+
+/** 空舞台横滑玩法卡（136×168dp）：选中为发光青柠实卡，未选为 surface-1 深卡配玩法色图标块。 */
+@Composable
+private fun StageModeCard(
+    name: String,
+    meta: String,
+    icon: ImageVector,
+    accent: Color,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(26.dp)
+    Surface(
+        modifier = Modifier
+            .then(
+                if (selected) Modifier.nightGlow(Palette.lime, alpha = 0.32f, radius = 22.dp)
+                else Modifier,
+            )
+            .size(width = 136.dp, height = 168.dp)
+            .clip(shape)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        color = if (selected) Palette.lime else Palette.s1,
+        shape = shape,
+        border = if (selected) null else BorderStroke(1.dp, Palette.strokeSubtle),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(if (selected) Palette.bg else accent.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (selected) Palette.lime else accent,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = name,
+                    style = Type.nightHeading.copy(
+                        fontSize = 18.sp,
+                        lineHeight = 22.sp,
+                        color = if (selected) Palette.bg else Palette.text1,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = meta,
+                    style = Type.nightLabel.copy(
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (selected) Palette.bg.copy(alpha = 0.7f) else Palette.text3,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/** 陪练一轮：气泡在上，夜光动作条与可收语块芯片紧贴在下。 */
 @Composable
 private fun EchoRow(
     turn: Turn,
     streaming: Boolean,
+    isPlaying: Boolean,
     streamingText: StateFlow<String>?,
     playbackState: (() -> PlaybackState)?,
     playbackSessionId: Long,
@@ -371,12 +560,14 @@ private fun EchoRow(
     expanded: Boolean,
     translating: Boolean,
     retryable: Boolean,
+    chunks: List<String>,
     onPlay: () -> Unit,
     onTranslate: () -> Unit,
     onSave: () -> Unit,
     onCopy: () -> Unit,
     onRetry: () -> Unit,
     onDelete: () -> Unit,
+    onQuickSaveChunk: (String) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
         EchoTurn(
@@ -384,6 +575,7 @@ private fun EchoRow(
             translation = translation,
             expanded = expanded,
             streaming = streaming,
+            isPlaying = isPlaying,
             streamingText = streamingText,
             playbackState = playbackState,
             playbackSessionId = playbackSessionId,
@@ -400,6 +592,10 @@ private fun EchoRow(
                         retryable = retryable,
                     ),
                 ),
+                reading = isPlaying,
+                saved = turn.saved,
+                chunks = chunks,
+                onQuickSaveChunk = onQuickSaveChunk,
                 onPick = { command ->
                     when (command) {
                         MessageCommand.Speak -> onPlay()
@@ -415,9 +611,9 @@ private fun EchoRow(
     }
 }
 
-/** 转写、思考与播报阶段的紧凑状态条：只摆当下状态与停止动作，不增加多余修饰。 */
+/** 夜光过场状态胶囊（StatusPill）：转写用青柠灯，思考与播放用紫光灯，右侧竖线隔开停止动作。 */
 @Composable
-private fun PhaseStatusPill(
+private fun NightStatusPill(
     phase: ChatPhase,
     onStop: () -> Unit,
 ) {
@@ -427,171 +623,69 @@ private fun PhaseStatusPill(
         ChatPhase.Speaking -> "正在播放"
         else -> return
     }
-    val actionLabel = if (phase == ChatPhase.Transcribing) "取消" else "停止"
+    val isYouTone = phase == ChatPhase.Transcribing
+    val dotColor = if (isYouTone) Palette.lime else Palette.violet
+    val actionLabel = if (isYouTone) "取消" else "停止"
+
     Surface(
-        color = Palette.card,
-        shape = RoundedCornerShape(Radius.pill),
-        border = BorderStroke(1.dp, Palette.hairSoft),
+        color = Palette.s2,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, Palette.strokeSoft),
     ) {
         Row(
-            modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+            modifier = Modifier
+                .height(36.dp)
+                .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(6.dp)
-                    .background(Palette.clay, CircleShape),
+                    .size(8.dp)
+                    .nightGlow(dotColor, alpha = 0.85f, radius = 8.dp)
+                    .clip(CircleShape)
+                    .background(dotColor),
             )
-            Text(text = label, style = Type.caption.copy(color = Palette.ink2))
-            Pressable(
-                shape = RoundedCornerShape(Radius.pill),
-                resting = Palette.tint,
-                contentDescription = actionLabel,
-                onClick = onStop,
-            ) {
-                Text(
-                    text = actionLabel,
-                    style = Type.caption.copy(color = Palette.clayDeep),
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun TopBar(
-    sessionName: String,
-    continuing: Boolean,
-    canStartNew: Boolean,
-    vocabToday: Int,
-    onExitSession: () -> Unit,
-    onNewSession: () -> Unit,
-    onVocabClick: () -> Unit,
-    onSessionNameTap: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = Spacing.screen)
-            .height(44.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        // 接着聊一条历史会话时左上角是返回箭头；对话进行中换成气泡加号，点一下收掉这一段并开新的一段。
-        // 空着的新会话已经站在起点，左上角不重复放同一枚。
-        when {
-            continuing -> VocaBackButton(onClick = onExitSession)
-            canStartNew -> VocaIconButton(
-                icon = FluentIcons.ChatAdd,
-                contentDescription = "新会话",
-                onClick = onNewSession,
-                size = TopBarSpec.IconButton,
-                iconSize = TopBarSpec.Icon,
-                tint = Palette.ink2,
+            Text(
+                text = label,
+                style = Type.nightLabel.copy(
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = Palette.text2,
+                ),
+                maxLines = 1,
             )
-        }
-        Spacer(Modifier.width(4.dp))
-        if (sessionName.isNotBlank()) {
-            // 会话名看着就是一段文字：没有箭头、按下也不换底色，那一小块仍收得下点击拉出抽屉。
-            Pressable(
+            Box(
                 modifier = Modifier
-                    .widthIn(min = TopBarSpec.NameMin, max = TopBarSpec.NameMax)
-                    .padding(horizontal = 2.dp, vertical = 5.dp),
-                shape = RoundedCornerShape(Radius.pill),
-                resting = Color.Transparent,
-                pressing = Color.Transparent,
-                contentDescription = "会话记录",
-                onClick = onSessionNameTap,
-            ) {
-                Text(
-                    text = sessionName,
-                    style = Type.uiStrong,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        Spacer(Modifier.weight(1f))
-        // 生词本靠最右，设置页收在左侧抽屉右下角。
-        Box {
-            VocaIconButton(
-                icon = FluentIcons.Book,
-                contentDescription = "生词库",
-                onClick = onVocabClick,
-                size = TopBarSpec.IconButton,
-                iconSize = TopBarSpec.Icon,
-                tint = Palette.ink2,
+                    .size(width = 1.dp, height = 14.dp)
+                    .background(Palette.text1.copy(alpha = 0.15f)),
             )
-            if (vocabToday > 0) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .size(TopBarSpec.Badge)
-                        .background(Palette.clay, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = if (vocabToday > 99) "99" else "$vocabToday",
-                        style = Type.caption.copy(
-                            fontSize = 9.sp,
-                            lineHeight = 9.sp,
-                            color = Color.White,
-                        ),
+            Text(
+                text = actionLabel,
+                style = Type.nightLabel.copy(
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Palette.lime,
+                ),
+                maxLines = 1,
+                modifier = Modifier
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        role = Role.Button,
+                        onClick = onStop,
                     )
-                }
-            }
+                    .padding(vertical = 4.dp),
+            )
         }
     }
 }
 
-/**
- * 行高在正文里是一格一格跳的：长出一行，布局当帧就把整块内容顶上去一格。
- * 这里在画这一拍读这一帧量好的内容高度，把长出来的那段先让回来、再逐帧收掉，
- * 新行于是从输入条后面滑上来的。读与写同在画这一拍里，不等下一帧，也就不会先硬跳一帧。
- */
-private class RowSlideNode(
-    var listState: LazyListState,
-    var slide: ContentSlide,
-) : Modifier.Node(), DrawModifierNode {
-
-    override fun ContentDrawScope.draw() {
-        val height = listState.layoutInfo.visibleItemsInfo.sumOf { it.size }
-        val shift = if (listState.isScrollInProgress) {
-            slide.sync(height)
-            0f
-        } else {
-            slide.settle(height, System.nanoTime())
-        }
-        if (shift > 0f) {
-            translate(top = shift) { this@draw.drawContent() }
-            invalidateDraw()
-        } else {
-            drawContent()
-        }
-    }
-}
-
-private data class RowSlideElement(
-    val listState: LazyListState,
-    val slide: ContentSlide,
-) : ModifierNodeElement<RowSlideNode>() {
-    override fun create() = RowSlideNode(listState, slide)
-
-    override fun update(node: RowSlideNode) {
-        node.listState = listState
-        node.slide = slide
-    }
-}
-
-private fun Modifier.rowSlide(listState: LazyListState, slide: ContentSlide): Modifier =
-    this then RowSlideElement(listState, slide)
-
-/** 对话进行中才出气泡加号；空着的新会话与接着聊的历史会话都不放。 */
+/** 对话进行中才出新会话动作；空着的新会话与接着聊的历史会话都不放。 */
 internal fun showNewSessionAction(continuing: Boolean, turnCount: Int): Boolean =
     !continuing && turnCount > 0
 
-/** 顶栏这一排的尺寸：左右两枚图标各占三十二，会话名单行省略、宽度上限一百零八。 */
+/** 顶栏尺寸常数，保留供单测与既有布局校验使用。 */
 object TopBarSpec {
     val IconButton = 32.dp
     val Icon = 20.dp

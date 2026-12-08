@@ -1,23 +1,27 @@
 package com.voca.speaker.ui.chat
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.voca.speaker.domain.AnalysisStatus
 import com.voca.speaker.domain.Speaker
 import com.voca.speaker.domain.Turn
+import com.voca.speaker.ui.component.NightScoreChip
 import com.voca.speaker.ui.component.Pressable
+import com.voca.speaker.ui.component.ScoreChipKind
 import com.voca.speaker.ui.icon.FluentIcons
 import com.voca.speaker.ui.theme.Palette
 
-/** 动作条的六枚，顺序就是画板 07 屏从左到右的顺序。 */
+/** 动作条的六枚，顺序与核心交互保持一致。 */
 enum class MessageCommand { Speak, Translate, Save, Copy, Retry, Delete }
 
 /** 一枚动作：图形、无障碍读出来的动作词，以及能不能点。 */
@@ -41,8 +45,8 @@ data class MessageActionsState(
 )
 
 /**
- * 六枚常驻：重写与收起只在译文展开时换词，翻译还没回来或没有正文时压到四成，
- * 重新分析跟着 [MessageActionsState.retryable] 亮灭。顺序与画板一致，不随状态增减。
+ * 六枚常驻：译文展开时换词，翻译还没回来或没有正文时压到四成，
+ * 重新分析跟着 [MessageActionsState.retryable] 亮灭。顺序保持不变，不随状态增减。
  */
 fun messageActions(state: MessageActionsState): List<MessageAction> = listOf(
     MessageAction(MessageCommand.Speak, FluentIcons.Speaker, "朗读"),
@@ -89,35 +93,51 @@ internal fun retryTargetOf(turns: List<Turn>, echoTurnId: String): String? {
 internal fun copiedText(turn: Turn): String = turn.text
 
 object MessageActionsSpec {
-    /** 一枚动作的方框：画板给二十八，圆角六，图形十五落在正中。 */
-    val Button = 28.dp
-    val Icon = 15.dp
-    val Gap = 4.dp
-    val Radius = 6.dp
+    /** 夜光动作条：32dp 圆形图标钮，17dp 图形，6dp 间距。 */
+    val Button = 32.dp
+    val Icon = 17.dp
+    val Gap = 6.dp
+    val Radius = 16.dp
 
-    /** 动作条与气泡之间那一道缝，取自画板 msg AI 的块间距。 */
-    val BubbleGap = 4.dp
+    /** 动作条与气泡之间的垂直呼吸距离。 */
+    val BubbleGap = 6.dp
 }
 
 /**
- * 智能体气泡下面那条常驻动作条：六枚纯图标平铺，不带底板也不带文字。
- * 按压只换底色，禁用按归一的规矩压到四成，删除用浅墨与其余区分。
+ * 陪练气泡下方常驻动作条：32dp 夜光圆钮，朗读态青柠微光高亮；
+ * 若本轮有可收语块，右侧顺势跟上青柠浅底的 `+ chunk` 芯片供单点入库。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MessageActionBar(
     actions: List<MessageAction>,
     onPick: (MessageCommand) -> Unit,
     modifier: Modifier = Modifier,
+    reading: Boolean = false,
+    saved: Boolean = false,
+    chunks: List<String> = emptyList(),
+    onQuickSaveChunk: ((String) -> Unit)? = null,
 ) {
-    Row(
+    FlowRow(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(MessageActionsSpec.Gap),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         actions.forEach { action ->
+            val activeSpeak = action.command == MessageCommand.Speak && reading
+            val activeSave = action.command == MessageCommand.Save && saved
+            val highlighted = activeSpeak || activeSave
+            val restingFill = if (highlighted) Palette.limeTint else Color.Transparent
+            val tint = when {
+                highlighted -> Palette.lime
+                action.command == MessageCommand.Delete -> Palette.text4
+                else -> Palette.text3
+            }
             Pressable(
                 modifier = Modifier.size(MessageActionsSpec.Button),
-                shape = RoundedCornerShape(MessageActionsSpec.Radius),
+                shape = CircleShape,
+                resting = restingFill,
                 enabled = action.enabled,
                 contentDescription = action.label,
                 onClick = { onPick(action.command) },
@@ -126,7 +146,16 @@ fun MessageActionBar(
                     imageVector = action.icon,
                     contentDescription = null,
                     modifier = Modifier.size(MessageActionsSpec.Icon),
-                    tint = if (action.command == MessageCommand.Delete) Palette.ink4 else Palette.ink3,
+                    tint = tint,
+                )
+            }
+        }
+        if (onQuickSaveChunk != null) {
+            chunks.forEach { chunk ->
+                NightScoreChip(
+                    kind = ScoreChipKind.Chunk,
+                    label = chunk,
+                    onClick = { onQuickSaveChunk(chunk) },
                 )
             }
         }

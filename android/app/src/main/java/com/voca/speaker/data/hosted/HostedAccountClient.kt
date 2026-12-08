@@ -84,6 +84,9 @@ data class AuthReply(
 enum class TopupPack(val wire: String) {
     Trial("trial"),
     Standard("standard"),
+    Basic("pack_1000"),
+    Pro("pack_3000"),
+    Max("pack_10000"),
 }
 
 data class AccountSnapshot(

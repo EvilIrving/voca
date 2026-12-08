@@ -1,10 +1,11 @@
 package com.voca.speaker.data.analysis
 
+import com.voca.speaker.domain.GrammarFix
+import com.voca.speaker.domain.GrammarReview
 import com.voca.speaker.domain.Register
 import com.voca.speaker.domain.Review
 import com.voca.speaker.domain.Rewrite
 import com.voca.speaker.domain.VocabCard
-import com.voca.speaker.domain.GrammarReview
 
 data class TurnAnalysis(
     val review: Review,
@@ -69,9 +70,10 @@ internal fun reviewOf(
     score: Int,
     note: String,
     rewrites: List<Rewrite>,
+    issues: List<GrammarFix> = emptyList(),
 ): Review = Review(
     original = original,
-    grammar = GrammarReview(score = score.coerceIn(0, 100), note = note),
+    grammar = GrammarReview(score = score.coerceIn(0, 100), note = note, issues = issues),
     pronunciation = null,
     rewrites = rewrites,
 )

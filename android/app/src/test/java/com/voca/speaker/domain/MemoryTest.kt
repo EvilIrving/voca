@@ -18,13 +18,19 @@ class MemoryTest {
     private fun echo(id: String, text: String) = Turn(id = id, speaker = Speaker.Echo, text = text)
 
     @Test
-    fun `角色提示词在前，记忆在中，运行时语块回收段在后`() {
-        val prompt = systemPromptOf("你是陪练。", "他下周三要去面试。", "待回收语块：snowed under")
+    fun `角色提示词在前，记忆在中，运行时语块回收与扩词提示接在末尾`() {
+        val prompt = systemPromptOf(
+            "你是陪练。",
+            "他下周三要去面试。",
+            "待回收语块：snowed under",
+            "候选高频词：approach",
+        )
 
         assertTrue("角色原样留在最前面", prompt.startsWith("你是陪练。"))
         assertTrue("记忆接着说", prompt.indexOf("他下周三要去面试。") > prompt.indexOf("你是陪练。"))
         assertTrue("记忆前面有一句交代", prompt.contains("当作你自己的记忆"))
-        assertTrue("语块回收段接在末尾", prompt.endsWith("待回收语块：snowed under"))
+        assertTrue("语块回收段在扩词段之前", prompt.indexOf("待回收语块：snowed under") < prompt.indexOf("候选高频词：approach"))
+        assertTrue("扩词提示接在末尾", prompt.endsWith("候选高频词：approach"))
     }
 
     @Test
@@ -80,6 +86,11 @@ class MemoryTest {
         )
         assertNull(dailyMemoryMaterial(emptyList()))
         assertNull(dailyMemoryMaterial(listOf(echo("e0", "  "))))
+        assertNull(dailyMemoryMaterial(emptyList(), lexiconSummary = "本机词库统计：不应单独触发"))
+        assertEquals(
+            "本机词库统计：处于 A2\n学生：First sentence.\n助教：Second sentence.\n学生：Latest sentence.",
+            dailyMemoryMaterial(turns, lexiconSummary = "本机词库统计：处于 A2"),
+        )
     }
 
     @Test

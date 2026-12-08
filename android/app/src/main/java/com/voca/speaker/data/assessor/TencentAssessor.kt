@@ -9,11 +9,13 @@ import com.voca.speaker.data.net.stringField
 import com.voca.speaker.domain.AssessorProvider
 import com.voca.speaker.domain.PhonemeIssue
 import com.voca.speaker.domain.ProviderRegistry
+import com.voca.speaker.domain.WordScore
 import java.net.URLEncoder
 import java.util.Base64
 import java.util.UUID
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -291,6 +293,7 @@ internal fun parseTencentResult(body: String, withPhonemes: Boolean = true): Ass
         completeness = result.ratio("PronCompletion"),
         total = total,
         issues = if (withPhonemes) tencentIssues(result) else emptyList(),
+        words = tencentWords(result),
     )
 }
 
@@ -338,6 +341,19 @@ private fun tencentIssues(result: JsonObject): List<PhonemeIssue> {
                 }
         }
         .take(6)
+}
+
+/** 跳过标点占位（MatchTag 为 5），逐词提取有效发音准确度并收敛到百分制整数。 */
+private fun tencentWords(result: JsonObject): List<WordScore> {
+    val words = result["Words"] as? JsonArray ?: return emptyList()
+    return words.mapNotNull { it as? JsonObject }
+        .filter { it.intField("MatchTag") != 5 }
+        .mapNotNull { word ->
+            val text = word.stringField("Word")?.trim().orEmpty()
+            if (text.isEmpty()) return@mapNotNull null
+            val score = word.score("PronAccuracy") ?: return@mapNotNull null
+            WordScore(word = text, score = score.roundToInt().coerceIn(0, 100))
+        }
 }
 
 private const val TENCENT_ENGINE_EN = "16k_en"

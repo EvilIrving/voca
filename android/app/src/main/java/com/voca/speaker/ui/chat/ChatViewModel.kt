@@ -27,11 +27,20 @@ import com.voca.speaker.data.net.VocaNet
 import com.voca.speaker.data.speech.RecordedAudio
 import com.voca.speaker.data.speech.TranscribeOutcome
 import com.voca.speaker.domain.AppSettings
+import com.voca.speaker.domain.BlindOutcome
+import com.voca.speaker.domain.BlindTestItem
 import com.voca.speaker.domain.BlindTestOpeningPrompt
+import com.voca.speaker.domain.BlindTestState
 import com.voca.speaker.domain.CaptureFailure
 import com.voca.speaker.domain.CheckInWeeks
+import com.voca.speaker.domain.CoreLexicon
+import com.voca.speaker.domain.LexiconEntry
+import com.voca.speaker.domain.LexiconProfile
+import com.voca.speaker.domain.MaxRecallChunks
+import com.voca.speaker.domain.PracticeMode
 import com.voca.speaker.domain.ProviderGroup
 import com.voca.speaker.domain.ProviderLine
+import com.voca.speaker.domain.ScaffoldStep
 import com.voca.speaker.domain.ShadowState
 import com.voca.speaker.domain.Speaker
 import com.voca.speaker.domain.SpeechGate
@@ -42,7 +51,13 @@ import com.voca.speaker.domain.TurnFlow
 import com.voca.speaker.domain.TurnFlowState
 import com.voca.speaker.domain.TurnPhase
 import com.voca.speaker.domain.VocabCard
+import com.voca.speaker.domain.VocabMastery
+import com.voca.speaker.domain.containsChunk
 import com.voca.speaker.domain.detectRecalledChunks
+import com.voca.speaker.domain.expansionPromptBlock
+import com.voca.speaker.domain.hasAcademicIntent
+import com.voca.speaker.domain.modeOpeningPrompt
+import com.voca.speaker.domain.modePromptBlock
 import com.voca.speaker.domain.recallPromptBlock
 import com.voca.speaker.domain.selectBlindTestChunks
 import com.voca.speaker.domain.selectRecallChunks
@@ -74,6 +89,16 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** 界面可见的五档对话运行态，取代不透明的连接灯。 */
 enum class ChatPhase { Idle, Recording, Transcribing, Thinking, Speaking }
 
+/** B6 转文字草稿：免手持录音转写后停在草稿卡片，编辑完仍由用户手动点发送。 */
+@Immutable
+data class VoiceDraftState(
+    val turnId: String,
+    val text: String,
+    val durationMs: Long,
+    val audioPath: String? = null,
+    val transcribing: Boolean = false,
+)
+
 @Immutable
 data class ChatState(
     val turns: List<Turn>,
@@ -84,6 +109,10 @@ data class ChatState(
     val sessionName: String? = null,
     /** 正在接着聊的那条历史会话；null 表示屏幕上就是手上新的一段。 */
     val sessionId: String? = null,
+    /** 当前会话训练模式。 */
+    val mode: PracticeMode = PracticeMode.Free,
+    /** 转文字草稿状态，非空时在舞台中央呈现 B6 草稿卡。 */
+    val voiceDraft: VoiceDraftState? = null,
     /** 正在流式吐字的那一轮助手消息，界面只对它起播流式文字动画。 */
     val streamingTurnId: String? = null,
     /** 最近一轮回复失败的用户轮 id：界面在该用户气泡下方提供单点「重试回复」。 */
@@ -146,6 +175,7 @@ class ChatViewModel @JvmOverloads constructor(
     val defaultPrompt: String get() = settingsController.defaultPrompt
     val defaultMemory: String get() = settingsController.defaultMemory
     val memoryText: StateFlow<String> = settingsController.memoryText
+    val memoryUpdatedAt: StateFlow<Long> = settingsController.memoryUpdatedAt
     val providers: StateFlow<List<ProviderLine>> = settingsController.providers
     val textProviders: StateFlow<List<TextProvider>> = settingsController.textProviders
     val probingGroup: StateFlow<ProviderGroup?> = settingsController.probingGroup
@@ -158,9 +188,17 @@ class ChatViewModel @JvmOverloads constructor(
     val otpCooldownSec: StateFlow<Int> = hostedAccount.otpCooldownSec
     val pendingTopupUrl: StateFlow<String?> = hostedAccount.pendingTopupUrl
     val trialTopupAvailable: StateFlow<Boolean> = hostedAccount.trialTopupAvailable
+    val lastTopupSuccess: StateFlow<TopupSuccessInfo?> = hostedAccount.lastTopupSuccess
     val isOnline: StateFlow<Boolean> = container.networkMonitor.isOnline
     val sessions: StateFlow<List<SessionRecord>> = segmentController.sessions
     val checkIn: StateFlow<CheckInWeeks> = segmentController.checkIn
+
+    private val _blindTestState = MutableStateFlow(BlindTestState())
+    val blindTestState: StateFlow<BlindTestState> = _blindTestState.asStateFlow()
+    private val _blindRecording = MutableStateFlow(false)
+    val blindRecording: StateFlow<Boolean> = _blindRecording.asStateFlow()
+    private val _blindTranscribing = MutableStateFlow(false)
+    val blindTranscribing: StateFlow<Boolean> = _blindTranscribing.asStateFlow()
 
     private val levelBuffer = FloatArray(BarCount)
     val levels: FloatArray get() = levelBuffer
@@ -175,6 +213,9 @@ class ChatViewModel @JvmOverloads constructor(
     private val transcript = TranscriptBuffer()
     private var transcriptFlush: Job? = null
     private var turnSeq = 0L
+    private var segmentSeq = 0L
+    private var lexicon: CoreLexicon = CoreLexicon.Empty
+    private var lexiconProfile: LexiconProfile = LexiconProfile.Empty
     private var plan = SegmentPlan(settingsController.settings.value.prompt)
     private val recalledInSegment = mutableSetOf<String>()
 
@@ -187,6 +228,10 @@ class ChatViewModel @JvmOverloads constructor(
     private var resumeJob: Job? = null
     private var playTurnCheckJob: Job? = null
     private var shadowJob: Job? = null
+    private var draftTranscribeJob: Job? = null
+    private var blindVoiceJob: Job? = null
+    private var voiceDraftState: VoiceDraftState? = null
+    private var draftPcm16k: ByteArray = ByteArray(0)
     private val expandedTranslations = mutableSetOf<String>()
     private val loadingTranslations = mutableSetOf<String>()
     private val translationJobs = ConcurrentHashMap<String, Job>()
@@ -221,8 +266,38 @@ class ChatViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             vocabController.loadNow()
             settingsController.loadInitial()
-            if (!plan.blindTest && plan.targetChunks.isEmpty()) {
-                plan = plan.resuming(settingsController.settings.value.prompt, targetChunks = currentDueRecallChunks())
+            val (loadedLexicon, diagnosed) = withContext(container.dispatchers.io) {
+                val loaded = container.coreLexicon
+                val userTexts = runCatching { store.loadUserTexts() }.getOrDefault(emptyList())
+                loaded to loaded.diagnose(userTexts)
+            }
+            lexicon = loadedLexicon
+            var profile = diagnosed
+            flow.turns.forEach { turn ->
+                if (turn.speaker == Speaker.User && turn.text.isNotBlank()) {
+                    profile = loadedLexicon.extend(profile, turn.text)
+                }
+            }
+            lexiconProfile = profile
+            if (!plan.blindTest) {
+                val dueChunks = currentDueRecallChunks(reserveExpansionSlot = !loadedLexicon.isEmpty)
+                val expansion = currentExpansionWords(dueChunks, flow.turns)
+                plan = plan.resuming(
+                    prompt = settingsController.settings.value.prompt,
+                    targetChunks = dueChunks,
+                    expansionWords = expansion,
+                    blindTest = false,
+                )
+                val a1 = profile.cefrCounts[com.voca.speaker.domain.CefrLevel.A1] ?: 0
+                val a2 = profile.cefrCounts[com.voca.speaker.domain.CefrLevel.A2] ?: 0
+                val b1 = profile.cefrCounts[com.voca.speaker.domain.CefrLevel.B1] ?: 0
+                val b2 = profile.cefrCounts[com.voca.speaker.domain.CefrLevel.B2] ?: 0
+                DiagLog.log(
+                    "LEX",
+                    "ready entries=${loadedLexicon.entries.size} active=${profile.activeWords.size} " +
+                        "cefr=$a1/$a2/$b1/$b2 awl=${profile.awlCount} level=${profile.currentLevel.label} " +
+                        "due=${dueChunks.size} expand=${expansion.joinToString(",") { it.word }}",
+                )
             }
             segmentController.loadAll()
             restoreActiveSessionIfNeeded()
@@ -232,7 +307,12 @@ class ChatViewModel @JvmOverloads constructor(
             var previous = settingsController.settings.value
             settingsController.settings.drop(1).collect { next ->
                 if (previous.prompt != next.prompt) {
-                    plan = plan.resuming(next.prompt, plan.targetChunks, plan.blindTest)
+                    val expansion = if (plan.blindTest) {
+                        emptyList()
+                    } else {
+                        currentExpansionWords(plan.targetChunks, flow.turns, promptOverride = next.prompt)
+                    }
+                    plan = plan.resuming(next.prompt, plan.targetChunks, expansion, plan.blindTest)
                 }
                 previous = next
             }
@@ -263,7 +343,12 @@ class ChatViewModel @JvmOverloads constructor(
         flow = reduction.state.copy(turns = reduction.state.turns.stampArrival(::nextTurnSeq))
         if ((event is TurnEvent.Transcribed || event is TurnEvent.TextTurn) && flow.turns.size > prevTurnCount) {
             val latestUser = flow.turns.lastOrNull { it.speaker == Speaker.User }
-            if (latestUser != null) recordVocabRecalls(latestUser.text, priorAssistantTurns)
+            if (latestUser != null) {
+                recordVocabRecalls(latestUser.text, priorAssistantTurns)
+                if (!lexicon.isEmpty) {
+                    lexiconProfile = lexicon.extend(lexiconProfile, latestUser.text)
+                }
+            }
         }
         if (event is TurnEvent.TranslationDone && loadingTranslations.remove(event.turnId)) {
             expandedTranslations += event.turnId
@@ -284,8 +369,35 @@ class ChatViewModel @JvmOverloads constructor(
         vocabController.recordRecall(recalled)
     }
 
-    private fun currentDueRecallChunks(): List<VocabCard> =
-        selectRecallChunks(vocabController.vocab.value, startOfLocalDay(System.currentTimeMillis()))
+    /**
+     * 自由对练单场总目标预算为 3：生词本待复习语块优先，本机核心词库就绪时保留 1 个槽位给未激活
+     * i+1 高频词，避免生词本积累较多后扩词通道长期饿死。
+     */
+    private fun currentDueRecallChunks(reserveExpansionSlot: Boolean = !lexicon.isEmpty): List<VocabCard> {
+        val recallLimit = if (reserveExpansionSlot) MaxRecallChunks - 1 else MaxRecallChunks
+        return selectRecallChunks(vocabController.vocab.value, startOfLocalDay(System.currentTimeMillis()), limit = recallLimit)
+    }
+
+    private fun currentExpansionWords(
+        dueChunks: List<VocabCard>,
+        turns: List<Turn>,
+        promptOverride: String? = null,
+    ): List<LexiconEntry> {
+        if (lexicon.isEmpty) return emptyList()
+        val remaining = (MaxRecallChunks - dueChunks.size).coerceAtLeast(0)
+        if (remaining == 0) return emptyList()
+        val prompt = promptOverride ?: settingsController.settings.value.prompt
+        val memory = settingsController.memoryText.value
+        val recentAssistant = turns.filter { it.speaker == Speaker.Echo }.takeLast(8).map { it.text }
+        return lexicon.selectExpansionWords(
+            profile = lexiconProfile,
+            savedVocab = vocabController.vocab.value,
+            recentAssistantTurns = recentAssistant,
+            academicIntent = hasAcademicIntent(prompt, memory),
+            limit = remaining,
+            seed = startOfLocalDay(System.currentTimeMillis()) + segmentSeq,
+        )
+    }
 
     private fun applyEffects(effects: List<TurnEffect>) {
         effects.forEach { effect ->
@@ -437,11 +549,30 @@ class ChatViewModel @JvmOverloads constructor(
             return
         }
         val turnScope = userTurnId ?: echoTurnId
-        val recallBlock = recallPromptBlock(plan.targetChunks, plan.blindTest)
-        val systemPrompt = systemPromptOf(plan.prompt, settingsController.memoryText.value, recallBlock)
+        val recallBlock = if (plan.mode == PracticeMode.Free) {
+            recallPromptBlock(plan.targetChunks, plan.blindTest)
+        } else {
+            modePromptBlock(plan.mode, plan.targetChunks, plan.scriptText)
+        }
+        val memoryText = settingsController.memoryText.value
+        val pendingExpansion = if (plan.blindTest || plan.mode != PracticeMode.Free) {
+            emptyList()
+        } else {
+            plan.expansionWords.filterNot { entry ->
+                entry.word in lexiconProfile.activeWords ||
+                    (entry.isAcademic && entry.word in lexiconProfile.activeAwlFamilies)
+            }
+        }
+        val expansionBlock = expansionPromptBlock(
+            words = pendingExpansion,
+            profile = lexiconProfile,
+            academicIntent = hasAcademicIntent(plan.prompt, memoryText),
+        )
+        val systemPrompt = systemPromptOf(plan.prompt, memoryText, recallBlock, expansionBlock)
         val rawHistory = dialogueHistoryUpTo(flow.turns, userTurnId)
-        val history = if (rawHistory.isEmpty() && plan.blindTest) {
-            listOf(DialogueMessage("user", BlindTestOpeningPrompt))
+        val openingPrompt = modeOpeningPrompt(plan.mode, plan.targetChunks, plan.scriptText)
+        val history = if (rawHistory.isEmpty() && (plan.blindTest || openingPrompt != null)) {
+            listOf(DialogueMessage("user", openingPrompt ?: BlindTestOpeningPrompt))
         } else {
             rawHistory
         }
@@ -506,6 +637,8 @@ class ChatViewModel @JvmOverloads constructor(
             it.copy(
                 turns = projectedTurns, phase = uiPhase, notice = noticeCenter.current.value?.message,
                 sessionName = continuing?.name?.ifBlank { null }, sessionId = continuing?.id,
+                mode = plan.mode,
+                voiceDraft = voiceDraftState,
                 streamingTurnId = streamingId, failedReplyTurnId = flow.failedReplyTurnId,
                 expandedTranslations = expandedTranslations.toSet(),
                 loadingTranslations = loadingTranslations.toSet(),
@@ -532,11 +665,15 @@ class ChatViewModel @JvmOverloads constructor(
                     val pronErr = result.pronunciationNotice?.takeIf { it.isNotBlank() }
                     recordStage(null, "assess", ms, pronErr == null, vendor, if (pronErr == null) null else "pronunciation")
                     if (pronErr != null) showNotice(pronErr)
+                    val rankedVocab = lexicon.rankAnalysisVocab(
+                        result.vocab,
+                        academicIntent = hasAcademicIntent(plan.prompt, settingsController.memoryText.value),
+                    )
                     when (analysisRoute(flow.turns, turnId)) {
-                        AnalysisRoute.Flow -> dispatch(TurnEvent.AnalysisDone(turnId, result.review, result.vocab))
+                        AnalysisRoute.Flow -> dispatch(TurnEvent.AnalysisDone(turnId, result.review, rankedVocab))
                         AnalysisRoute.Store -> {
                             store.saveReview(turnId, result.review)
-                            vocabController.record(result.vocab)
+                            vocabController.record(rankedVocab)
                         }
                     }
                 }
@@ -836,7 +973,10 @@ class ChatViewModel @JvmOverloads constructor(
         flow = flow.copy(phase = TurnPhase.Idle, cancelArmed = false, failedReplyTurnId = null, createdEchoTurnId = null)
         noticeCenter.dismiss()
         project()
-        if (closedTurns.isNotEmpty()) viewModelScope.launch { segmentController.closeAndRecord(ended.toClosure(), closedTurns) }
+        if (closedTurns.isNotEmpty()) {
+            val mode = plan.mode
+            viewModelScope.launch { segmentController.closeAndRecord(ended.toClosure(mode = mode), closedTurns) }
+        }
         return true
     }
 
@@ -865,9 +1005,23 @@ class ChatViewModel @JvmOverloads constructor(
         resumed: SessionRecord? = null,
         targetChunks: List<VocabCard> = currentDueRecallChunks(),
         blindTest: Boolean = false,
+        mode: PracticeMode = resumed?.mode ?: if (blindTest) PracticeMode.BlindRecall else PracticeMode.Free,
+        scriptText: String = "",
     ) {
+        segmentSeq += 1
         recalledInSegment.clear()
-        plan = plan.resuming(settingsController.settings.value.prompt, targetChunks = targetChunks, blindTest = blindTest)
+        draftTranscribeJob = draftTranscribeJob.cancelAndClear()
+        voiceDraftState = null
+        draftPcm16k = ByteArray(0)
+        val expansion = if (blindTest || mode != PracticeMode.Free) emptyList() else currentExpansionWords(targetChunks, turns)
+        plan = plan.resuming(
+            prompt = settingsController.settings.value.prompt,
+            targetChunks = targetChunks,
+            expansionWords = expansion,
+            blindTest = blindTest || mode == PracticeMode.BlindRecall,
+            mode = mode,
+            scriptText = scriptText,
+        )
         continuing = resumed
         savedState[KEY_ACTIVE_SESSION_ID] = resumed?.id
         clearTranslationState()
@@ -907,6 +1061,347 @@ class ChatViewModel @JvmOverloads constructor(
 
     fun leaveSession() { if (continuing != null) rollSegment() }
     fun startNewSession() = rollSegment()
+
+    /** 空舞台横滑切换当前会话玩法（不打断已有轮次）。 */
+    fun selectStageMode(mode: PracticeMode) {
+        if (flow.turns.isNotEmpty()) return
+        plan = plan.copy(mode = mode, blindTest = mode == PracticeMode.BlindRecall)
+        project()
+    }
+
+    /** 按指定训练模式开启新会话（自由对练、语块特训、盲测复习、诊断提炼、雅思迁移、台词半句）。 */
+    fun startSessionWithMode(
+        mode: PracticeMode,
+        selectedChunks: List<VocabCard> = emptyList(),
+        scriptText: String = "",
+    ): Boolean {
+        val needsOpening = modeOpeningPrompt(mode, selectedChunks, scriptText) != null
+        if (needsOpening && (!requireOnline() || !requireReplyReady())) return false
+        val chunks = when {
+            selectedChunks.isNotEmpty() -> selectedChunks
+            mode == PracticeMode.BlindRecall || mode == PracticeMode.ChunkDrill ->
+                selectBlindTestChunks(vocabController.vocab.value, startOfLocalDay(System.currentTimeMillis()))
+            else -> currentDueRecallChunks()
+        }
+        if (!endSegment()) return false
+        resumeJob = resumeJob.cancelAndClear()
+        ledger.begin()
+        resetSegmentState(
+            targetChunks = chunks,
+            blindTest = mode == PracticeMode.BlindRecall,
+            mode = mode,
+            scriptText = scriptText,
+        )
+        if (needsOpening) {
+            dispatch(TurnEvent.RequestOpening)
+        }
+        return true
+    }
+
+    /** B6 转文字草稿：将当前免手持或暂停态录音转写到可编辑草稿卡，不自动发送。 */
+    fun requestTranscribeToDraft() {
+        val userTurnId = (flow.phase as? TurnPhase.Recording)?.userTurnId ?: return
+        retryCaptureJob = retryCaptureJob.cancelAndClear()
+        finishRecordJob = finishRecordJob.cancelAndClear()
+        stopCaptureTimers()
+        val pendingHold = holdJob
+        holdJob = null
+        draftTranscribeJob = draftTranscribeJob.cancelAndClear()
+        draftTranscribeJob = viewModelScope.launch {
+            pendingHold?.join()
+            val levels = recorder.peekLevels()
+            val clip = recorder.finish()
+            val pcm16k = takeUplink()
+            val oggBytes = withContext(container.dispatchers.io) {
+                clip?.path?.let { path ->
+                    val file = File(path)
+                    runCatching { if (file.isFile) file.readBytes() else null }.getOrNull()
+                        .also { runCatching { file.delete() } }?.takeIf { it.isNotEmpty() }
+                }
+            }
+            val silent = pcm16k.isEmpty() || withContext(container.dispatchers.default) {
+                val hasSpeech = vad.hasSpeech(Pcm.bytesToShorts(pcm16k))
+                val loudMs = SpeechGate.longestLoudMs(levels, VoiceRecorder.FRAME_MS.toLong())
+                !hasSpeech && SpeechGate.shouldDrop(loudMs)
+            }
+            if (silent) {
+                settleSilentTurn()
+                return@launch
+            }
+            val durationMs = clip?.durationMs?.takeIf { it > 0L }
+                ?: (pcm16k.size.toLong() * 1000L / (Pcm.UPLINK_RATE * 2))
+            dispatch(TurnEvent.Cancel)
+            if (!requireOnline()) return@launch
+            val transcriber = settingsController.transcriber(turnId = userTurnId) ?: run {
+                showNotice(FillAsrKey)
+                return@launch
+            }
+            val audioPath = withContext(container.dispatchers.io) {
+                playbackController.writeTurnAudio(userTurnId, Pcm.uplinkBytesToDownlink(pcm16k))
+            }
+            draftPcm16k = pcm16k
+            voiceDraftState = VoiceDraftState(
+                turnId = userTurnId,
+                text = "",
+                durationMs = durationMs,
+                audioPath = audioPath,
+                transcribing = true,
+            )
+            project()
+            when (val outcome = transcriber.transcribe(RecordedAudio(pcm16k, oggBytes))) {
+                is TranscribeOutcome.Done -> {
+                    voiceDraftState = voiceDraftState?.copy(text = outcome.text, transcribing = false)
+                    project()
+                }
+                TranscribeOutcome.Empty -> {
+                    voiceDraftState = null
+                    draftPcm16k = ByteArray(0)
+                    showNotice("没有听清，请重说")
+                    project()
+                }
+                is TranscribeOutcome.Failed -> {
+                    voiceDraftState = null
+                    draftPcm16k = ByteArray(0)
+                    showNotice(outcome.notice)
+                    project()
+                }
+            }
+        }
+    }
+
+    fun updateVoiceDraftText(text: String) {
+        val current = voiceDraftState ?: return
+        voiceDraftState = current.copy(text = text)
+        project()
+    }
+
+    fun discardVoiceDraft() {
+        draftTranscribeJob = draftTranscribeJob.cancelAndClear()
+        voiceDraftState = null
+        draftPcm16k = ByteArray(0)
+        project()
+    }
+
+    fun playVoiceDraftPreview() {
+        val draft = voiceDraftState ?: return
+        val path = draft.audioPath ?: return
+        viewModelScope.launch {
+            val pcm = withContext(container.dispatchers.io) {
+                runCatching { File(path).takeIf { it.isFile }?.readBytes() }.getOrNull()
+            }
+            if (pcm != null && pcm.isNotEmpty()) {
+                playbackController.playLocalTurn(draft.turnId, pcm)
+            }
+        }
+    }
+
+    fun sendVoiceDraft() {
+        val draft = voiceDraftState ?: return
+        val clean = draft.text.trim()
+        if (clean.isEmpty() || !requireOnline() || !requireReplyReady()) return
+        val pcm = draftPcm16k
+        voiceDraftState = null
+        draftPcm16k = ByteArray(0)
+        if (pcm.isNotEmpty()) {
+            turnUplinks.put(draft.turnId, pcm)
+        }
+        // 复用主流程：带着原声音频路径与时长发送，保留发音评测能力。
+        flow = flow.copy(phase = TurnPhase.Transcribing(draft.turnId))
+        dispatch(TurnEvent.Transcribed(draft.turnId, clean, draft.audioPath, draft.durationMs))
+    }
+
+    /** 陪练气泡下点击 + 语块芯片，即时收入本机生词库。 */
+    fun quickSaveChunk(word: String, example: String) {
+        val clean = word.trim()
+        if (clean.isEmpty()) return
+        val card = VocabCard(
+            id = "quick-${clean.lowercase()}",
+            word = clean,
+            phonetic = "",
+            meaning = "",
+            example = example.trim(),
+            highlight = clean,
+            repeats = 1,
+        )
+        viewModelScope.launch { vocabController.record(listOf(card)) }
+        showNotice("已收进语块：$clean")
+    }
+
+    /** 完成首装引导，此后冷启动直达空舞台。 */
+    fun completeOnboarding() {
+        settingsController.updateSettings { it.copy(onboardingCompleted = true) }
+    }
+
+    /** E3 盲测：准备最多 3 条待复习语块及对应场景题，支持三阶渐进提示与结算。 */
+    fun openBlindTest(cards: List<VocabCard>? = null): Boolean {
+        val picked = (cards ?: selectBlindTestChunks(
+            vocabController.vocab.value,
+            startOfLocalDay(System.currentTimeMillis()),
+        )).take(MaxRecallChunks)
+        if (picked.isEmpty()) {
+            showNotice("还没有可测试的语块")
+            return false
+        }
+        val items = picked.map { card ->
+            BlindTestItem(
+                card = card,
+                scenario = defaultBlindScenario(card),
+                contextHint = defaultBlindContextHint(card),
+            )
+        }
+        _blindTestState.value = BlindTestState(items = items, currentIndex = 0, loading = false, finished = false)
+        return true
+    }
+
+    fun revealBlindScaffold(step: ScaffoldStep) {
+        _blindTestState.update { state ->
+            val idx = state.currentIndex
+            if (idx !in state.items.indices) return@update state
+            val updated = state.items.toMutableList()
+            val cur = updated[idx]
+            val nextStep = when {
+                cur.revealedStep == null -> step
+                step.ordinal > cur.revealedStep.ordinal -> step
+                else -> cur.revealedStep
+            }
+            updated[idx] = cur.copy(revealedStep = nextStep)
+            state.copy(items = updated)
+        }
+    }
+
+    fun submitBlindAnswer(answer: String) {
+        val clean = answer.trim()
+        if (clean.isEmpty()) return
+        val state = _blindTestState.value
+        val idx = state.currentIndex
+        if (idx !in state.items.indices || state.finished) return
+        val item = state.items[idx]
+        val hit = containsChunk(clean, item.card.word)
+        val outcome = when {
+            hit && item.revealedStep == null -> BlindOutcome.Active
+            hit -> BlindOutcome.Hinted
+            else -> BlindOutcome.Missed
+        }
+        if (outcome == BlindOutcome.Active || outcome == BlindOutcome.Hinted) {
+            val mastery = if (outcome == BlindOutcome.Active) VocabMastery.Mastered else VocabMastery.Prompted
+            vocabController.recordRecall(mapOf(item.card.word to mastery))
+        }
+        val updated = state.items.toMutableList()
+        updated[idx] = item.copy(outcome = outcome)
+        val nextIdx = idx + 1
+        _blindTestState.value = state.copy(
+            items = updated,
+            currentIndex = nextIdx.coerceAtMost(updated.lastIndex),
+            finished = nextIdx >= updated.size,
+        )
+    }
+
+    fun skipBlindItem() {
+        val state = _blindTestState.value
+        val idx = state.currentIndex
+        if (idx !in state.items.indices || state.finished) return
+        val updated = state.items.toMutableList()
+        updated[idx] = updated[idx].copy(outcome = BlindOutcome.Missed)
+        val nextIdx = idx + 1
+        _blindTestState.value = state.copy(
+            items = updated,
+            currentIndex = nextIdx.coerceAtMost(updated.lastIndex),
+            finished = nextIdx >= updated.size,
+        )
+    }
+
+    fun startBlindVoice(): Boolean {
+        if (!settingsController.canTranscribe()) {
+            showNotice(FillAsrKey)
+            return false
+        }
+        if (!requireOnline()) return false
+        playbackController.stopPlayback()
+        dropShadowUplink()
+        val started = recorder.start(
+            getApplication<Application>().cacheDir,
+            onFrame = ::appendShadowUplink,
+            onLevel = ::pushLevel,
+            onInterrupted = { cause ->
+                viewModelScope.launch {
+                    _blindRecording.value = false
+                    stopCaptureTimers()
+                    showNotice(cause.notice)
+                }
+            },
+        )
+        if (!started) {
+            showNotice((recorder.lastFailure ?: CaptureFailure.Busy).notice)
+            return false
+        }
+        startedAt = SystemClock.elapsedRealtime()
+        _elapsedMs.value = 0L
+        startTimer()
+        _blindRecording.value = true
+        return true
+    }
+
+    fun stopBlindVoice(cancelled: Boolean) {
+        _blindRecording.value = false
+        stopCaptureTimers()
+        if (cancelled) {
+            recorder.cancel()
+            dropShadowUplink()
+            return
+        }
+        blindVoiceJob = blindVoiceJob.cancelAndClear()
+        blindVoiceJob = viewModelScope.launch {
+            val levels = recorder.peekLevels()
+            val clip = recorder.finish()
+            val pcm16k = takeShadowUplink()
+            val oggBytes = withContext(container.dispatchers.io) {
+                clip?.path?.let { path ->
+                    val file = File(path)
+                    runCatching { if (file.isFile) file.readBytes() else null }.getOrNull()
+                        .also { runCatching { file.delete() } }?.takeIf { it.isNotEmpty() }
+                }
+            }
+            val silent = pcm16k.isEmpty() || withContext(container.dispatchers.default) {
+                val hasSpeech = vad.hasSpeech(Pcm.bytesToShorts(pcm16k))
+                val loudMs = SpeechGate.longestLoudMs(levels, VoiceRecorder.FRAME_MS.toLong())
+                !hasSpeech && SpeechGate.shouldDrop(loudMs)
+            }
+            if (silent) {
+                showNotice(NoSpeech)
+                return@launch
+            }
+            val transcriber = settingsController.transcriber(turnId = newTurnId("blind")) ?: run {
+                showNotice(FillAsrKey)
+                return@launch
+            }
+            _blindTranscribing.value = true
+            try {
+                when (val outcome = transcriber.transcribe(RecordedAudio(pcm16k, oggBytes))) {
+                    is TranscribeOutcome.Done -> submitBlindAnswer(outcome.text)
+                    TranscribeOutcome.Empty -> showNotice("没有听清，请重说")
+                    is TranscribeOutcome.Failed -> showNotice(outcome.notice)
+                }
+            } finally {
+                _blindTranscribing.value = false
+            }
+        }
+    }
+
+    fun restartBlindTest() {
+        val currentCards = _blindTestState.value.items.map { it.card }.ifEmpty { null }
+        openBlindTest(currentCards)
+    }
+
+    fun closeBlindTest() {
+        blindVoiceJob = blindVoiceJob.cancelAndClear()
+        if (_blindRecording.value) {
+            _blindRecording.value = false
+            stopCaptureTimers()
+            recorder.cancel()
+            dropShadowUplink()
+        }
+        _blindTranscribing.value = false
+    }
 
     /** 从生词库发起语块盲测会话：挑选最多三条待复习语块开新段并由陪练先抛出第一道真实场景。 */
     fun startVocabBlindTest(): Boolean {
@@ -971,7 +1466,7 @@ class ChatViewModel @JvmOverloads constructor(
         val started = recorder.start(
             getApplication<Application>().cacheDir,
             onFrame = ::appendShadowUplink,
-            onLevel = {},
+            onLevel = ::pushLevel,
             onInterrupted = { cause ->
                 viewModelScope.launch {
                     cancelShadowPractice()
@@ -983,12 +1478,16 @@ class ChatViewModel @JvmOverloads constructor(
             showNotice((recorder.lastFailure ?: CaptureFailure.Busy).notice)
             return false
         }
+        startedAt = SystemClock.elapsedRealtime()
+        _elapsedMs.value = 0L
+        startTimer()
         _shadowState.value = ShadowState.Recording(clean)
         return true
     }
 
     fun stopShadowPractice() {
         val recording = _shadowState.value as? ShadowState.Recording ?: return
+        stopCaptureTimers()
         _shadowState.value = ShadowState.Assessing(recording.targetText)
         shadowJob?.cancel()
         shadowJob = viewModelScope.launch {
@@ -1031,6 +1530,7 @@ class ChatViewModel @JvmOverloads constructor(
     fun cancelShadowPractice() {
         shadowJob = shadowJob.cancelAndClear()
         if (_shadowState.value is ShadowState.Recording) {
+            stopCaptureTimers()
             recorder.cancel()
         }
         dropShadowUplink()
@@ -1063,6 +1563,7 @@ class ChatViewModel @JvmOverloads constructor(
     fun refreshHostedAccount() = hostedAccount.refreshAccount()
     fun requestHostedTopup(pack: TopupPack = TopupPack.Standard) = hostedAccount.requestTopup(pack)
     fun consumePendingTopupUrl(url: String) = hostedAccount.consumePendingTopupUrl(url)
+    fun consumeTopupSuccess() = hostedAccount.consumeTopupSuccess()
     fun onHostedForegroundResume() = hostedAccount.onForegroundResume()
     fun redeemHostedCode(code: String) = hostedAccount.redeemCode(code)
     fun toggleHostedEnabled(enabled: Boolean) = hostedAccount.toggleEnabled(enabled)
@@ -1216,3 +1717,24 @@ internal fun analysisRoute(turns: List<Turn>, turnId: String): AnalysisRoute =
 internal const val NoSpeech = "没有听到声音"
 
 internal fun List<Turn>.minusTurn(turnId: String): List<Turn> = filterNot { it.id == turnId }
+
+private fun defaultBlindScenario(card: VocabCard): String {
+    val meaning = card.meaning.trim()
+    val masked = if (card.example.isNotBlank()) {
+        card.example.replace(Regex(Regex.escape(card.word), RegexOption.IGNORE_CASE), "_____")
+    } else ""
+    return when {
+        meaning.isNotEmpty() -> "How would you naturally say “$meaning” in English right now?"
+        masked.isNotEmpty() -> "Complete this sentence naturally: $masked"
+        else -> "Use the target expression naturally in a short sentence about your day."
+    }
+}
+
+private fun defaultBlindContextHint(card: VocabCard): String {
+    val meaning = card.meaning.trim()
+    return when {
+        meaning.isNotEmpty() -> meaning
+        card.register.isNotBlank() -> "常用${card.register}表达"
+        else -> "想想最近对话里遇到的地道搭配"
+    }
+}

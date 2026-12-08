@@ -1,20 +1,16 @@
 package com.voca.speaker.ui.settings
 
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -24,32 +20,30 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.voca.speaker.R
+import androidx.compose.ui.unit.sp
 import com.voca.speaker.data.hosted.TopupPack
 import com.voca.speaker.domain.HostedSettings
 import com.voca.speaker.domain.HostedVoiceCatalog
 import com.voca.speaker.domain.LegalContent
-import com.voca.speaker.ui.component.Pressable
-import com.voca.speaker.ui.component.VocaButton
-import com.voca.speaker.ui.component.VocaButtonStyle
+import com.voca.speaker.ui.component.NightButton
+import com.voca.speaker.ui.component.NightButtonKind
+import com.voca.speaker.ui.component.NightButtonSize
+import com.voca.speaker.ui.component.NightCard
+import com.voca.speaker.ui.component.NightCheck
+import com.voca.speaker.ui.component.NightField
+import com.voca.speaker.ui.component.NightPill
+import com.voca.speaker.ui.component.NightSegmented
 import com.voca.speaker.ui.icon.FluentIcons
 import com.voca.speaker.ui.overlay.OverlayController
 import com.voca.speaker.ui.overlay.VocaModal
+import com.voca.speaker.ui.profile.formatNightCredits
 import com.voca.speaker.ui.theme.Palette
-import com.voca.speaker.ui.theme.Radius
-import com.voca.speaker.ui.theme.Spacing
 import com.voca.speaker.ui.theme.Type
 
 /** 账号与托管额度动作集合：保持 SettingsScreen 参数紧凑，不含手动刷新等冗余入口。 */
@@ -67,572 +61,255 @@ data class HostedActions(
 internal fun hostedBalanceDuration(hosted: HostedSettings): String =
     if (hosted.estimatedMinutes > 0L) "约 ${hosted.estimatedMinutes} 分钟" else ""
 
+private const val ConsentRequiredNotice = "请先勾选用户协议与隐私政策"
+
 /**
- * 顶部账号卡：未登录时收成单行入口不打扰自带密钥用户；登录后直接展示余额、模式切换、
- * 双商品自然衔接的补充额度入口（体验口语 ¥0.90 与标准额度包 ¥10 起）与音色，
- * 不写说明性副标题、「已登录 / 已同步」状态字样，也不提供手动刷新按钮。
+ * 夜光设置页顶部账号卡（F4）：
+ * 已登录显示邮箱、青柠余额、「官方托管 / 自带密钥」两档切换，开启托管时就地展示音色胶囊；
+ * 未登录收成单行入口，点登录走外部路由或内联登录表单。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun HostedCard(
     hosted: HostedSettings,
-    open: Boolean,
     busy: Boolean,
     otpCooldownSec: Int,
     isOnline: Boolean,
-    trialTopupAvailable: Boolean,
-    onToggleOpen: () -> Unit,
     actions: HostedActions,
     overlay: OverlayController?,
+    onOpenLogin: (() -> Unit)? = null,
+    onOpenTopup: (() -> Unit)? = null,
     onNotice: ((String) -> Unit)? = null,
 ) {
-    SettingsCard {
+    var inlineSignInOpen by rememberSaveable(hosted.signedIn) { mutableStateOf(false) }
+
+    NightCard(modifier = Modifier.fillMaxWidth()) {
         if (!hosted.signedIn) {
-            Pressable(modifier = Modifier.fillMaxWidth(), onClick = onToggleOpen) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(ConfigRowHeight)
-                        .padding(horizontal = CardInset),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "Voca 账号",
-                        style = Type.uiStrong,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(Spacing.block))
-                    Text(
-                        text = if (!isOnline) "离线" else "登录",
-                        style = if (!isOnline) Type.captionDanger else Type.captionClay,
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Icon(
-                        imageVector = if (open) FluentIcons.ChevUp else FluentIcons.ChevDown,
-                        contentDescription = null,
-                        modifier = Modifier.size(12.dp),
-                        tint = if (open) Palette.clayDeep else Palette.ink4,
-                    )
-                }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Voca 账号",
+                    style = Type.uiStrong.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                NightButton(
+                    label = if (!isOnline) "离线" else "登录",
+                    onClick = {
+                        if (onOpenLogin != null) {
+                            onOpenLogin()
+                        } else {
+                            inlineSignInOpen = !inlineSignInOpen
+                        }
+                    },
+                    kind = NightButtonKind.Primary,
+                    size = NightButtonSize.M,
+                    enabled = isOnline && !busy,
+                )
             }
-            if (open) {
-                HostedSignInForm(
-                    hosted = hosted,
+            if (inlineSignInOpen && onOpenLogin == null) {
+                Spacer(Modifier.height(14.dp))
+                InlineHostedSignIn(
+                    initialEmail = hosted.email,
                     busy = busy,
                     otpCooldownSec = otpCooldownSec,
+                    isOnline = isOnline,
                     actions = actions,
                     overlay = overlay,
                     onNotice = onNotice,
                 )
             }
         } else {
-            HostedSignedInDetail(
-                hosted = hosted,
-                busy = busy,
-                isOnline = isOnline,
-                trialTopupAvailable = trialTopupAvailable,
-                actions = actions,
-                onRequestRedeem = {
-                    overlay?.show(
-                        VocaModal.TextEditor(
-                            title = "兑换码",
-                            initialText = "",
-                            placeholder = "输入兑换码",
-                            singleLine = true,
-                            confirmLabel = "兑换",
-                            onConfirm = { code -> actions.onRedeem(code.trim()) },
-                        ),
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = hosted.email.ifBlank { "Voca 账号" },
+                        style = Type.uiStrong.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
-                },
-                onRequestDelete = {
-                    val body = buildString {
-                        if (hosted.email.isNotBlank()) {
-                            append(hosted.email)
-                            append('\n')
-                        }
-                        append("删除后剩余 ${hosted.credits} Credits 清零且不可恢复，本机对话与生词保留。")
-                    }
-                    overlay?.let { controller ->
-                        controller.show(
-                            VocaModal.Confirm(
-                                title = "删除账号",
-                                body = body,
-                                confirmLabel = "删除",
-                                destructive = true,
-                                busy = busy,
-                                onConfirm = {
-                                    controller.dismiss()
-                                    actions.onDeleteAccount()
-                                },
-                            ),
+                    if (!isOnline) {
+                        Text(
+                            text = "离线",
+                            style = Type.nightLabel.copy(color = Palette.danger),
+                            maxLines = 1,
                         )
                     }
-                },
-            )
+                    Text(
+                        text = formatNightCredits(hosted.credits),
+                        style = Type.uiStrong.copy(
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Palette.lime,
+                        ),
+                        maxLines = 1,
+                        modifier = if (onOpenTopup != null) {
+                            Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                role = Role.Button,
+                                onClick = onOpenTopup,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    )
+                }
+
+                NightSegmented(
+                    leftLabel = "官方托管",
+                    rightLabel = "自带密钥",
+                    leftSelected = hosted.enabled,
+                    onSelectLeft = { if (!busy && !hosted.enabled) actions.onToggleEnabled(true) },
+                    onSelectRight = { if (!busy && hosted.enabled) actions.onToggleEnabled(false) },
+                )
+
+                if (hosted.enabled) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "音色",
+                            style = Type.sectionLabel,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            HostedVoiceCatalog.voices.forEach { voice ->
+                                val selected = voice.id == hosted.resolvedVoice
+                                NightPill(
+                                    label = voice.name,
+                                    height = 34.dp,
+                                    horizontalPadding = 12.dp,
+                                    fill = if (selected) Palette.lime else Palette.s2,
+                                    contentColor = if (selected) Palette.bg else Palette.text2,
+                                    borderColor = if (selected) null else Palette.strokeSoft,
+                                    icon = if (selected) FluentIcons.Check else null,
+                                    iconSize = 14.dp,
+                                    onClick = { if (!busy) actions.onSelectVoice(voice.id) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
-private val ConsentCheckboxShape = RoundedCornerShape(5.dp)
-private const val ConsentRequiredNotice = "请先勾选用户协议与隐私政策"
-
 @Composable
-private fun HostedSignInForm(
-    hosted: HostedSettings,
+private fun InlineHostedSignIn(
+    initialEmail: String,
     busy: Boolean,
     otpCooldownSec: Int,
+    isOnline: Boolean,
     actions: HostedActions,
-    overlay: OverlayController? = null,
-    onNotice: ((String) -> Unit)? = null,
+    overlay: OverlayController?,
+    onNotice: ((String) -> Unit)?,
 ) {
-    var email by remember(hosted.email) { mutableStateOf(hosted.email) }
+    var email by remember(initialEmail) { mutableStateOf(initialEmail) }
     var code by remember { mutableStateOf("") }
     var agreed by rememberSaveable { mutableStateOf(false) }
-    FormBody {
-        EditField("邮箱", email) { email = it }
-        EditField("验证码", code) { code = it }
-        ConsentRow(
-            agreed = agreed,
-            enabled = !busy,
-            onToggle = { agreed = !agreed },
-            onOpenAgreement = {
-                overlay?.show(
-                    VocaModal.Document(
-                        title = LegalContent.UserAgreementTitle,
-                        body = LegalContent.UserAgreementBody,
-                    ),
-                )
-            },
-            onOpenPrivacy = {
-                overlay?.show(
-                    VocaModal.Document(
-                        title = LegalContent.PrivacyPolicyTitle,
-                        body = LegalContent.PrivacyPolicyBody,
-                    ),
-                )
-            },
+    var emailFocused by remember { mutableStateOf(false) }
+    var codeFocused by remember { mutableStateOf(false) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        NightField(
+            value = email,
+            onValueChange = { email = it },
+            placeholder = "邮箱",
+            leadingIcon = FluentIcons.Mail,
+            focused = emailFocused,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+            modifier = Modifier.onFocusChanged { emailFocused = it.hasFocus },
+        )
+        NightField(
+            value = code,
+            onValueChange = { code = it.filter(Char::isDigit).take(6) },
+            placeholder = "验证码",
+            leadingIcon = FluentIcons.Key,
+            focused = codeFocused,
+            monospace = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.onFocusChanged { codeFocused = it.hasFocus },
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            VocaButton(
+            NightCheck(checked = agreed, onToggle = { agreed = !agreed })
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("同意 ", style = Type.nightBody.copy(fontSize = 13.sp, color = Palette.text3))
+                Text(
+                    text = LegalContent.UserAgreementTitle,
+                    style = Type.nightBody.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Palette.lime),
+                    modifier = Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        role = Role.Button,
+                        onClick = {
+                            overlay?.show(
+                                VocaModal.Document(
+                                    title = LegalContent.UserAgreementTitle,
+                                    body = LegalContent.UserAgreementBody,
+                                ),
+                            )
+                        },
+                    ),
+                )
+                Text(" 与 ", style = Type.nightBody.copy(fontSize = 13.sp, color = Palette.text3))
+                Text(
+                    text = LegalContent.PrivacyPolicyTitle,
+                    style = Type.nightBody.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Palette.lime),
+                    modifier = Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        role = Role.Button,
+                        onClick = {
+                            overlay?.show(
+                                VocaModal.Document(
+                                    title = LegalContent.PrivacyPolicyTitle,
+                                    body = LegalContent.PrivacyPolicyBody,
+                                ),
+                            )
+                        },
+                    ),
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            NightButton(
                 label = if (otpCooldownSec > 0) "${otpCooldownSec}s" else "发送验证码",
                 onClick = {
-                    if (!agreed) {
-                        onNotice?.invoke(ConsentRequiredNotice)
-                    } else {
-                        actions.onSendOtp(email)
-                    }
+                    if (!agreed) onNotice?.invoke(ConsentRequiredNotice) else actions.onSendOtp(email)
                 },
-                modifier = Modifier
-                    .weight(1f)
-                    .height(OptionRowHeight),
-                style = VocaButtonStyle.Secondary,
-                enabled = otpCooldownSec <= 0,
-                busy = busy,
-            )
-            VocaButton(
-                label = "登录",
-                onClick = {
-                    if (!agreed) {
-                        onNotice?.invoke(ConsentRequiredNotice)
-                    } else {
-                        actions.onVerifyOtp(email, code)
-                    }
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .height(OptionRowHeight),
-                style = VocaButtonStyle.Primary,
-                busy = busy,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ConsentRow(
-    agreed: Boolean,
-    enabled: Boolean,
-    onToggle: () -> Unit,
-    onOpenAgreement: () -> Unit,
-    onOpenPrivacy: () -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Pressable(
-            modifier = Modifier.semantics(mergeDescendants = true) {
-                role = Role.Checkbox
-                toggleableState = if (agreed) ToggleableState.On else ToggleableState.Off
-            },
-            shape = RoundedCornerShape(Radius.chip),
-            enabled = enabled,
-            contentDescription = LegalContent.ConsentCheckboxLabel,
-            contentAlignment = Alignment.CenterStart,
-            onClick = onToggle,
-        ) {
-            Row(
-                modifier = Modifier.padding(top = 7.dp, bottom = 7.dp, end = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ConsentCheckBox(checked = agreed)
-                Spacer(Modifier.width(8.dp))
-                Text(text = "我已阅读并同意", style = Type.captionInk3, maxLines = 1)
-            }
-        }
-        ConsentLink(label = LegalContent.UserAgreementTitle, onClick = onOpenAgreement)
-        Text(text = "与", style = Type.captionInk3, maxLines = 1)
-        ConsentLink(label = LegalContent.PrivacyPolicyTitle, onClick = onOpenPrivacy)
-    }
-}
-
-@Composable
-private fun ConsentLink(
-    label: String,
-    onClick: () -> Unit,
-) {
-    Pressable(
-        modifier = Modifier.semantics { role = Role.Button },
-        shape = RoundedCornerShape(Radius.chip),
-        onClick = onClick,
-    ) {
-        Text(
-            text = label,
-            style = Type.captionClay,
-            maxLines = 1,
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 7.dp),
-        )
-    }
-}
-
-@Composable
-private fun ConsentCheckBox(checked: Boolean) {
-    Box(
-        modifier = Modifier
-            .size(18.dp)
-            .clip(ConsentCheckboxShape)
-            .then(
-                if (checked) {
-                    Modifier.background(Palette.clay)
-                } else {
-                    Modifier.border(1.dp, Palette.hairStrong, ConsentCheckboxShape)
-                },
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (checked) {
-            Icon(
-                imageVector = FluentIcons.CheckMark,
-                contentDescription = null,
-                tint = Palette.card,
-                modifier = Modifier.size(12.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun HostedSignedInDetail(
-    hosted: HostedSettings,
-    busy: Boolean,
-    isOnline: Boolean,
-    trialTopupAvailable: Boolean,
-    actions: HostedActions,
-    onRequestRedeem: () -> Unit,
-    onRequestDelete: () -> Unit,
-) {
-    val duration = hostedBalanceDuration(hosted)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = CardInset, vertical = 14.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            Text(
-                text = "${hosted.credits} Credits",
-                style = Type.monoBalance,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                kind = NightButtonKind.Secondary,
+                size = NightButtonSize.M,
+                enabled = !busy && isOnline && otpCooldownSec <= 0,
                 modifier = Modifier.weight(1f),
             )
-            if (!isOnline) {
-                Spacer(Modifier.width(8.dp))
-                Text("离线", style = Type.captionDanger)
-            } else if (duration.isNotEmpty()) {
-                Spacer(Modifier.width(8.dp))
-                Text(duration, style = Type.clockInk4)
-            }
-        }
-        if (hosted.email.isNotBlank()) {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = hosted.email,
-                style = Type.clockInk4,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.height(12.dp))
-        ServiceModeToggle(
-            hostedEnabled = hosted.enabled,
-            enabled = !busy,
-            onSelect = actions.onToggleEnabled,
-        )
-    }
-
-    CardDivider()
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = CardInset, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("补充额度", style = Type.captionInk3)
-            Spacer(Modifier.width(8.dp))
-            Image(
-                painter = painterResource(R.drawable.ic_alipay_aipay),
-                contentDescription = "支付宝 AI 付",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.height(14.dp),
-            )
-            Spacer(Modifier.weight(1f))
-            Pressable(
-                modifier = Modifier.semantics { role = Role.Button },
-                shape = RoundedCornerShape(Radius.chip),
-                pressing = Palette.clayTint,
-                enabled = !busy,
-                onClick = onRequestRedeem,
-            ) {
-                Text(
-                    text = "兑换码",
-                    style = Type.captionClay,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                )
-            }
-        }
-        if (trialTopupAvailable) {
-            TopupTierRow(
-                title = "体验口语",
-                creditsText = "150 Credits · 约 13 分钟",
-                priceText = "¥0.90",
-                featured = true,
-                enabled = !busy,
-                onClick = { actions.onTopup(TopupPack.Trial) },
-            )
-        }
-        TopupTierRow(
-            title = "标准额度包",
-            creditsText = "1,000 / 3,000 / 10,000 Credits",
-            priceText = "¥10 起",
-            featured = false,
-            enabled = !busy,
-            onClick = { actions.onTopup(TopupPack.Standard) },
-        )
-    }
-
-    CardDivider()
-
-    PickerRow(
-        label = "音色",
-        value = HostedVoiceCatalog.displayName(hosted.resolvedVoice),
-        spec = hostedVoiceMenu(hosted.resolvedVoice),
-        startPadding = CardInset,
-        onPick = actions.onSelectVoice,
-    )
-
-    CardDivider()
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(44.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Pressable(
-            modifier = Modifier
-                .weight(1f)
-                .semantics { role = Role.Button },
-            enabled = !busy,
-            onClick = actions.onLogout,
-        ) {
-            Box(Modifier.fillMaxWidth().height(44.dp), contentAlignment = Alignment.Center) {
-                Text("退出", style = Type.captionInk2)
-            }
-        }
-        Box(
-            modifier = Modifier
-                .width(1.dp)
-                .height(18.dp)
-                .background(Palette.hairSoft),
-        )
-        Pressable(
-            modifier = Modifier
-                .weight(1f)
-                .semantics { role = Role.Button },
-            enabled = !busy,
-            onClick = onRequestDelete,
-        ) {
-            Box(Modifier.fillMaxWidth().height(44.dp), contentAlignment = Alignment.Center) {
-                Text("删除账号", style = Type.captionDanger)
-            }
-        }
-    }
-}
-
-/** 二选一模式槽：直接切换官方托管与自带密钥，避免整行大按钮割裂账号卡片结构。 */
-@Composable
-private fun ServiceModeToggle(
-    hostedEnabled: Boolean,
-    enabled: Boolean,
-    onSelect: (Boolean) -> Unit,
-) {
-    val trackShape = RoundedCornerShape(Radius.drawerRow)
-    val thumbShape = RoundedCornerShape(Radius.chip)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(36.dp)
-            .clip(trackShape)
-            .background(Palette.tint)
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        ModeOption(
-            label = "官方托管",
-            active = hostedEnabled,
-            enabled = enabled,
-            shape = thumbShape,
-            modifier = Modifier.weight(1f),
-            onClick = { if (!hostedEnabled) onSelect(true) },
-        )
-        ModeOption(
-            label = "自带密钥",
-            active = !hostedEnabled,
-            enabled = enabled,
-            shape = thumbShape,
-            modifier = Modifier.weight(1f),
-            onClick = { if (hostedEnabled) onSelect(false) },
-        )
-    }
-}
-
-@Composable
-private fun ModeOption(
-    label: String,
-    active: Boolean,
-    enabled: Boolean,
-    shape: RoundedCornerShape,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    Pressable(
-        modifier = modifier.semantics {
-            role = Role.Tab
-            selected = active
-        },
-        shape = shape,
-        resting = if (active) Palette.card else Color.Transparent,
-        pressing = if (active) Palette.card else Palette.hairSoft,
-        enabled = enabled,
-        onClick = onClick,
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(30.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = label,
-                style = if (active) Type.captionInk2 else Type.captionInk4,
-                maxLines = 1,
+            NightButton(
+                label = "登录",
+                onClick = {
+                    if (!agreed) onNotice?.invoke(ConsentRequiredNotice) else actions.onVerifyOtp(email, code)
+                },
+                kind = NightButtonKind.Primary,
+                size = NightButtonSize.M,
+                enabled = !busy && isOnline,
+                modifier = Modifier.weight(1f),
             )
         }
     }
-}
-
-/** 补充额度行：将体验档与标准多档自然排成统一商品行，点击直达对应支付宝收银台。 */
-@Composable
-private fun TopupTierRow(
-    title: String,
-    creditsText: String,
-    priceText: String,
-    featured: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    val shape = RoundedCornerShape(Radius.control)
-    val bg = if (featured) Palette.clayTint else Palette.paper
-    val pressing = if (featured) Palette.clayTintPressed else Palette.tint
-    val stroke = if (featured) Palette.clay else Palette.hairStrong
-    Pressable(
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, stroke, shape)
-            .semantics { role = Role.Button },
-        shape = shape,
-        resting = bg,
-        pressing = pressing,
-        enabled = enabled,
-        onClick = onClick,
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Spacing.block, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = Type.uiStrong,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = creditsText,
-                    style = if (featured) Type.clockClay else Type.clockInk4,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Spacer(Modifier.width(Spacing.block))
-            Text(
-                text = priceText,
-                style = if (featured) Type.uiStrongClay else Type.uiStrong,
-                maxLines = 1,
-            )
-            Spacer(Modifier.width(4.dp))
-            Icon(
-                imageVector = FluentIcons.ChevRight,
-                contentDescription = null,
-                modifier = Modifier.size(12.dp),
-                tint = if (featured) Palette.clayDeep else Palette.ink4,
-            )
-        }
-    }
-}
-
-@Composable
-private fun CardDivider() {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = CardInset)
-            .height(1.dp)
-            .background(Palette.hairSoft),
-    )
 }

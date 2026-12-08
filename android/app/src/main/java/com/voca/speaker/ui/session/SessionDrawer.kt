@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -32,9 +35,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,19 +55,24 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -71,12 +82,25 @@ import androidx.compose.ui.window.PopupProperties
 import com.voca.speaker.data.SessionGroup
 import com.voca.speaker.data.SessionRecord
 import com.voca.speaker.data.groupedByDay
+import com.voca.speaker.domain.PracticeMode
+import com.voca.speaker.domain.VocabCard
 import com.voca.speaker.ui.component.FloatingPanel
 import com.voca.speaker.ui.component.FloatingShadowInset
-import com.voca.speaker.ui.component.VocaAnchorPositionProvider
-import com.voca.speaker.ui.component.VocaIconButton
-import com.voca.speaker.ui.component.VocaTextField
+import com.voca.speaker.ui.component.NightButton
+import com.voca.speaker.ui.component.NightButtonKind
+import com.voca.speaker.ui.component.NightButtonSize
+import com.voca.speaker.ui.component.NightCheck
+import com.voca.speaker.ui.component.NightField
+import com.voca.speaker.ui.component.NightIconButton
+import com.voca.speaker.ui.component.NightIconButtonKind
+import com.voca.speaker.ui.component.NightPill
+import com.voca.speaker.ui.component.NightSheetHeader
+import com.voca.speaker.ui.component.NightStatChip
 import com.voca.speaker.ui.component.Pressable
+import com.voca.speaker.ui.component.VocaAnchorPositionProvider
+import com.voca.speaker.ui.component.VocaTextField
+import com.voca.speaker.ui.component.nightScoreColor
+import com.voca.speaker.ui.component.practiceModeVisual
 import com.voca.speaker.ui.icon.FluentIcons
 import com.voca.speaker.ui.overlay.OverlayController
 import com.voca.speaker.ui.overlay.VocaModal
@@ -85,6 +109,7 @@ import com.voca.speaker.ui.theme.Radius
 import com.voca.speaker.ui.theme.Spacing
 import com.voca.speaker.ui.theme.Type
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -92,9 +117,17 @@ import kotlinx.coroutines.launch
 /** 会话没写过名字时界面上那句占位。 */
 private const val UntitledSession = "本次会话"
 
-/** 菜单里那行字：十三号中等字重的墨色，删除那行换危险色。 */
-private val MenuLabel = Type.uiStrong.copy(fontSize = 13.sp, lineHeight = 19.sp)
+/** 菜单里那行字：十三号中等字重亮白，删除那行换危险色。 */
+private val MenuLabel = Type.uiStrong.copy(fontSize = 13.sp, lineHeight = 19.sp, color = Palette.text1)
 private val MenuLabelDanger = MenuLabel.copy(color = Palette.danger)
+
+/** 语块特训在生词库尚空时提供的四条默认高频口语语块（对应夜光 C6 设计稿）。 */
+private val DefaultDrillChunks: List<VocabCard> = listOf(
+    VocabCard("seed-snowed-under", "snowed under", "", "忙得不可开交", "", "snowed under", 0),
+    VocabCard("seed-get-a-chance-to", "get a chance to", "", "有机会做某事", "", "get a chance to", 0),
+    VocabCard("seed-up-to-my-ears", "up to my ears", "", "深陷其中、忙不过来", "", "up to my ears", 0),
+    VocabCard("seed-a-lot-to-do-with", "it has a lot to do with", "", "与……大有关系", "", "it has a lot to do with", 0),
+)
 
 /** 会话行菜单的三项去向与退场；退场走浮层外的点击与返回键。 */
 private class SessionMenuActions(
@@ -105,9 +138,8 @@ private class SessionMenuActions(
 )
 
 /**
- * 抽屉照「侧边抽屉交互原型」取：右侧一枚检索，下面一条新建会话的白胶囊，
- * 再往下按今天、7天内、更早摊开会话，右下角只剩设置页。
- * 主卡片右推一个抽屉宽、等比缩到 0.94、圆角跟着进度长到 32 并垫一层暖影，白蒙层压到六成。
+ * 抽屉几何常数：右侧检索、新建会话、按天摊开的会话、底栏设置与连续天数。
+ * 主卡片右推一个抽屉宽、等比缩到 0.94、圆角跟着进度长到 32，黑蒙层压到六成。
  */
 object SessionDrawerSpec {
     val WidthRatio = 0.82f
@@ -122,17 +154,18 @@ object SessionDrawerSpec {
     val NewGlyph = 24.dp
 
     val RowHeight = 44.dp
+    val NightRowHeight = 56.dp
 
-    /** 行尾那枚更多图标：十六的图形，离行尾十像素，只出现在正在看的那一行。 */
+    /** 行尾那枚更多图标：十六的图形，只出现在正在看的那一行。 */
     val MoreGlyph = 16.dp
 
-    /** 会话行菜单的宽度与行高，取自画板 12b。 */
+    /** 会话行菜单的宽度与行高。 */
     val MenuWidth = 232.dp
     val MenuRowHeight = 44.dp
     val MenuGlyph = 16.dp
     val MenuRuleWidth = 200.dp
 
-    /** 选择态的勾选框与批量条，尺寸取自画板 12c。 */
+    /** 选择态的勾选框与批量条。 */
     val CheckBox = 18.dp
     val CheckBoxRadius = 5.dp
     val CheckGlyph = 12.dp
@@ -144,8 +177,8 @@ object SessionDrawerSpec {
     /** 底栏那条录音带不让位：从它上面起手的横滑不算拉开抽屉，免得与长按录音抢。 */
     val SwipeGuardBottom = 96.dp
     val HeaderHeight = 44.dp
-    val HeaderGap = 8.dp
-    val ListGap = 14.dp
+    val HeaderGap = 12.dp
+    val ListGap = 12.dp
     val DockPadding = 12.dp
 
     val VelocityThreshold = 250.dp
@@ -159,8 +192,6 @@ object SessionDrawerSpec {
 
     /**
      * 卡片圆角只跟进度走：前半程零到二十六，后半程二十六到三十二。
-     * 中间帧落在二十六，与画板 02 同一档；直接把三十二按进度摊开的话中间帧只有十六，
-     * 那是生词卡的档位，推到一半的这张纸看着还不像一张卡。
      */
     fun cardRadius(progress: Float): Dp {
         val p = progress.coerceIn(0f, 1f)
@@ -243,7 +274,7 @@ fun rememberDrawerState(): DrawerState {
 }
 
 /**
- * 抽屉外壳：抽屉垫在底层，主卡片带着白蒙层向右推，露出左边这一条。
+ * 抽屉外壳：抽屉垫在底层，主卡片带着暗蒙层向右推，露出左边这一条。
  * 往右拉出来与往左推回去是同一段手势，卡片与抽屉上都算数；点卡片、按返回键也能收起。
  */
 @Composable
@@ -267,16 +298,13 @@ fun DrawerScaffold(
         val shown = remember(state) { derivedStateOf { state.fraction.floatValue > 0f } }
 
         // 手势层挂在没被变换的这一层上，抽屉与卡片都是它的孩子：指针坐标因此就是屏幕坐标。
-        // 挂在卡片自己身上时，坐标要过一遍那一层的位移与缩放，拖得越快卡片跟得越少，
-        // 手指与卡片互相拖，手感就是推不动、一碰就弹回去。手指走出一段横滑之前这一层不收事件。
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .background(Palette.bg)
                 .clipToBounds()
                 .pointerInput(controls, guardPx, heightPx) {
                     awaitEachGesture {
-                        // 必须先取到按下再判状态：循环体返回后 awaitEachGesture 会去等所有手指抬起，
-                        // 抽屉收起时没有手指，这一步立即返回，整段就成了主线程上不释放的死转。
                         val down = awaitFirstDown(requireUnconsumed = false)
                         // 底栏那条带子归录音，从它上面起手不拉抽屉。
                         if (down.position.y > heightPx - guardPx) return@awaitEachGesture
@@ -286,7 +314,6 @@ fun DrawerScaffold(
                             down = down,
                             canDragLeft = controls.state.current > 0.001f,
                         ) { dx ->
-                            // 真正拖起来的那一刻才掐动画：点一下不该把还在走的那一段停死。
                             if (!anchored) {
                                 origin = controls.state.current
                                 anchored = true
@@ -297,8 +324,6 @@ fun DrawerScaffold(
                     }
                 },
         ) {
-            // 抽屉垫在最底下，收起时整个藏在卡片身后；推开时与卡片同一个位移，
-            // 并从卡片收到的同一档倍数放大回 1，露出来的那一条永远正好是卡片右侧让出的宽度。
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
@@ -316,9 +341,6 @@ fun DrawerScaffold(
                 drawer()
             }
 
-            // 主卡片：右移一个抽屉宽，等比缩到 0.94，圆角与暖影随进度长出来，白蒙层压到六成。
-            // 纸底写在图层里面：写在图层外面就是一块不动的整屏纸，把抽屉整个盖掉；
-            // 写在里面则跟着缩放与位移一起走，抽屉什么时候也不会从卡片里透出来。
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -335,7 +357,7 @@ fun DrawerScaffold(
                         spotShadowColor = Palette.shade
                         ambientShadowColor = Palette.shade
                     }
-                    .background(Palette.paper),
+                    .background(Palette.bg),
             ) {
                 content()
                 if (shown.value) {
@@ -344,9 +366,8 @@ fun DrawerScaffold(
                             .fillMaxSize()
                             .drawBehind {
                                 val alpha = SessionDrawerSpec.VeilAlpha * state.fraction.floatValue
-                                if (alpha > 0f) drawRect(Palette.card.copy(alpha = alpha))
+                                if (alpha > 0f) drawRect(Color.Black.copy(alpha = alpha))
                             }
-                            // 抽屉开着时卡片整块让位：点一下收起，卡片里的按钮不再被按到。
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
@@ -375,12 +396,6 @@ private class DrawerControls(
     }
 }
 
-/**
- * 一段横滑：判定成横滑之后把位移喂给进度，抬手按速度与行程落档。
- * 竖向上先破的那一下属于列表滚动；抽屉收起时往左推也没有东西可推，两种都当没发生。
- * 抬手那一帧的新坐标也照算——手指快的时候中间一个移动事件都没有，位置只在抬手时换过，
- * 少算这一帧，快甩就会像什么都没发生。
- */
 private suspend fun AwaitPointerEventScope.trackHorizontal(
     down: PointerInputChange,
     canDragLeft: Boolean,
@@ -420,8 +435,8 @@ private suspend fun AwaitPointerEventScope.trackHorizontal(
 }
 
 /**
- * 抽屉正文：右侧检索、新建会话、按天摊开的会话，右下角设置页。
- * 正在看的那条垫陶土浅底；长按可呼出重命名与删除操作菜单。
+ * C5 · 会话记录抽屉：#0F0F14 面板叠左上角紫光微晕、24sp 标题 + 搜索钮、
+ * 全宽青柠「新会话」钮、按天分组的玩法色块行与均分读数、底栏设置与连续天数芯片。
  */
 @Composable
 fun SessionDrawer(
@@ -435,6 +450,8 @@ fun SessionDrawer(
     onRename: (String, String) -> Unit = { _, _ -> },
     onDeleteMany: (List<String>) -> Unit = {},
     overlay: OverlayController? = null,
+    streakDays: Int = 0,
+    onOpenProfile: (() -> Unit)? = null,
 ) {
     var query by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
@@ -443,13 +460,11 @@ fun SessionDrawer(
     var selected by remember { mutableStateOf(emptySet<String>()) }
     val focus = remember { FocusRequester() }
 
-    // 选择态先于抽屉收：返回键与取消都只退选择，抽屉还停在原处。
     BackHandler(enabled = selecting) {
         selecting = false
         selected = emptySet()
     }
 
-    // 抽屉收起时检索跟着退场，下次拉开不会带着上一条关键字。
     LaunchedEffect(open) {
         if (!open) {
             searching = false
@@ -462,14 +477,33 @@ fun SessionDrawer(
     LaunchedEffect(searching) { if (searching) focus.requestFocus() }
 
     val model = remember(sessions, viewingId, query) { sessionDrawerModel(sessions, viewingId, query) }
+    val panelShape = RoundedCornerShape(topEnd = 32.dp, bottomEnd = 32.dp)
 
     Column(
         modifier = Modifier
             .fillMaxHeight()
-            .background(Palette.paper)
+            .clip(panelShape)
+            .background(Palette.bg)
+            .border(1.dp, Palette.strokeSubtle, panelShape)
+            .drawBehind {
+                val glowRadius = 240.dp.toPx()
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Palette.violet.copy(alpha = 0.30f),
+                            Palette.violet.copy(alpha = 0.10f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(0f, 0f),
+                        radius = glowRadius,
+                    ),
+                    radius = glowRadius,
+                    center = Offset(0f, 0f),
+                )
+            }
             .windowInsetsPadding(WindowInsets.statusBars)
             .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
-            .padding(horizontal = Spacing.drawer),
+            .padding(horizontal = Spacing.drawer, vertical = 12.dp),
     ) {
         if (selecting) {
             Row(
@@ -478,17 +512,21 @@ fun SessionDrawer(
                     .height(SessionDrawerSpec.HeaderHeight),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("选择会话", style = Type.display, modifier = Modifier.weight(1f))
+                Text(
+                    text = "选择会话",
+                    style = Type.nightHeading.copy(fontSize = 22.sp),
+                    modifier = Modifier.weight(1f),
+                )
                 Text(
                     text = "取消",
-                    style = Type.uiStrongInk2,
+                    style = Type.uiStrong.copy(color = Palette.text2),
                     modifier = Modifier
                         .clip(RoundedCornerShape(Radius.chip))
                         .clickable {
                             selecting = false
                             selected = emptySet()
                         }
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
                 )
             }
         } else if (searching) {
@@ -508,28 +546,39 @@ fun SessionDrawer(
                     .height(SessionDrawerSpec.HeaderHeight),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("会话", style = Type.display, modifier = Modifier.weight(1f))
-                VocaIconButton(
+                Text(
+                    text = "会话",
+                    style = Type.nightHeading.copy(fontSize = 24.sp, lineHeight = 30.sp),
+                    modifier = Modifier.weight(1f),
+                )
+                NightIconButton(
                     icon = FluentIcons.Search,
                     contentDescription = "搜索会话",
+                    kind = NightIconButtonKind.Surface,
+                    size = 40.dp,
+                    iconSize = 20.dp,
                     onClick = { searching = true },
-                    size = SessionDrawerSpec.SearchButton,
-                    iconSize = SessionDrawerSpec.SearchIcon,
-                    tint = Palette.ink2,
                 )
             }
         }
 
         if (!selecting) {
             Spacer(Modifier.height(SessionDrawerSpec.HeaderGap))
-            NewSessionPill(onNewSession)
+            NightButton(
+                label = "新会话",
+                onClick = onNewSession,
+                kind = NightButtonKind.Primary,
+                size = NightButtonSize.M,
+                icon = FluentIcons.Add,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
         Spacer(Modifier.height(SessionDrawerSpec.ListGap))
 
         if (model.groups.isEmpty()) {
             Text(
                 text = if (query.isBlank()) "还没有会话" else "没有匹配的会话",
-                style = Type.captionInk4,
+                style = Type.nightLabel.copy(color = Palette.text4),
                 modifier = Modifier.padding(start = 4.dp, top = 12.dp),
             )
             Spacer(Modifier.weight(1f))
@@ -538,6 +587,7 @@ fun SessionDrawer(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 model.groups.forEach { group ->
                     item(key = "group-${group.label}", contentType = "group") { GroupLabel(group) }
@@ -588,7 +638,6 @@ fun SessionDrawer(
                                 }
                             },
                             onLongClick = { if (!selecting) activeRecord = record },
-                            onMore = { if (!selecting) activeRecord = record },
                         )
                     }
                 }
@@ -612,7 +661,11 @@ fun SessionDrawer(
                 },
             )
         } else {
-            DrawerDock(onSettings)
+            DrawerDock(
+                streakDays = streakDays,
+                onSettings = onSettings,
+                onOpenProfile = onOpenProfile,
+            )
         }
     }
 }
@@ -652,7 +705,7 @@ private fun SearchField(
             .fillMaxWidth()
             .height(SessionDrawerSpec.HeaderHeight),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         VocaTextField(
             value = query,
@@ -663,52 +716,23 @@ private fun SearchField(
             focusRequester = focus,
             modifier = Modifier.weight(1f),
         )
-        VocaIconButton(
+        NightIconButton(
             icon = FluentIcons.Dismiss,
             contentDescription = "收起搜索",
+            kind = NightIconButtonKind.Surface,
+            size = 36.dp,
+            iconSize = 18.dp,
             onClick = onClose,
-            size = 32.dp,
-            iconSize = 16.dp,
-            tint = Palette.ink4,
         )
-    }
-}
-
-@Composable
-private fun NewSessionPill(onClick: () -> Unit) {
-    Pressable(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(SessionDrawerSpec.NewRowHeight),
-        shape = RoundedCornerShape(Radius.pill),
-        resting = Palette.card,
-        border = BorderStroke(1.dp, Palette.hairSoft),
-        onClick = onClick,
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                FluentIcons.ChatAdd,
-                contentDescription = null,
-                modifier = Modifier.size(SessionDrawerSpec.NewGlyph),
-                tint = Palette.ink,
-            )
-            Spacer(Modifier.width(10.dp))
-            Text("新会话", style = Type.title)
-        }
     }
 }
 
 @Composable
 private fun GroupLabel(group: SessionGroup) {
     Text(
-        group.label,
-        style = Type.captionInk4,
-        modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 4.dp),
+        text = group.label,
+        style = Type.nightLabel.copy(fontSize = 12.sp, color = Palette.text4),
+        modifier = Modifier.padding(start = 4.dp, top = 10.dp, bottom = 4.dp),
     )
 }
 
@@ -721,19 +745,34 @@ private fun SessionRow(
     menu: SessionMenuActions?,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    onMore: () -> Unit,
 ) {
-    // 浮层挂在行自己身上：锚点就是这一行的窗口坐标，翻上翻下与左右收边交给位置提供器。
     val inset = FloatingShadowInset
     val gap = with(LocalDensity.current) { (4.dp - inset).roundToPx() }
+    val (modeIcon, modeColor) = practiceModeVisual(record.mode)
+    val avgScore = remember(record.pronunciationAvg, record.grammarAvg) {
+        val p = record.pronunciationAvg
+        val g = record.grammarAvg
+        when {
+            p != null && g != null -> ((p + g) / 2.0).roundToInt()
+            p != null -> p
+            g != null -> g
+            else -> null
+        }
+    }
+    val metaText = if (record.mode == PracticeMode.Free) {
+        "${record.rounds} 回合"
+    } else {
+        "${record.mode.label} · ${record.rounds} 回合"
+    }
+
     Box {
         Pressable(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(SessionDrawerSpec.RowHeight)
-                .padding(vertical = 2.dp),
+                .height(SessionDrawerSpec.NightRowHeight),
             shape = RoundedCornerShape(Radius.drawerRow),
-            resting = if (current && !selecting) Palette.clayTint else Color.Transparent,
+            resting = if (current && !selecting) Palette.s2 else Color.Transparent,
+            border = if (current && !selecting) BorderStroke(1.dp, Palette.lime.copy(alpha = 0.30f)) else null,
             onClick = onClick,
             onLongClick = onLongClick,
             contentAlignment = Alignment.CenterStart,
@@ -741,34 +780,59 @@ private fun SessionRow(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = if (selecting) 6.dp else 12.dp),
+                    .padding(horizontal = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (selecting) {
-                    CheckBox(checked = checked)
-                    Spacer(Modifier.width(10.dp))
+                    NightCheck(checked = checked, onToggle = onClick)
                 }
-                Text(
-                    text = record.name.ifBlank { UntitledSession },
-                    style = if (current && !selecting) Type.uiStrong else Type.uiStrongInk2,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                // 正在看的那条行尾多一枚更多：长按能开的那份菜单，点这里也开。
-                if (current && !selecting) {
-                    Pressable(
-                        modifier = Modifier.size(SessionDrawerSpec.MoreGlyph),
-                        contentDescription = "会话操作",
-                        onClick = onMore,
-                    ) {
-                        Icon(
-                            imageVector = FluentIcons.MoreHorizontal,
-                            contentDescription = null,
-                            modifier = Modifier.size(SessionDrawerSpec.MoreGlyph),
-                            tint = Palette.ink2,
-                        )
-                    }
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(modeColor.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = modeIcon,
+                        contentDescription = null,
+                        tint = modeColor,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = record.name.ifBlank { UntitledSession },
+                        style = Type.uiStrong.copy(
+                            fontSize = 15.sp,
+                            lineHeight = 20.sp,
+                            color = Palette.text1,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = metaText,
+                        style = Type.nightBody.copy(
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            color = Palette.text3,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (avgScore != null) {
+                    Text(
+                        text = avgScore.toString(),
+                        style = Type.nightHeading.copy(
+                            fontSize = 16.sp,
+                            lineHeight = 20.sp,
+                            color = nightScoreColor(avgScore),
+                        ),
+                        maxLines = 1,
+                    )
                 }
             }
         }
@@ -792,21 +856,21 @@ private fun SessionRow(
     }
 }
 
-/** 会话行菜单：232 宽的纸白浮层，三行图标配文字，删除前隔 1 条细线。 */
+/** 会话行菜单：夜光深浮层，三行图标配文字，删除前隔一条细线。 */
 @Composable
 private fun SessionMenu(menu: SessionMenuActions) {
     Column(
         modifier = Modifier.padding(6.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        SessionMenuRow("重命名", FluentIcons.Edit, Palette.ink3, MenuLabel, menu.onRename)
-        SessionMenuRow("批量选择", FluentIcons.CheckMark, Palette.ink3, MenuLabel, menu.onBatchSelect)
+        SessionMenuRow("重命名", FluentIcons.Edit, Palette.text2, MenuLabel, menu.onRename)
+        SessionMenuRow("批量选择", FluentIcons.Check, Palette.text2, MenuLabel, menu.onBatchSelect)
         Box(
             modifier = Modifier
                 .align(Alignment.CenterHorizontally)
                 .width(SessionDrawerSpec.MenuRuleWidth)
                 .height(1.dp)
-                .background(Palette.hair),
+                .background(Palette.strokeSoft),
         )
         SessionMenuRow("删除", FluentIcons.Delete, Palette.danger, MenuLabelDanger, menu.onDelete)
     }
@@ -844,33 +908,7 @@ private fun SessionMenuRow(
     }
 }
 
-/** 勾选框：未选是细边空心，选中垫陶土色并把对勾压成纸白。 */
-@Composable
-private fun CheckBox(checked: Boolean) {
-    Box(
-        modifier = Modifier
-            .size(SessionDrawerSpec.CheckBox)
-            .clip(RoundedCornerShape(SessionDrawerSpec.CheckBoxRadius))
-            .background(if (checked) Palette.clay else Color.Transparent)
-            .border(
-                width = if (checked) 0.dp else 1.dp,
-                color = if (checked) Palette.clay else Palette.hairStrong,
-                shape = RoundedCornerShape(SessionDrawerSpec.CheckBoxRadius),
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (checked) {
-            Icon(
-                imageVector = FluentIcons.CheckMark,
-                contentDescription = null,
-                tint = Palette.card,
-                modifier = Modifier.size(SessionDrawerSpec.CheckGlyph),
-            )
-        }
-    }
-}
-
-/** 选择态的底栏：左边全选，右边那颗红药丸只在有条目被选中时才可点。 */
+/** 选择态的底栏：左边全选，右边删除按钮只在选中条数大于 0 时可点。 */
 @Composable
 private fun DrawerBatchBar(
     allSelected: Boolean,
@@ -881,8 +919,7 @@ private fun DrawerBatchBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(SessionDrawerSpec.RowHeight)
-            .padding(top = 4.dp, bottom = 4.dp),
+            .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
@@ -891,27 +928,216 @@ private fun DrawerBatchBar(
                 .clickable(onClick = onSelectAll)
                 .padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            CheckBox(checked = allSelected)
-            Spacer(Modifier.width(8.dp))
-            Text("全选", style = Type.uiStrong)
+            NightCheck(checked = allSelected, onToggle = onSelectAll)
+            Text("全选", style = Type.uiStrong.copy(color = Palette.text1))
         }
         Spacer(Modifier.weight(1f))
-        Pressable(
-            enabled = count > 0,
-            shape = RoundedCornerShape(Radius.pill),
-            resting = Palette.danger,
+        NightButton(
+            label = "删除 $count 项",
             onClick = onDelete,
+            kind = NightButtonKind.Danger,
+            size = NightButtonSize.M,
+            enabled = count > 0,
+        )
+    }
+}
+
+@Composable
+private fun DrawerDock(
+    streakDays: Int,
+    onSettings: () -> Unit,
+    onOpenProfile: (() -> Unit)?,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = SessionDrawerSpec.DockPadding, bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        NightIconButton(
+            icon = FluentIcons.Settings,
+            contentDescription = "设置",
+            kind = NightIconButtonKind.Surface,
+            size = 40.dp,
+            iconSize = 20.dp,
+            onClick = onSettings,
+        )
+        NightStatChip(
+            label = "$streakDays 天",
+            icon = FluentIcons.Fire,
+            iconTint = Palette.amber,
+            onClick = onOpenProfile,
+        )
+    }
+}
+
+/**
+ * C6 · 新会话玩法面板：暗幕 + 32dp 圆角底部面板，提供六种口语训练模式选择。
+ * 选中「语块特训」展开生词库语块多选胶囊（空库时补齐四条高频默认语块）；
+ * 选中「台词半句」展开台词粘贴框；底部主按钮按玩法自动切换青柠（自由对练）或薰衣草（专项训练）。
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun NewSessionModeSheet(
+    vocab: List<VocabCard>,
+    onDismiss: () -> Unit,
+    onStart: (PracticeMode, List<VocabCard>, String) -> Unit,
+    initialMode: PracticeMode = PracticeMode.Free,
+) {
+    var selectedMode by remember(initialMode) { mutableStateOf(initialMode) }
+    val candidateChunks = remember(vocab) {
+        if (vocab.isNotEmpty()) {
+            vocab.sortedWith(compareBy({ it.mastery.code }, { it.repeats })).take(8)
+        } else {
+            DefaultDrillChunks
+        }
+    }
+    var selectedChunkIds by remember(candidateChunks) {
+        mutableStateOf(candidateChunks.take(3).map { it.id }.toSet())
+    }
+    var scriptText by remember { mutableStateOf("") }
+
+    BackHandler(onBack = onDismiss)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Palette.scrim)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss,
+            ),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                ),
+            color = Palette.s1,
+            shape = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet),
         ) {
-            Box(
+            Column(
                 modifier = Modifier
-                    .height(SessionDrawerSpec.BatchButtonHeight)
-                    .padding(horizontal = 14.dp),
-                contentAlignment = Alignment.Center,
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                    .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
             ) {
-                Text(
-                    text = "删除 $count 项",
-                    style = Type.uiStrongOnDark.copy(fontSize = 13.sp),
+                NightSheetHeader(
+                    title = "新会话",
+                    onClose = onDismiss,
+                )
+                Spacer(Modifier.height(10.dp))
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    val dueCount = remember(vocab) { vocab.count { it.repeats > 0 } }
+                    PracticeMode.entries.forEach { mode ->
+                        val active = mode == selectedMode
+                        val (icon, accent) = practiceModeVisual(mode)
+                        val meta = if (mode == PracticeMode.BlindRecall && dueCount > 0) {
+                            "$dueCount 条"
+                        } else {
+                            mode.meta
+                        }
+                        ModeOptionRow(
+                            name = mode.label,
+                            meta = meta,
+                            icon = icon,
+                            accent = accent,
+                            selected = active,
+                            onClick = { selectedMode = mode },
+                        )
+
+                        if (active && mode == PracticeMode.ChunkDrill) {
+                            FlowRow(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                candidateChunks.forEach { card ->
+                                    val picked = card.id in selectedChunkIds
+                                    NightPill(
+                                        label = card.word,
+                                        height = 30.dp,
+                                        fill = if (picked) Palette.lavender.copy(alpha = 0.18f) else Palette.s3,
+                                        contentColor = if (picked) Palette.lavender else Palette.text3,
+                                        icon = if (picked) FluentIcons.Check else FluentIcons.Add,
+                                        iconSize = 13.dp,
+                                        textStyle = Type.nightLabel.copy(
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Medium,
+                                        ),
+                                        onClick = {
+                                            selectedChunkIds = if (picked) {
+                                                selectedChunkIds - card.id
+                                            } else {
+                                                selectedChunkIds + card.id
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+                        }
+
+                        if (active && mode == PracticeMode.ScriptPause) {
+                            NightField(
+                                value = scriptText,
+                                onValueChange = { scriptText = it },
+                                placeholder = "贴入英文台词或播客片段…",
+                                singleLine = false,
+                                modifier = Modifier
+                                    .padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 6.dp)
+                                    .heightIn(min = 76.dp),
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
+
+                val ctaLabel = when (selectedMode) {
+                    PracticeMode.Free -> "开始"
+                    PracticeMode.ChunkDrill -> "开始 · 15 分钟"
+                    PracticeMode.Diagnostic -> "开始 · 5 分钟"
+                    PracticeMode.BlindRecall -> "开始盲测"
+                    PracticeMode.Ielts -> "开始 · Part 1–3"
+                    PracticeMode.ScriptPause -> "开始"
+                }
+                val ctaKind = if (selectedMode == PracticeMode.Free) {
+                    NightButtonKind.Primary
+                } else {
+                    NightButtonKind.Coach
+                }
+                NightButton(
+                    label = ctaLabel,
+                    onClick = {
+                        val chosenChunks = if (selectedMode == PracticeMode.ChunkDrill) {
+                            candidateChunks.filter { it.id in selectedChunkIds }
+                        } else {
+                            emptyList()
+                        }
+                        onStart(selectedMode, chosenChunks, scriptText.trim())
+                    },
+                    kind = ctaKind,
+                    size = NightButtonSize.L,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp),
                 )
             }
         }
@@ -919,21 +1145,63 @@ private fun DrawerBatchBar(
 }
 
 @Composable
-private fun DrawerDock(onSettings: () -> Unit) {
+private fun ModeOptionRow(
+    name: String,
+    meta: String,
+    icon: ImageVector,
+    accent: Color,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(20.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = SessionDrawerSpec.DockPadding),
-        horizontalArrangement = Arrangement.End,
+            .clip(shape)
+            .background(if (selected) Palette.s2 else Color.Transparent)
+            .then(
+                if (selected) Modifier.border(1.dp, accent.copy(alpha = 0.5f), shape)
+                else Modifier,
+            )
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                role = Role.RadioButton,
+                onClick = onClick,
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        VocaIconButton(
-            icon = FluentIcons.Settings,
-            contentDescription = "设置",
-            onClick = onSettings,
-            size = SessionDrawerSpec.SettingsButton,
-            iconSize = SessionDrawerSpec.SettingsIcon,
-            tint = Palette.ink2,
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(accent.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Text(
+            text = name,
+            style = Type.uiStrong.copy(fontSize = 16.sp, color = Palette.text1),
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = meta,
+            style = Type.nightLabel.copy(
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = Palette.text3,
+            ),
+            maxLines = 1,
         )
     }
 }

@@ -189,4 +189,28 @@ class CheckInTest {
         assertEquals(CheckInWeeks.Columns * CheckInWeeks.Rows, flat.size)
         assertTrue(flat.all { it.activeMs >= 0 })
     }
+
+    @Test
+    fun `连续打卡天数、今日分钟与总小时读数准确`() {
+        val now = at(today, 23, 30)
+        val grid = stats(
+            listOf(
+                session(turn(at(today.minusDays(2), 10), 10 * 60)),
+                session(turn(at(today.minusDays(1), 10), 20 * 60)),
+                session(turn(at(today, 10), 18 * 60)),
+            ),
+        )
+        assertEquals(3, grid.currentStreakDays(now, zone))
+        assertEquals(18, grid.todayMinutes(now, zone))
+        assertEquals("0.8", grid.totalHoursFormatted())
+
+        val yesterdayOnly = stats(
+            listOf(
+                session(turn(at(today.minusDays(2), 10), 10 * 60)),
+                session(turn(at(today.minusDays(1), 10), 10 * 60)),
+            ),
+        )
+        assertEquals(2, yesterdayOnly.currentStreakDays(now, zone))
+        assertEquals(0, yesterdayOnly.todayMinutes(now, zone))
+    }
 }

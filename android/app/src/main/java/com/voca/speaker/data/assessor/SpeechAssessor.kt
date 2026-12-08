@@ -2,6 +2,7 @@ package com.voca.speaker.data.assessor
 
 import com.voca.speaker.data.ProviderFault
 import com.voca.speaker.domain.PhonemeIssue
+import com.voca.speaker.domain.WordScore
 
 /**
  * 发音评测适配层。微软 Azure、腾讯智聆与讯飞都落在这个接口后面，界面与 ViewModel 只认它。
@@ -91,6 +92,7 @@ data class AssessResult(
     val completeness: Double? = null,
     val total: Double? = null,
     val issues: List<PhonemeIssue> = emptyList(),
+    val words: List<WordScore> = emptyList(),
 )
 
 /** 讯飞的握手签名只吃 apiKey 与 apiSecret，但首帧的 common.app_id 服务端必校验，三件缺一不可。 */

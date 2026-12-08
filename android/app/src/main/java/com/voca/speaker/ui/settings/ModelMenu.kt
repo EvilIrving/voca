@@ -1,5 +1,9 @@
 package com.voca.speaker.ui.settings
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,10 +24,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.voca.speaker.data.analysis.TextModel
@@ -35,9 +43,7 @@ import com.voca.speaker.domain.HostedVoiceCatalog
 import com.voca.speaker.domain.TtsSettings
 import com.voca.speaker.domain.TtsVendor
 import com.voca.speaker.domain.TtsVoiceCatalog
-import com.voca.speaker.ui.component.FloatingPanel
 import com.voca.speaker.ui.component.FloatingShadowInset
-import com.voca.speaker.ui.component.Pressable
 import com.voca.speaker.ui.component.VocaAnchorPositionProvider
 import com.voca.speaker.ui.icon.FluentIcons
 import com.voca.speaker.ui.theme.Palette
@@ -94,6 +100,14 @@ private fun metaLine(model: TextModel): String? = buildList {
     if (model.thinking) add("思考")
 }.joinToString(" · ").ifBlank { null }
 
+/** F5 模型列表单行元信息：上下文、输出上限与发布日期拼成紧凑真数。 */
+internal fun compactModelMeta(model: TextModel): String? = buildList {
+    if (model.context > 0) add(tokens(model.context))
+    if (model.maxOutput > 0) add("输出 ${tokens(model.maxOutput)}")
+    if (!model.releaseDate.isNullOrBlank()) add(model.releaseDate.take(7))
+    if (model.thinking) add("思考")
+}.joinToString(" · ").ifBlank { null }
+
 internal fun modelChoices(provider: TextProvider, selected: String): MenuSpec = MenuSpec(
     options = provider.models.map { MenuOption(id = it.id, note = metaLine(it)) },
     selected = selected,
@@ -135,35 +149,35 @@ internal fun AuthKind.label(): String = when (this) {
 fun ModelMenu(spec: MenuSpec, onPick: (String) -> Unit, onDismiss: () -> Unit) {
     val inset = FloatingShadowInset
     val gap = with(LocalDensity.current) { (4.dp - inset).roundToPx() }
+    val shape = RoundedCornerShape(Radius.card)
     Popup(
         popupPositionProvider = remember(gap) { VocaAnchorPositionProvider(gapPx = gap) },
         onDismissRequest = onDismiss,
         properties = PopupProperties(focusable = true),
     ) {
         Box(Modifier.padding(inset)) {
-            FloatingPanel(
-                shape = RoundedCornerShape(Radius.card),
-                modifier = Modifier.width(MenuWidth),
+            Column(
+                modifier = Modifier
+                    .width(MenuWidth)
+                    .clip(shape)
+                    .background(Palette.s1)
+                    .border(1.dp, Palette.strokeSoft, shape)
+                    .padding(6.dp)
+                    .heightIn(max = MenuMaxHeight)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                val scroll = rememberScrollState()
-                Column(
-                    Modifier
-                        .padding(6.dp)
-                        .heightIn(max = MenuMaxHeight)
-                        .verticalScroll(scroll),
-                ) {
-                    spec.options.forEachIndexed { index, option ->
-                        val newGroup = option.group.isNotBlank() &&
-                            option.group != spec.options.getOrNull(index - 1)?.group
-                        if (newGroup) {
-                            Text(
-                                text = option.group,
-                                style = Type.captionInk4,
-                                modifier = Modifier.padding(start = 10.dp, top = 6.dp, bottom = 2.dp),
-                            )
-                        }
-                        MenuRow(option, option.id == spec.selected, onPick)
+                spec.options.forEachIndexed { index, option ->
+                    val newGroup = option.group.isNotBlank() &&
+                        option.group != spec.options.getOrNull(index - 1)?.group
+                    if (newGroup) {
+                        Text(
+                            text = option.group,
+                            style = Type.nightLabel.copy(fontSize = 11.sp, color = Palette.text4),
+                            modifier = Modifier.padding(start = 10.dp, top = 6.dp, bottom = 2.dp),
+                        )
                     }
+                    MenuRow(option, option.id == spec.selected, onPick)
                 }
             }
         }
@@ -172,45 +186,55 @@ fun ModelMenu(spec: MenuSpec, onPick: (String) -> Unit, onDismiss: () -> Unit) {
 
 @Composable
 private fun MenuRow(option: MenuOption, selected: Boolean, onPick: (String) -> Unit) {
-    Pressable(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(Radius.chip),
-        resting = if (selected) Palette.clayTint else Color.Transparent,
-        onClick = { onPick(option.id) },
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = OptionRowHeight)
+            .clip(shape)
+            .background(if (selected) Palette.lime.copy(alpha = 0.10f) else Color.Transparent)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                role = Role.RadioButton,
+                onClick = { onPick(option.id) },
+            )
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(OptionRowHeight)
-                .padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+            Text(
+                text = option.label,
+                style = Type.uiStrong.copy(
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (selected) Palette.lime else Palette.text1,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            option.note?.let {
+                Spacer(Modifier.height(2.dp))
                 Text(
-                    text = option.label,
-                    style = Type.uiStrong,
+                    text = it,
+                    style = Type.nightLabel.copy(
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Palette.text3,
+                    ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                option.note?.let {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = it,
-                        style = Type.clock,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
             }
-            if (selected) {
-                Spacer(Modifier.width(8.dp))
-                Icon(
-                    FluentIcons.Check,
-                    contentDescription = null,
-                    modifier = Modifier.size(13.dp),
-                    tint = Palette.clayDeep,
-                )
-            }
+        }
+        if (selected) {
+            Spacer(Modifier.width(8.dp))
+            Icon(
+                imageVector = FluentIcons.Check,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = Palette.lime,
+            )
         }
     }
 }

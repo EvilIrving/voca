@@ -3,6 +3,7 @@ package com.voca.speaker.domain
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.Locale
 
 /**
  * 一天练了多长落哪一档。热力图的颜色只由这一档决定，界面不再按分钟另算：
@@ -179,4 +180,46 @@ fun CheckInWeeks.summary(): String {
         else -> "$seconds 秒"
     }
     return "共 $activeDays 天 · $body"
+}
+
+/**
+ * 连续打卡天数：从今日倒推连续有练习的天数；今日尚未开口时从昨日起算，
+ * 避免新一天刚开始就让进行中的连续记录归零。
+ */
+fun CheckInWeeks.currentStreakDays(
+    now: Long,
+    zone: ZoneId = ZoneId.systemDefault(),
+): Int {
+    if (weeks.isEmpty()) return 0
+    val activeByDate = HashMap<LocalDate, Long>(weeks.size * CheckInWeeks.Rows)
+    weeks.forEach { column ->
+        column.forEach { day -> activeByDate[day.date] = day.activeMs }
+    }
+    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    var cursor = if ((activeByDate[today] ?: 0L) > 0L) today else today.minusDays(1)
+    var streak = 0
+    while ((activeByDate[cursor] ?: 0L) > 0L) {
+        streak += 1
+        cursor = cursor.minusDays(1)
+    }
+    return streak
+}
+
+/** 今日已累积的练习分钟数（按整分下取整，与单格口径一致）。 */
+fun CheckInWeeks.todayMinutes(
+    now: Long,
+    zone: ZoneId = ZoneId.systemDefault(),
+): Int {
+    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    return weeks.asSequence()
+        .flatten()
+        .firstOrNull { it.date == today }
+        ?.minutes
+        ?: 0
+}
+
+/** 窗口内累计小时数，固定一位小数、使用 Locale.US 小数点。 */
+fun CheckInWeeks.totalHoursFormatted(): String {
+    val hours = totalMs.coerceAtLeast(0L) / 3_600_000.0
+    return String.format(Locale.US, "%.1f", hours)
 }

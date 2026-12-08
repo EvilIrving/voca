@@ -11,10 +11,12 @@ import com.voca.speaker.data.net.useCancellable
 import com.voca.speaker.domain.AssessorProvider
 import com.voca.speaker.domain.PhonemeIssue
 import com.voca.speaker.domain.ProviderRegistry
+import com.voca.speaker.domain.WordScore
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Base64
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -158,7 +160,8 @@ internal fun parseAzureResult(raw: String): AssessResult? {
     val best = root.arrayField("NBest")?.firstOrNull() as? JsonObject ?: return null
     val assessment = best.objField("PronunciationAssessment")
 
-    val issues = best.arrayField("Words").orEmpty().mapNotNull { element ->
+    val rawWords = best.arrayField("Words").orEmpty()
+    val issues = rawWords.mapNotNull { element ->
         val word = element as? JsonObject ?: return@mapNotNull null
         val wordAssessment = word.objField("PronunciationAssessment") ?: return@mapNotNull null
         val errorType = wordAssessment.stringField("ErrorType") ?: "None"
@@ -169,6 +172,15 @@ internal fun parseAzureResult(raw: String): AssessResult? {
             note = errorLabel(errorType),
         )
     }
+    val words = rawWords.mapNotNull { element ->
+        val word = element as? JsonObject ?: return@mapNotNull null
+        val text = word.stringField("Word")?.trim().orEmpty()
+        if (text.isEmpty()) return@mapNotNull null
+        val score = word.objField("PronunciationAssessment")?.doubleField("AccuracyScore")
+            ?: word.doubleField("AccuracyScore")
+            ?: return@mapNotNull null
+        WordScore(word = text, score = score.roundToInt().coerceIn(0, 100))
+    }
 
     return AssessResult(
         accuracy = assessment?.doubleField("AccuracyScore"),
@@ -177,6 +189,7 @@ internal fun parseAzureResult(raw: String): AssessResult? {
         completeness = assessment?.doubleField("CompletenessScore"),
         total = assessment?.doubleField("PronScore"),
         issues = issues,
+        words = words,
     )
 }
 

@@ -60,6 +60,19 @@ object VoiceGesture {
     /** 电平每帧吃进新值的 0.1。 */
     private const val LevelFollow = 0.1f
 
+    /** 免手持单轮最长五分钟，剩余三十秒时进度环切换琥珀色提醒。 */
+    const val MaxHandsFreeMs = 300_000L
+    const val LastWarningMs = 30_000L
+
+    /** 按住态手指滑出圆钮范围即进入作废预备。 */
+    const val OrbCancelDistance = 68f
+
+    fun handsFreeProgress(elapsedMs: Long): Float =
+        (elapsedMs.toFloat() / MaxHandsFreeMs.toFloat()).coerceIn(0f, 1f)
+
+    fun inLastWarning(elapsedMs: Long): Boolean =
+        elapsedMs >= (MaxHandsFreeMs - LastWarningMs)
+
     fun startsRecordingAfter(heldMs: Long): Boolean = heldMs >= HoldMs
 
     /**
@@ -108,6 +121,12 @@ fun formatBarClock(ms: Long): String {
     return "%d:%02d,%d".format(total / 60, total % 60, (ms % 1000) / 100)
 }
 
+/** 简洁分秒计时：夜光收音计与试听时间轴使用 M:SS（如 0:07、2:41）。 */
+fun formatClockShort(ms: Long): String {
+    val total = (ms / 1000).coerceAtLeast(0L)
+    return "%d:%02d".format(total / 60, total % 60)
+}
+
 sealed interface VoiceInputEvent {
     /** 手指落下，带上时刻，双触抑制与长按都按它算。 */
     data class Down(val atMs: Long) : VoiceInputEvent
@@ -128,10 +147,17 @@ sealed interface VoiceInputEvent {
         val leftSpeed: Float,
         val upSpeed: Float,
         val span: Float = VoiceGesture.CancelSpan,
+        /** 夜光圆钮短按进入免手持，而非打开文字草稿；文字输入改由语音坞左侧键盘键直达。 */
+        val tapStartsHandsFree: Boolean = false,
+        /** 夜光按住说：手指已滑出圆钮范围时抬手直接作废。 */
+        val outsideOrb: Boolean = false,
     ) : VoiceInputEvent
 
     /** 锁定后点圆钮上的发送键。 */
     data object Send : VoiceInputEvent
+
+    /** 免手持或暂停试听态点击「转文字」：转写为可编辑草稿，仍由用户手动点发送。 */
+    data object ToText : VoiceInputEvent
 
     /** 锁定后点「取消」或预览态的垃圾桶。 */
     data object Cancel : VoiceInputEvent
@@ -151,6 +177,9 @@ sealed interface VoiceEffect {
     data class StageCancel(val staged: Boolean) : VoiceEffect
 
     data class Finish(val cancelled: Boolean) : VoiceEffect
+
+    /** 将当前录音转写进草稿卡片，不自动发送。 */
+    data object TranscribeToDraft : VoiceEffect
 
     data object OpenDraft : VoiceEffect
 }
@@ -183,6 +212,7 @@ fun VoiceGestureState.reduce(event: VoiceInputEvent): VoiceReduction = when (eve
     is VoiceInputEvent.Move -> move(event)
     is VoiceInputEvent.Up -> up(event)
     VoiceInputEvent.Send -> finish(cancelled = false)
+    VoiceInputEvent.ToText -> toText()
     VoiceInputEvent.Cancel -> finish(cancelled = true)
     VoiceInputEvent.Pause -> when (phase) {
         VoicePhase.Locked -> VoiceReduction(copy(phase = VoicePhase.Paused, pressed = false))
@@ -256,12 +286,19 @@ private fun VoiceGestureState.up(event: VoiceInputEvent.Up): VoiceReduction {
     // 抬手就把位移清干净，回到 Idle 时不带走任何一格上一段手势留下的数。
     val released = copy(pressed = false, raw = Shift.None, shift = Shift.None)
     return when (phase) {
-        VoicePhase.Idle -> VoiceReduction(released, listOf(VoiceEffect.OpenDraft))
+        VoicePhase.Idle -> if (event.tapStartsHandsFree) {
+            VoiceReduction(
+                released.copy(phase = VoicePhase.Locked),
+                listOf(VoiceEffect.StartRecording),
+            )
+        } else {
+            VoiceReduction(released, listOf(VoiceEffect.OpenDraft))
+        }
 
         VoicePhase.Holding -> {
             val progress = VoiceGesture.cancelProgress(raw.left, event.span)
-            val lock = VoiceGesture.locksOnRelease(raw.up, progress)
-            val cancel = !lock && VoiceGesture.cancelsOnRelease(progress)
+            val lock = !event.outsideOrb && VoiceGesture.locksOnRelease(raw.up, progress)
+            val cancel = event.outsideOrb || (!lock && VoiceGesture.cancelsOnRelease(progress))
             val settle = released.copy(cancelStaged = false)
             when {
                 lock -> VoiceReduction(
@@ -284,6 +321,21 @@ private fun VoiceGestureState.up(event: VoiceInputEvent.Up): VoiceReduction {
         VoicePhase.Cancelling -> VoiceReduction(released.copy(phase = VoicePhase.Idle, cancelStaged = false))
         VoicePhase.Locked, VoicePhase.Paused -> VoiceReduction(released)
     }
+}
+
+private fun VoiceGestureState.toText(): VoiceReduction = when (phase) {
+    VoicePhase.Locked, VoicePhase.Paused -> VoiceReduction(
+        copy(
+            phase = VoicePhase.Idle,
+            pressed = false,
+            cancelStaged = false,
+            raw = Shift.None,
+            shift = Shift.None,
+        ),
+        listOf(VoiceEffect.TranscribeToDraft),
+    )
+
+    else -> VoiceReduction(this)
 }
 
 private fun VoiceGestureState.finish(cancelled: Boolean): VoiceReduction = when (phase) {

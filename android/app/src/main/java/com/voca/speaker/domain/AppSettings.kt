@@ -174,4 +174,5 @@ data class AppSettings(
     val assessor: AssessorSettings = AssessorSettings(),
     val prompt: String = "",
     val hosted: HostedSettings = HostedSettings(),
+    val onboardingCompleted: Boolean = false,
 )

@@ -6,6 +6,7 @@ import com.voca.speaker.data.net.nonBlankStringField
 import com.voca.speaker.data.net.objField
 import com.voca.speaker.data.net.parseJsonObject
 import com.voca.speaker.data.net.primitiveField
+import com.voca.speaker.domain.GrammarFix
 import com.voca.speaker.domain.Register
 import com.voca.speaker.domain.VocabCard
 import com.voca.speaker.domain.withoutAnnotation
@@ -60,10 +61,25 @@ fun parseAnalysisReport(raw: String, original: String, turnId: String): TurnAnal
             report.objField("advanced")?.nonBlankStringField("gloss"),
         ),
     )
+    val issues = grammarFixes(report.arrayField("fixes"))
     return TurnAnalysis(
-        review = reviewOf(original, score, report.nonBlankStringField("note").orEmpty(), rewrites),
+        review = reviewOf(original, score, report.nonBlankStringField("note").orEmpty(), rewrites, issues),
         vocab = vocabCards(report.arrayField("vocab"), turnId),
     )
+}
+
+internal fun grammarFixes(items: JsonArray?): List<GrammarFix> {
+    if (items == null) return emptyList()
+    return items.mapNotNull { element ->
+        val item = element as? JsonObject ?: return@mapNotNull null
+        val original = item.nonBlankStringField("original") ?: return@mapNotNull null
+        val fixed = item.nonBlankStringField("fixed") ?: return@mapNotNull null
+        GrammarFix(
+            original = original,
+            fixed = fixed,
+            reason = item.nonBlankStringField("reason").orEmpty(),
+        )
+    }
 }
 
 /** 只取第一个 { 到最后一个 }，模型偶尔在 JSON 前后带一句客套话或代码块围栏。 */

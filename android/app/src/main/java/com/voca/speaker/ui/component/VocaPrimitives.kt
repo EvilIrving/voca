@@ -51,7 +51,7 @@ import com.voca.speaker.ui.theme.Type
 enum class VocaButtonStyle { Primary, Secondary, Danger }
 
 /** 危险按钮按压态深一档：pressedTone 对未登记色默认回退浅灰，危险实底需显式变暗。 */
-private val DangerPressed = Color(0xFF8C3F2E)
+private val DangerPressed = Color(0xFFD9464B)
 private val PillShape = RoundedCornerShape(Radius.pill)
 private val TextFieldShape = RoundedCornerShape(Radius.control)
 private const val DisabledContentAlpha = 0.4f
@@ -66,8 +66,8 @@ fun VocaButton(
     busy: Boolean = false,
 ) {
     val resting = when (style) {
-        VocaButtonStyle.Primary -> Palette.clay
-        VocaButtonStyle.Secondary -> Palette.tint
+        VocaButtonStyle.Primary -> Palette.lime
+        VocaButtonStyle.Secondary -> Palette.s2
         VocaButtonStyle.Danger -> Palette.danger
     }
     val pressing = when (style) {
@@ -189,10 +189,10 @@ fun VocaBackButton(
         onClick = onClick,
     ) {
         Icon(
-            imageVector = FluentIcons.ArrowLeft,
+            imageVector = FluentIcons.Back,
             contentDescription = null,
             modifier = Modifier.size(20.dp),
-            tint = Palette.ink2,
+            tint = Palette.text1,
         )
     }
 }

@@ -1,4 +1,4 @@
-// 从 tools/figma/fluent-compact.js 的 FLUENT 表生成 Compose 图标源码。
+// 从 tools/figma/fluent-compact.js 与 tools/figma/fluent-night.json 合并生成 Compose 图标源码。
 // 用法：node tools/gen-icons.mjs
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -7,7 +7,8 @@ import { fileURLToPath } from "node:url";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const src = readFileSync(resolve(root, "tools/figma/fluent-compact.js"), "utf8");
 const json = src.slice(src.indexOf("{"), src.lastIndexOf("}") + 1);
-const table = JSON.parse(json);
+const legacyTable = JSON.parse(json);
+const nightTable = JSON.parse(readFileSync(resolve(root, "tools/figma/fluent-night.json"), "utf8"));
 
 const pathOf = (svg) => {
   const m = svg.match(/d="([^"]+)"/);
@@ -17,10 +18,16 @@ const pathOf = (svg) => {
 
 const esc = (s) => s.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
 
-const entries = Object.entries(table).map(([name, v]) => {
+const merged = new Map();
+for (const [name, v] of Object.entries(legacyTable)) {
   const [vw, vh] = v.vb.split(" ").slice(2).map(Number);
-  return { name, vw, vh, d: pathOf(v.d) };
-});
+  merged.set(name, { name, vw, vh, d: pathOf(v.d) });
+}
+for (const [name, d] of Object.entries(nightTable)) {
+  // 夜光图标统一 24x24 视口，同名图标以夜光画板为准，保留旧名兼容未迁完的调用方。
+  merged.set(name, { name, vw: 24, vh: 24, d });
+}
+const entries = Array.from(merged.values());
 
 const kotlinName = (n) => n[0].toUpperCase() + n.slice(1);
 

@@ -9,6 +9,7 @@ import com.voca.speaker.data.db.VocaDatabase
 import com.voca.speaker.data.db.VocaDb
 import com.voca.speaker.data.db.VocabRow
 import com.voca.speaker.domain.AnalysisStatus
+import com.voca.speaker.domain.PracticeMode
 import com.voca.speaker.domain.PracticeSession
 import com.voca.speaker.domain.Review
 import com.voca.speaker.domain.Speaker
@@ -34,6 +35,9 @@ class SessionStore(
     private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun loadTurns(): List<Turn> = db.turns().all().mapNotNull { it.toTurn() }
+
+    /** 用户全部非空发言原文，供本机核心词库离线统计主动词汇画像。 */
+    suspend fun loadUserTexts(): List<String> = db.turns().userTexts()
 
     /** 观察全部会话的时间线变化，按开始时间倒序推送。 */
     fun observeSessions(): Flow<List<SessionRecord>> =
@@ -174,6 +178,7 @@ class SessionStore(
         id: String,
         startedAt: Long,
         endedAt: Long = System.currentTimeMillis(),
+        mode: PracticeMode = PracticeMode.Free,
     ): SessionRecord? {
         val existing = db.sessions().byId(id)
         val turnsInSession = if (existing != null) {
@@ -202,6 +207,7 @@ class SessionStore(
             grammarAvg = grammarAvg,
             newWordCount = newWordCount,
             manualName = false,
+            mode = mode.wire,
         )
         db.sessions().insertIfAbsent(row)
         return db.sessions().byId(id)?.toRecord() ?: row.toRecord()
@@ -302,6 +308,7 @@ class SessionStore(
         grammarAvg = grammarAvg,
         newWordCount = newWordCount,
         manualName = manualName,
+        mode = PracticeMode.of(mode),
     )
 
     private fun List<Int>.mean(): Int? = if (isEmpty()) null else (sum().toDouble() / size).roundToInt()

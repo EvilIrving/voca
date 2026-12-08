@@ -35,10 +35,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import com.voca.speaker.domain.PracticeMode
+import com.voca.speaker.ui.icon.FluentIcons
 import com.voca.speaker.ui.theme.Palette
 import com.voca.speaker.ui.theme.Radius
 import com.voca.speaker.ui.theme.Spacing
@@ -48,13 +51,16 @@ import com.voca.speaker.ui.theme.Type
 private const val DisabledAlpha = 0.4f
 
 /**
- * 按压底色的唯一一份定义：白卡与透明底转 tint，陶土浅底加深一档，陶土实底降到 clayDeep，
- * 中间那层 tint 再按下去落到 hair。涟漪、按压阴影、缩放三样一律不用。
+ * 按压底色的唯一一份定义：卡片与透明底转 s2（tint），浅底加深一档，实底压暗，
+ * s2 再按下去落到分割线层。涟漪、按压阴影、缩放三样一律不用。
  */
 fun pressedTone(resting: Color): Color = when (resting) {
     Palette.clay -> Palette.clayDeep
     Palette.clayTint -> Palette.clayTintPressed
     Palette.tint -> Palette.hair
+    Palette.s3 -> Palette.line
+    Palette.danger -> Color(0xFFD9464B)
+    Palette.lavender -> Color(0xFFB39FF0)
     else -> Palette.tint
 }
 
@@ -124,7 +130,7 @@ fun VocaIconButton(
     size: Dp = 36.dp,
     iconSize: Dp = 20.dp,
     enabled: Boolean = true,
-    tint: Color = Palette.ink3,
+    tint: Color = Palette.text2,
     container: Color = Color.Transparent,
     borderColor: Color? = null,
 ) {
@@ -143,20 +149,25 @@ fun VocaIconButton(
 @Composable
 fun SectionLabel(icon: ImageVector, text: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(14.dp), tint = Palette.ink3)
+        Icon(icon, contentDescription = null, modifier = Modifier.size(14.dp), tint = Palette.text3)
         Spacer(Modifier.width(Spacing.iconText))
-        Text(text, style = Type.caption.copy(color = Palette.ink2))
+        Text(text, style = Type.nightLabel.copy(color = Palette.text3))
     }
 }
 
 @Composable
 fun SoftCard(
     modifier: Modifier = Modifier,
-    color: Color = Palette.tint,
+    color: Color = Palette.s1,
     radius: Dp = Radius.card,
     content: @Composable () -> Unit,
 ) {
-    Surface(color = color, shape = RoundedCornerShape(radius), modifier = modifier) {
+    Surface(
+        color = color,
+        shape = RoundedCornerShape(radius),
+        border = BorderStroke(1.dp, Palette.strokeSubtle),
+        modifier = modifier,
+    ) {
         Box(Modifier.padding(14.dp)) { content() }
     }
 }
@@ -165,13 +176,16 @@ fun SoftCard(
 fun FlagChip(label: String, selected: Boolean, onClick: () -> Unit) {
     Pressable(
         shape = RoundedCornerShape(Radius.pill),
-        resting = if (selected) Palette.clay else Palette.card,
-        border = if (selected) null else BorderStroke(1.dp, Palette.hairSoft),
+        resting = if (selected) Palette.lime else Palette.s1,
+        border = if (selected) null else BorderStroke(1.dp, Palette.strokeSoft),
         onClick = onClick,
     ) {
         Text(
             text = label,
-            style = Type.caption.copy(color = if (selected) Color.White else Palette.ink3),
+            style = Type.nightLabel.copy(
+                color = if (selected) Palette.bg else Palette.text2,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+            ),
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
         )
     }
@@ -184,13 +198,13 @@ fun highlighted(text: String, highlight: String): AnnotatedString = buildAnnotat
         return@buildAnnotatedString
     }
     append(text.substring(0, start))
-    withStyle(SpanStyle(color = Palette.clayDeep)) {
+    withStyle(SpanStyle(color = Palette.lime, fontWeight = FontWeight.SemiBold)) {
         append(text.substring(start, start + highlight.length))
     }
     append(text.substring(start + highlight.length))
 }
 
-// 浮层只这一层阴影：向外扩散、暖调、极淡，高度与颜色都不从这里以外的地方来。
+// 浮层阴影：夜光深底向外柔和扩散，高度与颜色集中收敛在此处。
 private val FloatingShadow = Shadow(
     radius = 16.dp,
     color = Palette.shade,
@@ -201,20 +215,31 @@ private val FloatingShadow = Shadow(
 val FloatingShadowInset = FloatingShadow.radius + FloatingShadow.offset.y
 
 /**
- * 浮层的统一外壳：纸白底、给定圆角、一层向外的暖影，不描边也不叠第二层。
- * 半屏纸面与下拉菜单都走它；页面内的卡片、气泡、列表行一律不投影。
+ * 浮层的统一外壳：深灰浮层底、给定圆角、柔和暗影与 8% 细描边。
+ * 半屏面板与下拉菜单都走它；页面内的卡片、气泡、列表行一律不投影。
  */
 @Composable
 fun FloatingPanel(
     shape: Shape,
     modifier: Modifier = Modifier,
-    color: Color = Palette.card,
+    color: Color = Palette.s2,
     content: @Composable () -> Unit,
 ) {
     Surface(
         color = color,
         shape = shape,
+        border = BorderStroke(1.dp, Palette.strokeSoft),
         modifier = modifier.dropShadow(shape, FloatingShadow),
         content = content,
     )
+}
+
+/** 六种练习模式的唯一视觉映射：空舞台玩法卡、会话抽屉与新会话面板共用，避免各处重复分支。 */
+internal fun practiceModeVisual(mode: PracticeMode): Pair<ImageVector, Color> = when (mode) {
+    PracticeMode.Free -> FluentIcons.Chats to Palette.lime
+    PracticeMode.ChunkDrill -> FluentIcons.Target to Palette.lavender
+    PracticeMode.BlindRecall -> FluentIcons.Flash to Palette.pink
+    PracticeMode.Diagnostic -> FluentIcons.Scan to Palette.amber
+    PracticeMode.Ielts -> FluentIcons.Ielts to Palette.lavender
+    PracticeMode.ScriptPause -> FluentIcons.Clip to Palette.pink
 }

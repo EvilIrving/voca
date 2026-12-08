@@ -60,6 +60,8 @@ data class SessionRow(
     val grammarAvg: Int?,
     val newWordCount: Int,
     val manualName: Boolean,
+    /** 练习模式稳定 wire 标识，老库记录默认归入自由对练。 */
+    @ColumnInfo(defaultValue = "'free'") val mode: String = "free",
 )
 
 /**
@@ -97,6 +99,10 @@ interface TurnDao {
 
     @Query("SELECT * FROM turn WHERE sessionId = :sessionId ORDER BY seq ASC, createdAt ASC")
     suspend fun bySession(sessionId: String): List<TurnRow>
+
+    // 本机离线词汇画像只读用户发言原文，跳过 reviewJson 反序列化，减少启动与跨天扫描开销。
+    @Query("SELECT text FROM turn WHERE speaker = 'User' AND text != '' ORDER BY seq ASC, createdAt ASC")
+    suspend fun userTexts(): List<String>
 
     // 打卡只认自己说过的那些轮次：助手的下行音频不算，打字的那一轮没有录音，长度记零。
     @Query(
@@ -380,6 +386,13 @@ val MIGRATION_9_10 = object : Migration(9, 10) {
     }
 }
 
+/** 十到十一：会话表补齐练习模式列，老库记录默认归入自由对练。 */
+val MIGRATION_10_11 = object : Migration(10, 11) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `session` ADD COLUMN `mode` TEXT NOT NULL DEFAULT 'free'")
+    }
+}
+
 /**
  * 表结构变更规约：改实体就把 version 加一，同一次改动里写好 [androidx.room.migration.Migration]，
  * 并在建库的地方用 addMigrations 注册，旧版本数据原样带过来；禁止 fallbackToDestructiveMigration，
@@ -389,7 +402,7 @@ val MIGRATION_9_10 = object : Migration(9, 10) {
  */
 @Database(
     entities = [TurnRow::class, VocabRow::class, SessionRow::class, ModelCatalogRow::class, MemoryRow::class],
-    version = 10,
+    version = 11,
     exportSchema = true,
 )
 abstract class VocaDatabase : RoomDatabase() {
@@ -418,6 +431,7 @@ object VocaDb {
         MIGRATION_7_8,
         MIGRATION_8_9,
         MIGRATION_9_10,
+        MIGRATION_10_11,
     )
 
     @Volatile

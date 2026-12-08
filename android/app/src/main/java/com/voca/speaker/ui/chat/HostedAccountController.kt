@@ -17,6 +17,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
+/** 充值或兑换码到账后的庆贺载荷，用于驱动 F3 支付成功页。 */
+data class TopupSuccessInfo(
+    val addedCredits: Long,
+    val totalCredits: Long,
+)
+
 /**
  * 托管账号控制器：承接邮箱验证码登录、发码冷却、额度同步、兑换码充值、音色切换、
  * 本地过期清理与全局 401 登出，将账号状态机从主对话 ViewModel 中剥离。
@@ -42,6 +48,13 @@ class HostedAccountController(
 
     private val _trialTopupAvailable = MutableStateFlow(true)
     val trialTopupAvailable: StateFlow<Boolean> = _trialTopupAvailable.asStateFlow()
+
+    private val _lastTopupSuccess = MutableStateFlow<TopupSuccessInfo?>(null)
+    val lastTopupSuccess: StateFlow<TopupSuccessInfo?> = _lastTopupSuccess.asStateFlow()
+
+    fun consumeTopupSuccess() {
+        _lastTopupSuccess.value = null
+    }
 
     private val sessionLock = Any()
     private val cooldownLock = Any()
@@ -246,6 +259,9 @@ class HostedAccountController(
                             current.copy(hosted = current.hosted.copy(credits = reply.credits))
                         }
                     }
+                    if (reply.creditedCredits > 0L) {
+                        _lastTopupSuccess.value = TopupSuccessInfo(reply.creditedCredits, reply.credits)
+                    }
                     showNotice("已兑换 ${reply.creditedCredits} Credits")
                 }
                 is HostedResult.Failed -> {
@@ -378,6 +394,7 @@ class HostedAccountController(
                 }
                 val added = topupBaselineCredits?.let { account.credits - it } ?: 0L
                 if (added > 0L) {
+                    _lastTopupSuccess.value = TopupSuccessInfo(added, account.credits)
                     showNotice("已到账 $added Credits")
                 }
             }
