@@ -3,8 +3,10 @@ package com.voca.speaker.ui.vocab
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -86,6 +88,7 @@ import com.voca.speaker.ui.icon.FluentIcons
 import com.voca.speaker.ui.theme.Palette
 import com.voca.speaker.ui.theme.Spacing
 import com.voca.speaker.ui.theme.Type
+import com.voca.speaker.ui.theme.VocaMotion
 
 // 区分轻点启停与按住松手结束的时间边界：超过阈值视为按住说话，松手直接提交。
 private const val HOLD_THRESHOLD_MS = 380L
@@ -271,12 +274,14 @@ private fun BlindTestActiveView(
                     onInspectUsed = { step -> previewStep = step },
                 )
 
+                var carriedHintStep by remember(item.card.id) { mutableStateOf(activeHintStep) }
+                if (activeHintStep != null) carriedHintStep = activeHintStep
                 AnimatedVisibility(
                     visible = activeHintStep != null,
-                    enter = fadeIn(),
-                    exit = fadeOut(),
+                    enter = expandVertically(VocaMotion.popupSizeSpec) + fadeIn(VocaMotion.popupProgressSpec),
+                    exit = shrinkVertically(VocaMotion.popupSizeSpec) + fadeOut(VocaMotion.popupProgressSpec),
                 ) {
-                    activeHintStep?.let { step ->
+                    (activeHintStep ?: carriedHintStep)?.let { step ->
                         HintCard(
                             text = scaffoldHintText(item, step),
                             modifier = Modifier.padding(top = 14.dp),
@@ -391,10 +396,10 @@ private fun ScenarioCard(item: BlindTestItem) {
             )
             Text(
                 text = item.scenario,
-                style = Type.nightHeading.copy(
-                    fontSize = 20.sp,
-                    lineHeight = 28.sp,
-                    fontWeight = FontWeight.SemiBold,
+                style = Type.nightChat.copy(
+                    fontSize = 18.sp,
+                    lineHeight = 27.sp,
+                    fontWeight = FontWeight.Medium,
                     color = Palette.text1,
                 ),
             )
@@ -823,7 +828,7 @@ private fun BlindVoiceDock(
                     .nightGlow(
                         color = Palette.lime,
                         alpha = if (recording) 0.70f else 0.55f,
-                        radius = if (recording) 38.dp else 30.dp,
+                        radius = if (recording) 28.dp else 23.dp,
                     )
                     .clip(CircleShape)
                     .background(Palette.lime)
@@ -982,7 +987,7 @@ private fun ResultHeroHeader(
         ) {
             Text(
                 text = "$recalledCount/$totalCount",
-                style = Type.nightDisplay.copy(
+                style = Type.nightMetric.copy(
                     fontSize = 96.sp,
                     lineHeight = 96.sp,
                     letterSpacing = (-3.84).sp,
@@ -992,7 +997,7 @@ private fun ResultHeroHeader(
             )
             Text(
                 text = "叫得出来",
-                style = Type.nightHeading.copy(
+                style = Type.uiStrong.copy(
                     fontSize = 15.sp,
                     lineHeight = 20.sp,
                     fontWeight = FontWeight.SemiBold,

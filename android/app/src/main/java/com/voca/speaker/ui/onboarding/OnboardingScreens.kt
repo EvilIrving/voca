@@ -2,18 +2,15 @@ package com.voca.speaker.ui.onboarding
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -58,13 +55,13 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -83,9 +80,10 @@ import com.voca.speaker.ui.component.NightTopBar
 import com.voca.speaker.ui.component.NightTopBarKind
 import com.voca.speaker.ui.component.nightGlow
 import com.voca.speaker.ui.icon.FluentIcons
-import com.voca.speaker.ui.theme.OutfitFamily
 import com.voca.speaker.ui.theme.Palette
 import com.voca.speaker.ui.theme.Type
+import com.voca.speaker.ui.theme.VocaMotion
+import kotlin.math.roundToInt
 import java.util.Locale
 
 private enum class OnboardingStep {
@@ -137,11 +135,21 @@ fun OnboardingFlow(
         transitionSpec = {
             val forward = targetState.ordinal >= initialState.ordinal
             if (forward) {
-                (slideInHorizontally { it / 4 } + fadeIn(tween(220))) togetherWith
-                    (slideOutHorizontally { -it / 5 } + fadeOut(tween(180)))
+                ContentTransform(
+                    targetContentEnter = slideInHorizontally(VocaMotion.navOffsetSpec) { it },
+                    initialContentExit = slideOutHorizontally(VocaMotion.navOffsetSpec) {
+                        -(it * VocaMotion.HorizontalParallaxRatio).roundToInt()
+                    },
+                    targetContentZIndex = 1f,
+                )
             } else {
-                (slideInHorizontally { -it / 4 } + fadeIn(tween(220))) togetherWith
-                    (slideOutHorizontally { it / 5 } + fadeOut(tween(180)))
+                ContentTransform(
+                    targetContentEnter = slideInHorizontally(VocaMotion.navOffsetSpec) {
+                        -(it * VocaMotion.HorizontalParallaxRatio).roundToInt()
+                    },
+                    initialContentExit = slideOutHorizontally(VocaMotion.navOffsetSpec) { it },
+                    targetContentZIndex = 0f,
+                )
             }
         },
         label = "onboardingStep",
@@ -207,17 +215,6 @@ private fun WelcomeStep(
     onStart: () -> Unit,
     onLogin: () -> Unit,
 ) {
-    val pulse = rememberInfiniteTransition(label = "welcomeOrb")
-    val ringScale by pulse.animateFloat(
-        initialValue = 0.96f,
-        targetValue = 1.04f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2600, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "ringScale",
-    )
-
     NightAmbientCanvas(
         topGlowColor = Palette.violet,
         topGlowAlpha = 0.36f,
@@ -233,9 +230,10 @@ private fun WelcomeStep(
         ) {
             Text(
                 text = "Voca",
-                style = Type.nightHeading.copy(
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.ExtraBold,
+                style = Type.nightDisplay.copy(
+                    fontSize = 24.sp,
+                    lineHeight = 28.sp,
+                    letterSpacing = (-0.24).sp,
                     color = Palette.text1,
                 ),
             )
@@ -246,35 +244,10 @@ private fun WelcomeStep(
                     .weight(1f),
                 contentAlignment = Alignment.Center,
             ) {
-                Canvas(
-                    modifier = Modifier
-                        .size(300.dp)
-                        .graphicsLayer {
-                            scaleX = ringScale
-                            scaleY = ringScale
-                        },
-                ) {
-                    drawCircle(
-                        color = Palette.lime.copy(alpha = 0.10f),
-                        radius = size.minDimension / 2f,
-                        style = Stroke(width = 1.dp.toPx()),
-                    )
-                    drawCircle(
-                        color = Palette.lime.copy(alpha = 0.18f),
-                        radius = 115.dp.toPx(),
-                        style = Stroke(width = 1.5.dp.toPx()),
-                    )
-                    drawCircle(
-                        color = Palette.violet.copy(alpha = 0.50f),
-                        radius = 80.dp.toPx(),
-                        style = Stroke(width = 2.dp.toPx()),
-                    )
-                }
-
                 Box(
                     modifier = Modifier
                         .size(104.dp)
-                        .nightGlow(Palette.lime, alpha = 0.65f, radius = 44.dp)
+                        .nightGlow(Palette.lime, alpha = 0.65f, radius = 34.dp)
                         .clip(CircleShape)
                         .background(Palette.lime),
                     contentAlignment = Alignment.Center,
@@ -332,16 +305,14 @@ private fun WelcomeStep(
             Text(
                 text = buildAnnotatedString {
                     append("Talk.\nMess up.\n")
-                    withStyle(SpanStyle(color = Palette.lime)) {
+                    withStyle(SpanStyle(color = Palette.lime, fontStyle = FontStyle.Italic)) {
                         append("Get better.")
                     }
                 },
-                style = TextStyle(
-                    fontFamily = OutfitFamily,
+                style = Type.nightDisplay.copy(
                     fontSize = 44.sp,
-                    lineHeight = 46.sp,
+                    lineHeight = 48.sp,
                     letterSpacing = (-0.88).sp,
-                    fontWeight = FontWeight.ExtraBold,
                     color = Palette.text1,
                 ),
             )
@@ -881,9 +852,7 @@ private fun CodeCell(
         if (filled) {
             Text(
                 text = digit,
-                style = Type.nightHeading.copy(
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Bold,
+                style = Type.monoLarge.copy(
                     color = Palette.text1,
                 ),
             )

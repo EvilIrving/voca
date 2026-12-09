@@ -83,6 +83,7 @@ import com.voca.speaker.ui.theme.Palette
 import com.voca.speaker.ui.theme.Radius
 import com.voca.speaker.ui.theme.Spacing
 import com.voca.speaker.ui.theme.Type
+import com.voca.speaker.ui.theme.VocaMotion
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -175,8 +176,8 @@ fun VocabScreen(
 
             AnimatedVisibility(
                 visible = searchOpen || query.isNotEmpty(),
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut(),
+                enter = expandVertically(VocaMotion.popupSizeSpec) + fadeIn(VocaMotion.popupProgressSpec),
+                exit = shrinkVertically(VocaMotion.popupSizeSpec) + fadeOut(VocaMotion.popupProgressSpec),
             ) {
                 NightField(
                     value = query,
@@ -335,7 +336,7 @@ private fun BlindTestHeroBanner(
         )
         Text(
             text = title,
-            style = Type.nightHeading.copy(
+            style = Type.uiStrong.copy(
                 fontSize = 16.sp,
                 lineHeight = 20.sp,
                 fontWeight = FontWeight.Bold,
@@ -596,8 +597,8 @@ private fun ChunkCardContent(
                     text = card.word,
                     style = Type.nightHeading.copy(
                         fontSize = 20.sp,
-                        lineHeight = 24.sp,
-                        fontWeight = FontWeight.Bold,
+                        lineHeight = 26.sp,
+                        fontWeight = FontWeight.SemiBold,
                         color = Palette.text1,
                     ),
                     maxLines = 1,
@@ -606,9 +607,10 @@ private fun ChunkCardContent(
                 if (card.phonetic.isNotBlank()) {
                     Text(
                         text = card.phonetic,
-                        style = Type.mono.copy(
+                        style = Type.nightIpa.copy(
                             fontSize = 12.sp,
                             lineHeight = 16.sp,
+                            fontWeight = FontWeight.Normal,
                             color = Palette.text3,
                         ),
                         maxLines = 1,
@@ -631,9 +633,9 @@ private fun ChunkCardContent(
             Text(
                 text = card.meaning,
                 style = Type.nightBody.copy(
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontSize = 13.5.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.Normal,
                     color = Palette.text2,
                 ),
                 maxLines = 2,
@@ -649,7 +651,7 @@ private fun ChunkCardContent(
                 ),
                 style = Type.nightBody.copy(
                     fontSize = 14.sp,
-                    lineHeight = 20.sp,
+                    lineHeight = 21.sp,
                     color = Palette.text3,
                 ),
                 maxLines = 3,

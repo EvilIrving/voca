@@ -7,7 +7,7 @@ const lineR = par => box(par, { dir: 'H', w: 'fill', main: 'MAX' });
 const base = ph => { const th = box(ph, { n: 'thread', dir: 'V', gap: 12, w: 320, x: 20, y: 104 }); U(th, 'Bubble/Role=Coach', { t: { text: 'Oh no, a barking dog at night is the worst! Did you get a chance to talk to your neighbor about it?' } }); return th; };
 const you = (th, s) => U(lineR(th), 'Bubble/Role=You', { t: { text: s } });
 const chat = ph => TB(ph, 'Chat', { title: 'Morning chat', sub: '自由对练 · 第 5 回合' });
-const status = (ph, tone, a, b) => { const s = U(ph, 'StatusPill/Tone=' + tone, { t: { label: a, action: b } }); at(s, 180 - s.width / 2, 640); return s; };
+const status = (ph, tone, a, b) => { const s = U(ph, 'StatusPill/Tone=' + tone, { t: { label: a, action: b } }); at(s, 180 - s.width / 2, 622); return s; };
 const SAY = 'Not yet. I am afraid it will make things awkward between us.';
 
 { const ph = slot(bd, 0, 'C1 · 转写中'); chat(ph); const th = base(ph); U(lineR(th), 'Bubble/Role=You Pending'); status(ph, 'You', '正在转写', '取消'); DK(ph, 'Idle'); }
@@ -40,18 +40,18 @@ const SAY = 'Not yet. I am afraid it will make things awkward between us.';
   const pn = box(ph, { n: 'panel', dir: 'V', w: 300, h: 792, pad: [52, 16, 24, 16], gap: 12, fill: C.bg, rs: [0, 32, 32, 0], stroke: C.tx, sa: 0.06, clip: true, x: 0, y: 0 });
   blob(pn, -120, -120, 260, C.vio, 0.3);
   const h = box(pn, { dir: 'H', w: 'fill', cross: 'CENTER' });
-  tx(h, '会话', { s: 24, w: 'b' }).layoutGrow = 1;
+  tx(h, '会话', { s: 24, w: 'b', serif: 1 }).layoutGrow = 1;
   U(h, 'IconButton/Kind=Surface');
   BTN(pn, '新会话', { sz: 'M', icon: 'add', w: 'fill' });
   const grp = (g, rows) => {
     tx(pn, g, { s: 12, w: 's', c: C.t4 });
-    for (const [k, c, n, d, sc, on] of rows) U(pn, 'SessionRow/State=' + (on ? 'On' : 'Off'), { t: { name: n, meta: d, score: [String(sc), [[String(sc), sc >= 85 ? C.lime : sc >= 70 ? C.amber : C.red]]] }, ic: { icon: [k, c] }, fill: { tile: [c, 0.16] } });
+    for (const [k, c, n, d, sc, on] of rows) U(pn, 'SessionRow/State=' + (on ? 'On' : 'Off'), { t: Object.assign({ name: n, score: [String(sc), [[String(sc), sc >= 85 ? C.lime : sc >= 70 ? C.amber : C.red]]] }, d ? { meta: d } : {}), hide: d ? [] : ['meta'], ic: { icon: [k, c] }, fill: { tile: [c, 0.16] } });
   };
-  grp('今天', [['chats', C.lime, 'Morning chat', '5 回合', 86, 1], ['target', C.lav, 'Snowed under', '语块特训 · 14 回合', 79]]);
-  grp('7 天内', [['flash', C.pink, '盲测 · 3 条', '9 回合', 72], ['chats', C.lime, 'Weekend hiking', '11 回合', 88], ['ielts', C.lav, 'Part 2 · A place', '雅思迁移 · 8 回合', 68]]);
-  const f = box(pn, { dir: 'H', gap: 8, cross: 'CENTER', x: 16, y: 724 });
-  U(f, 'IconButton/Kind=Surface', { ic: { icon: ['settings', C.t2] } });
+  grp('今天', [['chats', C.lime, 'Morning chat', '', 86, 1], ['target', C.lav, 'Snowed under', '语块特训', 79]]);
+  grp('7 天内', [['flash', C.pink, '盲测 · 3 条', '盲测复习', 72], ['chats', C.lime, 'Weekend hiking', '', 88], ['ielts', C.lav, 'Part 2 · A place', '雅思迁移', 68]]);
+  const f = box(pn, { dir: 'H', w: 268, gap: 8, main: 'MAX', cross: 'CENTER', x: 16, y: 724 });
   U(f, 'StatChip', { t: { label: '12 天' } });
+  U(f, 'IconButton/Kind=Surface', { ic: { icon: ['settings', C.t2] } });
 }
 {
   const ph = slot(bd, 5, 'C6 · 新会话玩法'); TB(ph, 'Home');

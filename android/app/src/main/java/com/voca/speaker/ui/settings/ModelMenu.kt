@@ -1,5 +1,6 @@
 package com.voca.speaker.ui.settings
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,11 +22,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -49,6 +53,8 @@ import com.voca.speaker.ui.icon.FluentIcons
 import com.voca.speaker.ui.theme.Palette
 import com.voca.speaker.ui.theme.Radius
 import com.voca.speaker.ui.theme.Type
+import com.voca.speaker.ui.theme.VocaMotion
+import com.voca.speaker.ui.theme.rememberPrefersReducedMotion
 
 /** 配置行固定五十四；选项行不管带不带副行都固定四十四。 */
 internal val ConfigRowHeight = 54.dp
@@ -155,7 +161,25 @@ fun ModelMenu(spec: MenuSpec, onPick: (String) -> Unit, onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         properties = PopupProperties(focusable = true),
     ) {
-        Box(Modifier.padding(inset)) {
+        val reducedMotion = rememberPrefersReducedMotion()
+        val reveal = remember { Animatable(if (reducedMotion) 1f else 0f) }
+        LaunchedEffect(Unit) {
+            if (!reducedMotion) {
+                reveal.animateTo(1f, animationSpec = VocaMotion.popupProgressSpec)
+            }
+        }
+        Box(
+            Modifier
+                .padding(inset)
+                .graphicsLayer {
+                    val p = reveal.value.coerceIn(0f, 1f)
+                    val s = VocaMotion.PopupStartScale + (1f - VocaMotion.PopupStartScale) * p
+                    scaleX = s
+                    scaleY = s
+                    alpha = p
+                    transformOrigin = TransformOrigin(0.5f, 0f)
+                },
+        ) {
             Column(
                 modifier = Modifier
                     .width(MenuWidth)

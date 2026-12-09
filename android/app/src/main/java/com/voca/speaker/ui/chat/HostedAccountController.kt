@@ -7,6 +7,7 @@ import com.voca.speaker.data.hosted.HostedResult
 import com.voca.speaker.data.hosted.TopupPack
 import com.voca.speaker.data.net.VocaNet
 import com.voca.speaker.data.settings.SettingsStore
+import com.voca.speaker.domain.HostedBillingState
 import com.voca.speaker.domain.HostedVoiceCatalog
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
@@ -17,11 +18,35 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-/** 充值或兑换码到账后的庆贺载荷，用于驱动 F3 支付成功页。 */
+enum class TopupSuccessKind(val wire: String) {
+    Pack("pack"),
+    Subscription("subscription"),
+    AutoRenewal("auto_renewal");
+
+    companion object {
+        fun of(wire: String?): TopupSuccessKind =
+            entries.firstOrNull { it.wire.equals(wire?.trim(), ignoreCase = true) } ?: Pack
+    }
+}
+
 data class TopupSuccessInfo(
     val addedCredits: Long,
     val totalCredits: Long,
+    val kind: TopupSuccessKind = TopupSuccessKind.Pack,
+    val detail: String = "",
 )
+
+private data class PriorSubSnapshot(
+    val subscriptionId: String,
+    val planId: String,
+    val status: String,
+    val cancelAtPeriodEnd: Boolean,
+    val pendingPlanId: String,
+    val action: String,
+) {
+    val isLive: Boolean
+        get() = status == "ACTIVE" || status == "PAST_DUE"
+}
 
 /**
  * 托管账号控制器：承接邮箱验证码登录、发码冷却、额度同步、兑换码充值、音色切换、
@@ -49,6 +74,9 @@ class HostedAccountController(
     private val _trialTopupAvailable = MutableStateFlow(true)
     val trialTopupAvailable: StateFlow<Boolean> = _trialTopupAvailable.asStateFlow()
 
+    private val _billingState = MutableStateFlow(HostedBillingState())
+    val billingState: StateFlow<HostedBillingState> = _billingState.asStateFlow()
+
     private val _lastTopupSuccess = MutableStateFlow<TopupSuccessInfo?>(null)
     val lastTopupSuccess: StateFlow<TopupSuccessInfo?> = _lastTopupSuccess.asStateFlow()
 
@@ -59,11 +87,19 @@ class HostedAccountController(
     private val sessionLock = Any()
     private val cooldownLock = Any()
     private val busyGen = AtomicLong(0L)
+    private val refreshGen = AtomicLong(0L)
+    private val lastAppliedRefreshGen = AtomicLong(0L)
     private var cooldownJob: Job? = null
     @Volatile
     private var awaitingTopupReturn: Boolean = false
     @Volatile
+    private var awaitingSubscriptionReturn: Boolean = false
+    @Volatile
+    private var awaitingAutoRenewalReturn: Boolean = false
+    @Volatile
     private var creditsBeforeTopup: Long = 0L
+    @Volatile
+    private var priorSubBeforeCheckout: PriorSubSnapshot? = null
 
     fun sendEmailOtp(email: String) {
         if (_busy.value || _otpCooldownSec.value > 0) return
@@ -122,6 +158,12 @@ class HostedAccountController(
                     val expiresAtMs = normalizeEpochMs(reply.expiresAt)
                     cancelOtpCooldown()
                     synchronized(sessionLock) {
+                        val loginGen = refreshGen.incrementAndGet()
+                        lastAppliedRefreshGen.set(loginGen)
+                        _billingState.value = HostedBillingState(
+                            subscriptionCredits = reply.account.subscriptionCredits,
+                            permanentCredits = reply.account.permanentCredits,
+                        )
                         settingsStore.update { current ->
                             current.copy(
                                 hosted = current.hosted.copy(
@@ -156,7 +198,8 @@ class HostedAccountController(
         }
         val tokenSnapshot = hosted.sessionToken
         val baseUrl = hosted.normalizedBaseUrl
-        scope.launch { performRefresh(baseUrl, tokenSnapshot) }
+        val expectedGen = refreshGen.incrementAndGet()
+        scope.launch { performRefresh(baseUrl, tokenSnapshot, expectedGen = expectedGen) }
     }
 
     /** 请求一次性充值链接，拉起对应档位的支付宝收银台，并标记切回前台后自动复查额度。 */
@@ -181,14 +224,15 @@ class HostedAccountController(
                 is HostedResult.Ok -> {
                     val reply = res.value
                     synchronized(sessionLock) {
-                        settingsStore.update { current ->
-                            if (current.hosted.sessionToken != tokenSnapshot) return@update current
-                            current.copy(hosted = current.hosted.copy(credits = reply.credits))
+                        if (settingsStore.settings.value.hosted.sessionToken == tokenSnapshot) {
+                            settingsStore.update { current ->
+                                current.copy(hosted = current.hosted.copy(credits = reply.credits))
+                            }
+                            creditsBeforeTopup = reply.credits.coerceAtLeast(previousCredits)
+                            awaitingTopupReturn = true
+                            _pendingTopupUrl.value = reply.purchaseUrl
                         }
                     }
-                    creditsBeforeTopup = reply.credits.coerceAtLeast(previousCredits)
-                    awaitingTopupReturn = true
-                    _pendingTopupUrl.value = reply.purchaseUrl
                 }
                 is HostedResult.Failed -> {
                     if (res.httpStatus == 401) {
@@ -203,27 +247,208 @@ class HostedAccountController(
         }
     }
 
+    fun requestSubscriptionCheckout(planId: String) {
+        if (_busy.value) return
+        val hosted = settingsStore.settings.value.hosted
+        if (!hosted.signedIn) {
+            showNotice("请先登录账号")
+            return
+        }
+        if (hosted.isExpired(nowMs())) {
+            if (clearSessionIfTokenMatches(hosted.sessionToken)) {
+                showNotice(ProviderFault.HOSTED_SESSION_EXPIRED)
+            }
+            return
+        }
+        val tokenSnapshot = hosted.sessionToken
+        val baseUrl = hosted.normalizedBaseUrl
+        val previousCredits = hosted.credits
+        val priorSub = snapshotPriorSubscription("subscribe")
+        launchBusy {
+            when (val res = hostedClient.createSubscriptionCheckout(baseUrl, tokenSnapshot, planId)) {
+                is HostedResult.Ok -> {
+                    val reply = res.value
+                    synchronized(sessionLock) {
+                        if (settingsStore.settings.value.hosted.sessionToken == tokenSnapshot) {
+                            creditsBeforeTopup = previousCredits
+                            priorSubBeforeCheckout = priorSub
+                            awaitingSubscriptionReturn = true
+                            _pendingTopupUrl.value = reply.checkoutUrl
+                        }
+                    }
+                }
+                is HostedResult.Failed -> handleHostedFailure(tokenSnapshot, res)
+            }
+        }
+    }
+
+    fun modifySubscription(action: String, targetPlanId: String = "") {
+        if (_busy.value) return
+        val hosted = settingsStore.settings.value.hosted
+        if (!hosted.signedIn) {
+            showNotice("请先登录账号")
+            return
+        }
+        if (hosted.isExpired(nowMs())) {
+            if (clearSessionIfTokenMatches(hosted.sessionToken)) {
+                showNotice(ProviderFault.HOSTED_SESSION_EXPIRED)
+            }
+            return
+        }
+        val tokenSnapshot = hosted.sessionToken
+        val baseUrl = hosted.normalizedBaseUrl
+        val previousCredits = hosted.credits
+        val priorSub = snapshotPriorSubscription(action)
+        launchBusy {
+            when (val res = hostedClient.modifySubscription(baseUrl, tokenSnapshot, action, targetPlanId)) {
+                is HostedResult.Ok -> {
+                    val reply = res.value
+                    if (reply.immediate || reply.checkoutUrl.isBlank()) {
+                        performRefresh(baseUrl, tokenSnapshot, expectedGen = refreshGen.incrementAndGet())
+                        val stillSignedIn = synchronized(sessionLock) {
+                            settingsStore.settings.value.hosted.sessionToken == tokenSnapshot
+                        }
+                        if (stillSignedIn) {
+                            val notice = when {
+                                action == "cancel" && priorSub?.status == "PAST_DUE" -> "订阅已取消"
+                                action == "cancel" -> "已预约到期取消"
+                                else -> "订阅已更新"
+                            }
+                            showNotice(notice)
+                        }
+                    } else {
+                        synchronized(sessionLock) {
+                            if (settingsStore.settings.value.hosted.sessionToken == tokenSnapshot) {
+                                creditsBeforeTopup = previousCredits
+                                priorSubBeforeCheckout = priorSub
+                                awaitingSubscriptionReturn = true
+                                _pendingTopupUrl.value = reply.checkoutUrl
+                            }
+                        }
+                    }
+                }
+                is HostedResult.Failed -> handleHostedFailure(tokenSnapshot, res)
+            }
+        }
+    }
+
+    fun signAutoRenewal(packId: String, triggerCredits: Long) {
+        if (_busy.value) return
+        val hosted = settingsStore.settings.value.hosted
+        if (!hosted.signedIn) {
+            showNotice("请先登录账号")
+            return
+        }
+        val tokenSnapshot = hosted.sessionToken
+        val baseUrl = hosted.normalizedBaseUrl
+        launchBusy {
+            when (val res = hostedClient.signAutoRenewal(baseUrl, tokenSnapshot, packId, triggerCredits)) {
+                is HostedResult.Ok -> {
+                    val reply = res.value
+                    if (reply.simulatedActive || reply.signUrl.isBlank()) {
+                        performRefresh(baseUrl, tokenSnapshot, expectedGen = refreshGen.incrementAndGet())
+                        val stillSignedIn = synchronized(sessionLock) {
+                            if (settingsStore.settings.value.hosted.sessionToken == tokenSnapshot) {
+                                val total = settingsStore.settings.value.hosted.credits
+                                _lastTopupSuccess.value = TopupSuccessInfo(
+                                    addedCredits = 0L,
+                                    totalCredits = total,
+                                    kind = TopupSuccessKind.AutoRenewal,
+                                    detail = "≤ ${reply.triggerCredits} 自动续 ¥${reply.priceYuan}",
+                                )
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        if (stillSignedIn) showNotice("自动续购已开启")
+                    } else {
+                        synchronized(sessionLock) {
+                            if (settingsStore.settings.value.hosted.sessionToken == tokenSnapshot) {
+                                awaitingAutoRenewalReturn = true
+                                _pendingTopupUrl.value = reply.signUrl
+                            }
+                        }
+                    }
+                }
+                is HostedResult.Failed -> handleHostedFailure(tokenSnapshot, res)
+            }
+        }
+    }
+
+    fun disableAutoRenewal() {
+        if (_busy.value) return
+        val hosted = settingsStore.settings.value.hosted
+        if (!hosted.signedIn) return
+        val tokenSnapshot = hosted.sessionToken
+        val baseUrl = hosted.normalizedBaseUrl
+        launchBusy {
+            when (val res = hostedClient.disableAutoRenewal(baseUrl, tokenSnapshot)) {
+                is HostedResult.Ok -> {
+                    performRefresh(baseUrl, tokenSnapshot, expectedGen = refreshGen.incrementAndGet())
+                    val stillSignedIn = synchronized(sessionLock) {
+                        settingsStore.settings.value.hosted.sessionToken == tokenSnapshot
+                    }
+                    if (stillSignedIn) showNotice("已关闭自动续购")
+                }
+                is HostedResult.Failed -> handleHostedFailure(tokenSnapshot, res)
+            }
+        }
+    }
+
     fun consumePendingTopupUrl(url: String) {
         _pendingTopupUrl.compareAndSet(url, null)
     }
 
-    /** 支付页返回 voca://settings 或切回前台时自动向服务端复查权威余额，不把页面跳转当作到账。 */
+    /** 支付页返回 voca://topup / voca://settings 或切回前台时自动向服务端复查权威余额与订阅终态，不把页面跳转当作到账。 */
     fun onForegroundResume() {
         val hosted = settingsStore.settings.value.hosted
         if (!hosted.signedIn || hosted.isExpired(nowMs())) {
-            awaitingTopupReturn = false
+            synchronized(sessionLock) {
+                awaitingTopupReturn = false
+                awaitingSubscriptionReturn = false
+                awaitingAutoRenewalReturn = false
+                priorSubBeforeCheckout = null
+            }
             return
         }
-        val notifyDelta = awaitingTopupReturn
-        awaitingTopupReturn = false
-        val baseline = creditsBeforeTopup
+        val expectedGen: Long
+        val notifyPackDelta: Boolean
+        val syncSub: Boolean
+        val checkAutoRenewal: Boolean
+        val baseline: Long
+        val priorSub: PriorSubSnapshot?
+        synchronized(sessionLock) {
+            expectedGen = refreshGen.incrementAndGet()
+            notifyPackDelta = awaitingTopupReturn
+            syncSub = awaitingSubscriptionReturn
+            checkAutoRenewal = awaitingAutoRenewalReturn
+            baseline = creditsBeforeTopup
+            priorSub = priorSubBeforeCheckout
+            awaitingTopupReturn = false
+            awaitingSubscriptionReturn = false
+            awaitingAutoRenewalReturn = false
+            priorSubBeforeCheckout = null
+        }
         val tokenSnapshot = hosted.sessionToken
         val baseUrl = hosted.normalizedBaseUrl
         scope.launch {
+            var syncedSubAdded = 0L
+            if (syncSub) {
+                when (val syncRes = hostedClient.syncSubscription(baseUrl, tokenSnapshot)) {
+                    is HostedResult.Ok -> syncedSubAdded = syncRes.value.addedCredits
+                    is HostedResult.Failed -> Unit
+                }
+            }
             performRefresh(
                 baseUrl = baseUrl,
                 tokenSnapshot = tokenSnapshot,
-                topupBaselineCredits = if (notifyDelta) baseline else null,
+                expectedGen = expectedGen,
+                topupBaselineCredits = if (notifyPackDelta || syncSub) baseline else null,
+                fromSubscriptionReturn = syncSub,
+                syncedSubAdded = syncedSubAdded,
+                priorSub = priorSub,
+                fromAutoRenewalReturn = checkAutoRenewal,
             )
         }
     }
@@ -253,16 +478,25 @@ class HostedAccountController(
             when (val res = hostedClient.redeemCode(baseUrl, tokenSnapshot, cleanCode, idempotencyKey)) {
                 is HostedResult.Ok -> {
                     val reply = res.value
+                    var applied = false
                     synchronized(sessionLock) {
-                        settingsStore.update { current ->
-                            if (current.hosted.sessionToken != tokenSnapshot) return@update current
-                            current.copy(hosted = current.hosted.copy(credits = reply.credits))
+                        if (settingsStore.settings.value.hosted.sessionToken == tokenSnapshot) {
+                            applied = true
+                            settingsStore.update { current ->
+                                current.copy(hosted = current.hosted.copy(credits = reply.credits))
+                            }
+                            val currentBilling = _billingState.value
+                            _billingState.value = currentBilling.copy(
+                                permanentCredits = (reply.credits - currentBilling.subscriptionCredits).coerceAtLeast(0L),
+                            )
+                            if (reply.creditedCredits > 0L) {
+                                _lastTopupSuccess.value = TopupSuccessInfo(reply.creditedCredits, reply.credits)
+                            }
                         }
                     }
-                    if (reply.creditedCredits > 0L) {
-                        _lastTopupSuccess.value = TopupSuccessInfo(reply.creditedCredits, reply.credits)
+                    if (applied) {
+                        showNotice("已兑换 ${reply.creditedCredits} Credits")
                     }
-                    showNotice("已兑换 ${reply.creditedCredits} Credits")
                 }
                 is HostedResult.Failed -> {
                     if (res.httpStatus == 401) {
@@ -365,37 +599,109 @@ class HostedAccountController(
         }
     }
 
+    private fun snapshotPriorSubscription(action: String): PriorSubSnapshot? {
+        val current = _billingState.value.subscription ?: return null
+        return PriorSubSnapshot(
+            subscriptionId = current.subscriptionId,
+            planId = current.planId,
+            status = current.status,
+            cancelAtPeriodEnd = current.cancelAtPeriodEnd,
+            pendingPlanId = current.pendingPlanId,
+            action = action,
+        )
+    }
+
     private suspend fun performRefresh(
         baseUrl: String,
         tokenSnapshot: String,
+        expectedGen: Long,
         topupBaselineCredits: Long? = null,
+        fromSubscriptionReturn: Boolean = false,
+        syncedSubAdded: Long = 0L,
+        priorSub: PriorSubSnapshot? = null,
+        fromAutoRenewalReturn: Boolean = false,
     ) {
         when (val res = hostedClient.fetchAccount(baseUrl, tokenSnapshot)) {
             is HostedResult.Ok -> {
                 val snapshot = res.value
                 val account = snapshot.account
                 val remoteVoices = snapshot.voices
-                _trialTopupAvailable.value = snapshot.topupTrialEnabled
-                synchronized(sessionLock) {
-                    settingsStore.update { current ->
-                        if (current.hosted.sessionToken != tokenSnapshot) return@update current
-                        val syncedVoice = current.hosted.voice.takeIf { currentVoice ->
-                            remoteVoices.any { it.id == currentVoice }
-                        } ?: remoteVoices.firstOrNull { HostedVoiceCatalog.isKnown(it.id) }?.id
-                            ?: current.hosted.resolvedVoice
-                        current.copy(
-                            hosted = current.hosted.copy(
-                                email = account.email.ifBlank { current.hosted.email },
-                                credits = account.credits,
-                                voice = syncedVoice,
-                            ),
+                var noticeToShow: String? = null
+                val accepted = synchronized(sessionLock) {
+                    if (settingsStore.settings.value.hosted.sessionToken != tokenSnapshot ||
+                        expectedGen < lastAppliedRefreshGen.get()
+                    ) {
+                        false
+                    } else {
+                        lastAppliedRefreshGen.set(expectedGen)
+                        _trialTopupAvailable.value = snapshot.topupTrialEnabled
+                        _billingState.value = snapshot.billing
+                        settingsStore.update { current ->
+                            val syncedVoice = current.hosted.voice.takeIf { currentVoice ->
+                                remoteVoices.any { it.id == currentVoice }
+                            } ?: remoteVoices.firstOrNull { HostedVoiceCatalog.isKnown(it.id) }?.id
+                                ?: current.hosted.resolvedVoice
+                            current.copy(
+                                hosted = current.hosted.copy(
+                                    email = account.email.ifBlank { current.hosted.email },
+                                    credits = account.credits,
+                                    voice = syncedVoice,
+                                ),
+                            )
+                        }
+                        val added = maxOf(
+                            syncedSubAdded,
+                            topupBaselineCredits?.let { account.credits - it } ?: 0L,
                         )
+                        val sub = snapshot.billing.subscription
+                        val ar = snapshot.billing.autoRenewal
+                        when {
+                            fromSubscriptionReturn -> {
+                                when {
+                                    added > 0L || (priorSub?.isLive != true && sub != null && sub.isLive) -> {
+                                        val granted = if (added > 0L) added else (sub?.periodCredits ?: 0L)
+                                        val detail = sub?.planName.orEmpty()
+                                        _lastTopupSuccess.value = TopupSuccessInfo(
+                                            addedCredits = granted,
+                                            totalCredits = account.credits,
+                                            kind = TopupSuccessKind.Subscription,
+                                            detail = detail,
+                                        )
+                                        if (granted > 0L) {
+                                            noticeToShow = "订阅已生效，到账 $granted Credits"
+                                        }
+                                    }
+                                    sub != null && priorSub != null && priorSub.isLive -> {
+                                        when {
+                                            sub.pendingPlanId != priorSub.pendingPlanId && sub.pendingPlanId.isNotBlank() -> {
+                                                noticeToShow = "已预约下周期切换"
+                                            }
+                                            priorSub.cancelAtPeriodEnd && !sub.cancelAtPeriodEnd -> {
+                                                noticeToShow = "已恢复自动续订"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            fromAutoRenewalReturn && ar != null && ar.isActive -> {
+                                _lastTopupSuccess.value = TopupSuccessInfo(
+                                    addedCredits = 0L,
+                                    totalCredits = account.credits,
+                                    kind = TopupSuccessKind.AutoRenewal,
+                                    detail = "≤ ${ar.triggerCredits} 自动续 ¥${ar.priceYuan}",
+                                )
+                                noticeToShow = "自动续购已开启"
+                            }
+                            added > 0L -> {
+                                _lastTopupSuccess.value = TopupSuccessInfo(added, account.credits)
+                                noticeToShow = "已到账 $added Credits"
+                            }
+                        }
+                        true
                     }
                 }
-                val added = topupBaselineCredits?.let { account.credits - it } ?: 0L
-                if (added > 0L) {
-                    _lastTopupSuccess.value = TopupSuccessInfo(added, account.credits)
-                    showNotice("已到账 $added Credits")
+                if (accepted) {
+                    noticeToShow?.let(showNotice)
                 }
             }
             is HostedResult.Failed -> {
@@ -405,6 +711,16 @@ class HostedAccountController(
                     }
                 }
             }
+        }
+    }
+
+    private fun handleHostedFailure(tokenSnapshot: String, res: HostedResult.Failed) {
+        if (res.httpStatus == 401) {
+            if (clearSessionIfTokenMatches(tokenSnapshot)) {
+                showNotice(res.notice)
+            }
+        } else {
+            showNotice(res.notice)
         }
     }
 
@@ -426,6 +742,18 @@ class HostedAccountController(
     }
 
     private fun clearHostedSessionLocked() {
+        val clearedGen = refreshGen.incrementAndGet()
+        if (clearedGen > lastAppliedRefreshGen.get()) {
+            lastAppliedRefreshGen.set(clearedGen)
+        }
+        awaitingTopupReturn = false
+        awaitingSubscriptionReturn = false
+        awaitingAutoRenewalReturn = false
+        priorSubBeforeCheckout = null
+        creditsBeforeTopup = 0L
+        _pendingTopupUrl.value = null
+        _lastTopupSuccess.value = null
+        _billingState.value = HostedBillingState()
         settingsStore.update { current ->
             current.copy(
                 hosted = current.hosted.copy(

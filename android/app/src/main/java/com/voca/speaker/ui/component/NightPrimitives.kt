@@ -761,9 +761,9 @@ fun NightTopBar(
                 Text(
                     text = title,
                     style = if (kind == NightTopBarKind.Chat) {
-                        Type.nightHeading.copy(fontSize = 18.sp, lineHeight = 22.sp)
+                        Type.nightHeading.copy(fontSize = 18.sp, lineHeight = 24.sp)
                     } else {
-                        Type.nightHeading.copy(fontSize = 20.sp, lineHeight = 24.sp)
+                        Type.nightHeading.copy(fontSize = 20.sp, lineHeight = 26.sp)
                     },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

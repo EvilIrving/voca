@@ -87,8 +87,6 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private val SheetScrim = Color.Black.copy(alpha = 0.50f)
-
 private val OriginalChangedSpan = SpanStyle(
     color = Palette.danger,
     fontWeight = FontWeight.Medium,
@@ -149,49 +147,37 @@ fun ReviewSheet(
     val maxSheetHeight = LocalConfiguration.current.screenHeightDp.dp * 0.9f
     val sheetShape = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet)
 
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(SheetScrim)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onDismiss,
-                ),
-        )
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = maxSheetHeight)
-                .clip(sheetShape)
-                .background(Palette.bg)
-                .drawBehind {
-                    val radius = size.width * 0.62f
-                    val center = Offset(size.width * 0.88f, 0f)
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                Palette.pink.copy(alpha = 0.16f),
-                                Palette.pink.copy(alpha = 0.05f),
-                                Color.Transparent,
-                            ),
-                            center = center,
-                            radius = radius,
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = maxSheetHeight)
+            .clip(sheetShape)
+            .background(Palette.bg)
+            .drawBehind {
+                val radius = size.width * 0.62f
+                val center = Offset(size.width * 0.88f, 0f)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Palette.pink.copy(alpha = 0.16f),
+                            Palette.pink.copy(alpha = 0.05f),
+                            Color.Transparent,
                         ),
-                        radius = radius,
                         center = center,
-                    )
-                }
-                .border(1.dp, Palette.strokeSubtle, sheetShape)
-                // 吞掉抽屉空白处的点击，避免透传到背后遮罩误关闭。
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {},
-                ),
-        ) {
+                        radius = radius,
+                    ),
+                    radius = radius,
+                    center = center,
+                )
+            }
+            .border(1.dp, Palette.strokeSubtle, sheetShape)
+            // 吞掉抽屉空白处的点击，避免透传到背后遮罩误关闭。
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+            ),
+    ) {
             NightSheetHeader(
                 title = sheetTitle,
                 onClose = onDismiss,
@@ -277,11 +263,10 @@ fun ReviewSheet(
                 Spacer(Modifier.height(6.dp))
             }
 
-            PinnedSheetFooter(
-                onContinue = onContinue,
-                onSaveToVocab = onSaveToVocab,
-            )
-        }
+        PinnedSheetFooter(
+            onContinue = onContinue,
+            onSaveToVocab = onSaveToVocab,
+        )
     }
 }
 
@@ -518,11 +503,11 @@ private fun ScoreGaugeCard(
                 }
                 Text(
                     text = (animated.value * 100f).roundToInt().toString(),
-                    style = Type.nightDisplay.copy(
+                    style = Type.nightMetric.copy(
                         fontSize = 34.sp,
                         lineHeight = 38.sp,
-                        letterSpacing = (-0.5).sp,
-                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = (-0.68).sp,
+                        fontWeight = FontWeight.Bold,
                         color = Palette.text1,
                     ),
                 )
@@ -759,9 +744,9 @@ private fun RewriteCard(
             Text(
                 text = rewriteText,
                 style = Type.nightChat.copy(
-                    fontSize = 18.sp,
-                    lineHeight = 26.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 17.sp,
+                    lineHeight = 25.sp,
+                    fontWeight = FontWeight.Medium,
                     color = Palette.text1,
                 ),
                 modifier = Modifier.fillMaxWidth(),

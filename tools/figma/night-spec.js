@@ -26,16 +26,27 @@ for (const [n, val, sc] of NUM) { const v = have[n] || figma.variables.createVar
 
 // ---------- 文字样式 ----------
 const ts = await figma.getLocalTextStylesAsync();
-const TS = [['Night/Display', 'Outfit', 'ExtraBold', 64, 64, -3], ['Night/Title', 'Outfit', 'Bold', 32, 40, 0], ['Night/Heading', 'Outfit', 'Bold', 22, 30, 0],
-  ['Night/Chat', 'Outfit', 'Medium', 16, 23, 0], ['Night/Chat CN', 'Noto Sans SC', 'Medium', 15, 23, 0], ['Night/Body', 'Outfit', 'Regular', 14, 20, 0],
-  ['Night/Label', 'Outfit', 'SemiBold', 12, 16, 0], ['Night/Label CN', 'Noto Sans SC', 'Medium', 12, 16, 0], ['Night/Timer', 'JetBrains Mono', 'Medium', 56, 64, 0], ['Night/IPA', 'JetBrains Mono', 'Medium', 15, 20, 0]];
+const TS = [
+  ['Night/Display', 'Newsreader', 'Bold', 64, 68, -2.5],
+  ['Night/Tagline', 'Newsreader', 'Italic', 22, 30, 0],
+  ['Night/Title', 'Noto Serif SC', 'Bold', 32, 42, 0],
+  ['Night/Heading', 'Noto Serif SC', 'SemiBold', 22, 30, 0],
+  ['Night/Metric', 'Inter', 'Bold', 64, 68, -2],
+  ['Night/Chat', 'Inter', 'Regular', 16, 25, 1],
+  ['Night/Chat CN', 'Noto Sans SC', 'Regular', 15, 24, 1.5],
+  ['Night/Body', 'Inter', 'Regular', 14, 22, 0],
+  ['Night/Label', 'Inter', 'Medium', 12, 16, 1],
+  ['Night/Label CN', 'Noto Sans SC', 'Medium', 12, 16, 0],
+  ['Night/Timer', 'IBM Plex Mono', 'Medium', 56, 64, 0],
+  ['Night/IPA', 'Inter', 'Medium', 15, 20, 2]
+];
 for (const [n, fa, st, sz, lh, ls] of TS) {
   const s = ts.find(x => x.name === n) || figma.createTextStyle();
   s.name = n; s.fontName = ff(fa, st); s.fontSize = sz; s.lineHeight = { unit: 'PIXELS', value: lh }; s.letterSpacing = { unit: 'PERCENT', value: ls };
 }
 // ---------- 效果样式 ----------
 const es = await figma.getLocalEffectStylesAsync();
-const ES = [['Night/Glow You', [sh(C.lime, 0.55, 30)]], ['Night/Glow Coach', [sh(C.vio, 0.4, 28)]], ['Night/Glow Sound', [sh(C.pink, 0.45, 26)]],
+const ES = [['Night/Glow You', [sh(C.lime, 0.55, 27)]], ['Night/Glow Coach', [sh(C.vio, 0.4, 28)]], ['Night/Glow Sound', [sh(C.pink, 0.45, 26)]],
   ['Night/Float', [sh('#000000', 0.5, 32, 12)]], ['Night/Frost', [{ type: 'BACKGROUND_BLUR', radius: 20, visible: true }]]];
 for (const [n, fx] of ES) { const s = es.find(x => x.name === n) || figma.createEffectStyle(); s.name = n; s.effects = fx; }
 
@@ -45,10 +56,10 @@ const B = box(PG, { n: 'NIGHT 规范', dir: 'V', w: 1680, pad: 72, gap: 56, r: 4
 B.x = 0; B.y = 0;
 const hd = box(B, { dir: 'V', gap: 10 });
 tx(hd, 'VOCA · NIGHT', { s: 14, w: 'b', c: C.lime, ls: 14 });
-tx(hd, '夜光设计规范', { s: 48, w: 'b' });
+tx(hd, '夜光设计规范', { s: 48, w: 'b', serif: 1 });
 tx(hd, '颜色就是身份：青柠是你，紫光是陪练，粉色是发音，薰衣草是语法。屏幕上只有四类字——身份与状态、说话内容、动作词、评测数据。', { s: 16, w: 'r', c: C.t3, wd: 1100 });
 
-function sec(title) { const s = box(B, { dir: 'V', gap: 20, w: 'fill' }); tx(s, title, { s: 24, w: 'b' }); return s; }
+function sec(title) { const s = box(B, { dir: 'V', gap: 20, w: 'fill' }); tx(s, title, { s: 24, w: 'b', serif: 1 }); return s; }
 
 const s1 = sec('颜色 · 身份');
 const r1 = box(s1, { dir: 'H', gap: 20 });
@@ -67,18 +78,25 @@ for (const [c, n] of [[C.bg, 'bg'], [C.s1, 'surface-1'], [C.s2, 'surface-2'], [C
 const s2 = sec('字体');
 const r3 = box(s2, { dir: 'H', gap: 40 });
 const tl = box(r3, { dir: 'V', gap: 14, w: 760 });
-for (const [n, sz, w, sample] of [['Display 64 · Outfit ExtraBold', 64, 'x', 'Voca'], ['Title 32 · Outfit Bold', 32, 'b', '选择服务 Choose'], ['Heading 22', 22, 'b', '第 4 回合'], ['Chat 16 · Outfit Medium', 16, 'm', 'Did you get a chance to talk to your neighbor?'], ['Chat CN 15 · 思源黑体 Medium', 15, 'm', '昨晚的事，用过去式'], ['Label 12 · SemiBold', 12, 's', '发音 86 · 语法 2 处']]) {
-  const r = box(tl, { dir: 'H', gap: 24, cross: 'CENTER' }); tx(r, n, { s: 12, w: 'm', c: C.t4 }).resize(220, 16); tx(r, sample, { s: sz, w });
+for (const [n, sz, w, sample, extra] of [
+  ['Display 64 · Newsreader Bold', 64, 'b', 'Voca', { serif: 1, lh: 68, ls: -2.5 }],
+  ['Title 32 · Noto Serif SC', 32, 'b', '选择服务 Choose', { serif: 1, lh: 42 }],
+  ['Heading 22 · Noto Serif SC', 22, 's', '第 4 回合', { serif: 1, lh: 30 }],
+  ['Chat 16/25 · Inter Regular', 16, 'r', 'Did you get a chance to talk to your neighbor?', { lh: 25, ls: 1 }],
+  ['Chat CN 15/24 · Noto Sans SC', 15, 'r', '昨晚的事，用过去式', { lh: 24, ls: 1.5 }],
+  ['Label 12 · Inter / Sans SC', 12, 'm', '发音 86 · 语法 2 处', { lh: 16 }]
+]) {
+  const r = box(tl, { dir: 'H', gap: 24, cross: 'CENTER' }); tx(r, n, { s: 12, w: 'm', c: C.t4 }).resize(220, 16); tx(r, sample, Object.assign({ s: sz, w }, extra));
 }
 const mono = box(r3, { dir: 'V', gap: 14 });
-tx(mono, 'Timer 56 · JetBrains Mono', { s: 12, w: 'm', c: C.t4 }); tx(mono, '0:07,4', { s: 56, mono: 1, w: 'm' });
-tx(mono, 'IPA 15', { s: 12, w: 'm', c: C.t4 }); tx(mono, '/ˈneɪ.bɚ/  /ð/', { s: 18, mono: 1, w: 'm', c: C.pink });
+tx(mono, 'Timer 56 · IBM Plex Mono', { s: 12, w: 'm', c: C.t4 }); tx(mono, '0:07,4', { s: 56, mono: 1, w: 'm' });
+tx(mono, 'IPA 15 · Inter Medium', { s: 12, w: 'm', c: C.t4 }); tx(mono, '/ˈneɪ.bɚ/  /ð/', { s: 18, w: 'm', ls: 2, c: C.pink });
 
 const s3 = sec('形状 · 光');
 const r4 = box(s3, { dir: 'H', gap: 28, cross: 'CENTER' });
 for (const [r, n] of [[14, 'chip 14'], [22, 'bubble 22'], [24, 'card 24'], [32, 'sheet 32']]) { const k = box(r4, { dir: 'V', gap: 8, cross: 'CENTER' }); box(k, { w: 120, h: 80, r, fill: C.s2, stroke: C.tx, sa: 0.1 }); tx(k, n, { s: 12, w: 'm', c: C.t3 }); }
 const og = box(r4, { dir: 'H', w: 120, h: 120, main: 'CENTER', cross: 'CENTER' });
-box(og, { dir: 'H', w: 76, h: 76, r: 38, fill: C.lime, glow: [C.lime, 0.55, 30] });
+box(og, { dir: 'H', w: 76, h: 76, r: 38, fill: C.lime, glow: [C.lime, 0.55, 27] });
 tx(r4, 'Glow You · 只给你能按的那颗', { s: 13, w: 'm', c: C.t3 });
 const fr = box(r4, { dir: 'H', w: 200, h: 68, r: 34, fill: C.s1, fa: 0.92, stroke: C.tx, sa: 0.06, main: 'CENTER', cross: 'CENTER' });
 tx(fr, 'Frost 20 · 语音坞', { s: 13, w: 'm', c: C.t3 });
@@ -98,7 +116,7 @@ tx(s4, '点一下等于旧方案里的「按住再上滑锁定」，一步到位
 const s5 = sec('动效');
 const r5 = box(s5, { dir: 'H', gap: 16, wrap: 16, w: 'fill' });
 for (const [n, d, c] of [
-  ['圆钮呼吸', '半径随电平 1.0–1.35×，电平平滑 0.9 / 0.1；双光环 160 / 220 透明度 25% / 12%', C.lime],
+  ['圆钮呼吸', '半径随电平 1.0–1.35×，电平平滑 0.9 / 0.1；仅留圆钮自身发光，无外侧细线光圈', C.lime],
   ['气泡弹入', '弹簧 刚度 420 阻尼比 0.7；缩放 0.92→1，位移 12→0', C.lime],
   ['成绩芯片', '回合评完后自左向右逐枚弹出，间隔 90ms，缩放 0.6→1.08→1', C.pink],
   ['朗读点亮', '读过的词转亮白，当前词青柠下划线，陪练气泡紫光描边随声音明灭', C.vio],

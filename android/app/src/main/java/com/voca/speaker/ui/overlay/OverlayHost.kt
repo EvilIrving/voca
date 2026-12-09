@@ -1,7 +1,7 @@
 package com.voca.speaker.ui.overlay
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -57,6 +57,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -85,6 +87,8 @@ import com.voca.speaker.ui.theme.Palette
 import com.voca.speaker.ui.theme.Radius
 import com.voca.speaker.ui.theme.Spacing
 import com.voca.speaker.ui.theme.Type
+import com.voca.speaker.ui.theme.VocaMotion
+import com.voca.speaker.ui.theme.rememberPrefersReducedMotion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -92,7 +96,6 @@ import kotlinx.coroutines.flow.asStateFlow
 
 private const val DefaultNoticeDurationMs = 2_400L
 private const val DefaultActionNoticeDurationMs = 5_000L
-private const val NoticeAnimMs = 180
 
 private val NoticePillShape = RoundedCornerShape(Radius.pill)
 private val ModalSheetShape = RoundedCornerShape(Radius.sheet)
@@ -257,8 +260,10 @@ fun VocaNoticeHost(
     ) {
         AnimatedVisibility(
             visible = item != null,
-            enter = fadeIn(tween(NoticeAnimMs)) + slideInVertically(tween(NoticeAnimMs)) { -it / 2 },
-            exit = fadeOut(tween(NoticeAnimMs)) + slideOutVertically(tween(NoticeAnimMs)) { -it / 2 },
+            enter = fadeIn(VocaMotion.toastProgressSpec) +
+                slideInVertically(VocaMotion.toastOffsetSpec) { -it / 2 },
+            exit = fadeOut(VocaMotion.toastProgressSpec) +
+                slideOutVertically(VocaMotion.toastOffsetSpec) { -it / 2 },
             modifier = Modifier.padding(top = 52.dp, start = Spacing.screen, end = Spacing.screen),
         ) {
             shown?.let { notice ->
@@ -466,8 +471,31 @@ class OverlayController {
 @Composable
 fun VocaOverlayHost(controller: OverlayController) {
     val modal by controller.activeModal.collectAsStateWithLifecycle()
-    val current = modal ?: return
-    val dismissible = OverlayController.isUserDismissible(current)
+    val reducedMotion = rememberPrefersReducedMotion()
+    var carried by remember { mutableStateOf<VocaModal?>(modal) }
+    SideEffect {
+        if (modal != null) carried = modal
+    }
+    val visible = modal != null
+    val progress = remember { Animatable(if (visible && reducedMotion) 1f else 0f) }
+
+    LaunchedEffect(visible, reducedMotion) {
+        val target = if (visible) 1f else 0f
+        if (reducedMotion) {
+            progress.snapTo(target)
+        } else if (progress.value != target || progress.isRunning) {
+            progress.animateTo(targetValue = target, animationSpec = VocaMotion.dialogProgressSpec)
+        }
+        if (!visible && progress.value <= 0.001f) {
+            carried = null
+        }
+    }
+
+    val current = modal ?: carried
+    val mounted = visible || progress.value > 0.001f || progress.isRunning
+    if (!mounted || current == null) return
+
+    val dismissible = visible && OverlayController.isUserDismissible(current)
     val maxCardWidth = when (current) {
         is VocaModal.TextEditor -> if (current.singleLine) 300.dp else 320.dp
         is VocaModal.Document, is VocaModal.Feedback -> 320.dp
@@ -483,7 +511,7 @@ fun VocaOverlayHost(controller: OverlayController) {
             decorFitsSystemWindows = false,
         ),
     ) {
-        // 弹窗是独立窗口，显式让出键盘与阴影扩展区，避免键盘遮挡输入区或窗口裁断暖影。
+        // 弹窗是独立窗口，显式让出键盘与阴影扩展区，卡片按临界阻尼弹簧微升显影。
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -500,6 +528,15 @@ fun VocaOverlayHost(controller: OverlayController) {
                 modifier = Modifier
                     .widthIn(max = maxCardWidth)
                     .fillMaxWidth()
+                    .graphicsLayer {
+                        val p = progress.value.coerceIn(0f, 1f)
+                        val s = VocaMotion.DialogStartScale + (1f - VocaMotion.DialogStartScale) * p
+                        scaleX = s
+                        scaleY = s
+                        alpha = p
+                        translationY = (1f - p) * VocaMotion.DialogStartLift.toPx()
+                        transformOrigin = TransformOrigin.Center
+                    }
                     .dropShadow(ModalSheetShape, ModalShadow),
             ) {
                 when (current) {

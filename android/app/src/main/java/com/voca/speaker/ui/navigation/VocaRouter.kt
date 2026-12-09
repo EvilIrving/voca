@@ -10,6 +10,7 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import com.voca.speaker.domain.ProviderGroup
+import com.voca.speaker.ui.chat.TopupSuccessKind
 
 enum class NightEditorKind(val wire: String, val title: String) {
     Prompt("prompt", "系统提示词"),
@@ -52,8 +53,17 @@ sealed interface VocaRoute {
         override val key: String = "topup"
     }
 
-    data class TopupSuccess(val addedCredits: Long, val totalCredits: Long) : VocaRoute {
-        override val key: String = "topup_success:$addedCredits:$totalCredits"
+    data class TopupSuccess(
+        val addedCredits: Long,
+        val totalCredits: Long,
+        val kind: TopupSuccessKind = TopupSuccessKind.Pack,
+        val detail: String = "",
+    ) : VocaRoute {
+        override val key: String = if (kind == TopupSuccessKind.Pack && detail.isEmpty()) {
+            "topup_success:$addedCredits:$totalCredits"
+        } else {
+            "topup_success:$addedCredits:$totalCredits:${kind.wire}:$detail"
+        }
     }
 
     data object Settings : VocaRoute {
@@ -87,10 +97,12 @@ sealed interface VocaRoute {
                     if (word.isNotBlank()) VocabDetail(word) else null
                 }
                 raw.startsWith("topup_success:") -> {
-                    val parts = raw.removePrefix("topup_success:").split(":")
+                    val parts = raw.removePrefix("topup_success:").split(":", limit = 4)
                     val added = parts.getOrNull(0)?.toLongOrNull() ?: return null
                     val total = parts.getOrNull(1)?.toLongOrNull() ?: return null
-                    TopupSuccess(added, total)
+                    val kind = TopupSuccessKind.of(parts.getOrNull(2))
+                    val detail = parts.getOrNull(3).orEmpty()
+                    TopupSuccess(added, total, kind, detail)
                 }
                 lower.startsWith("provider_detail:") -> {
                     val gName = lower.removePrefix("provider_detail:")

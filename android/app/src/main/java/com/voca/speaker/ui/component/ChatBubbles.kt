@@ -462,8 +462,8 @@ fun EchoTurn(
                 Text(
                     translation,
                     style = Type.nightChatCn.copy(
-                        fontSize = 13.5.sp,
-                        lineHeight = 20.sp,
+                        fontSize = 14.sp,
+                        lineHeight = 22.sp,
                         color = Palette.text2,
                     ),
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -616,7 +616,9 @@ fun UserBubble(
             Text(
                 text = turn.text,
                 style = Type.nightChat.copy(
-                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = 24.sp,
+                    letterSpacing = 0.sp,
+                    fontWeight = FontWeight.Medium,
                     color = Palette.bg,
                 ),
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),

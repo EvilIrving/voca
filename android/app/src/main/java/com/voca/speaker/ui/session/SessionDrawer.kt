@@ -1,9 +1,8 @@
 package com.voca.speaker.ui.session
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -66,6 +65,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -108,6 +108,8 @@ import com.voca.speaker.ui.theme.Palette
 import com.voca.speaker.ui.theme.Radius
 import com.voca.speaker.ui.theme.Spacing
 import com.voca.speaker.ui.theme.Type
+import com.voca.speaker.ui.theme.VocaMotion
+import com.voca.speaker.ui.theme.rememberPrefersReducedMotion
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -203,9 +205,6 @@ object SessionDrawerSpec {
     }
 }
 
-/** 原型给的曲线：起步快、收尾长，cubic-bezier(0.16, 1, 0.3, 1)。 */
-private val DrawerEasing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
-
 /** 屏宽决定抽屉宽：比例与上下限一起收，窄屏也不会把抽屉撑满。 */
 fun drawerWidth(screen: Dp): Dp = minOf(
     SessionDrawerSpec.MaxWidth,
@@ -228,11 +227,15 @@ internal fun drawerTarget(
 }
 
 /**
- * 抽屉进度只有一个来源：0 收起、1 展开。拖动直接写这个值，跟手；松手才交给一段动画收尾，
- * 动画中途再次起手会把它掐掉。进度给界面的是 State，位移在布局阶段读取，逐帧不重组。
+ * 抽屉进度只有一个来源：0 收起、1 展开。拖动直接写这个值，跟手；松手时将真实 fling 速度
+ * 注入临界阻尼弹簧（[VocaMotion.drawerProgressSpec]），中途再次起手自动接管位置并清速，
+ * 不跳变、不丢动量。进度在 graphicsLayer 阶段读取，逐帧不重组。
  */
 @Stable
-class DrawerState internal constructor(private val scope: CoroutineScope) {
+class DrawerState internal constructor(
+    private val scope: CoroutineScope,
+    private val reducedMotion: Boolean = false,
+) {
 
     internal val fraction = mutableFloatStateOf(0f)
 
@@ -241,28 +244,47 @@ class DrawerState internal constructor(private val scope: CoroutineScope) {
     val current: Float get() = fraction.floatValue
 
     private var animation: Job? = null
+    private var velocity: Float = 0f
 
-    fun open() = animateTo(1f, SessionDrawerSpec.OpenMs)
+    fun open(initialVelocity: Float = velocity) = animateTo(1f, initialVelocity)
 
-    fun close() = animateTo(0f, SessionDrawerSpec.CloseMs)
+    fun close(initialVelocity: Float = velocity) = animateTo(0f, initialVelocity)
 
     /** 拖动抢在动画前头：原地掐掉在跑的那一段，从当前进度接着走，不回跳也不多跑一帧。 */
     fun dragTo(progress: Float) {
         animation?.cancel()
         animation = null
+        velocity = 0f
         fraction.floatValue = progress.coerceIn(0f, 1f)
     }
 
-    private fun animateTo(target: Float, durationMs: Int) {
+    private fun animateTo(target: Float, initialVelocity: Float) {
         animation?.cancel()
         val start = fraction.floatValue
-        if (start == target) return
+        if (start == target && initialVelocity == 0f) {
+            velocity = 0f
+            return
+        }
+        if (reducedMotion) {
+            fraction.floatValue = target
+            velocity = 0f
+            return
+        }
+        val clampedVelocity = initialVelocity.coerceIn(-6f, 6f)
         animation = scope.launch {
-            animate(
-                start,
-                target,
-                animationSpec = tween(durationMs, easing = DrawerEasing),
-            ) { value, _ -> fraction.floatValue = value }
+            try {
+                animate(
+                    initialValue = start,
+                    targetValue = target,
+                    initialVelocity = clampedVelocity,
+                    animationSpec = VocaMotion.drawerProgressSpec,
+                ) { value, currentVelocity ->
+                    fraction.floatValue = value.coerceIn(0f, 1f)
+                    velocity = currentVelocity
+                }
+            } finally {
+                if (fraction.floatValue == target) velocity = 0f
+            }
         }
     }
 }
@@ -270,7 +292,8 @@ class DrawerState internal constructor(private val scope: CoroutineScope) {
 @Composable
 fun rememberDrawerState(): DrawerState {
     val scope = rememberCoroutineScope()
-    return remember(scope) { DrawerState(scope) }
+    val reducedMotion = rememberPrefersReducedMotion()
+    return remember(scope, reducedMotion) { DrawerState(scope, reducedMotion) }
 }
 
 /**
@@ -280,6 +303,7 @@ fun rememberDrawerState(): DrawerState {
 @Composable
 fun DrawerScaffold(
     state: DrawerState,
+    gesturesEnabled: Boolean = true,
     drawer: @Composable () -> Unit,
     content: @Composable () -> Unit,
 ) {
@@ -303,26 +327,32 @@ fun DrawerScaffold(
                 .fillMaxSize()
                 .background(Palette.bg)
                 .clipToBounds()
-                .pointerInput(controls, guardPx, heightPx) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        // 底栏那条带子归录音，从它上面起手不拉抽屉。
-                        if (down.position.y > heightPx - guardPx) return@awaitEachGesture
-                        var origin = 0f
-                        var anchored = false
-                        val (dragged, velocity) = trackHorizontal(
-                            down = down,
-                            canDragLeft = controls.state.current > 0.001f,
-                        ) { dx ->
-                            if (!anchored) {
-                                origin = controls.state.current
-                                anchored = true
+                .then(
+                    if (gesturesEnabled) {
+                        Modifier.pointerInput(controls, guardPx, heightPx) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                // 底栏那条带子归录音，从它上面起手不拉抽屉。
+                                if (down.position.y > heightPx - guardPx) return@awaitEachGesture
+                                var origin = 0f
+                                var anchored = false
+                                val (dragged, velocity) = trackHorizontal(
+                                    down = down,
+                                    canDragLeft = controls.state.current > 0.001f,
+                                ) { dx ->
+                                    if (!anchored) {
+                                        origin = controls.state.current
+                                        anchored = true
+                                    }
+                                    controls.dragTo(origin, dx)
+                                }
+                                if (dragged) controls.settle(velocity)
                             }
-                            controls.dragTo(origin, dx)
                         }
-                        if (dragged) controls.settle(velocity)
-                    }
-                },
+                    } else {
+                        Modifier
+                    },
+                ),
         ) {
             Box(
                 modifier = Modifier
@@ -392,7 +422,36 @@ private class DrawerControls(
 
     fun settle(velocity: Float) {
         val open = drawerTarget(state.current, velocity, velocityPx)
-        if (open) state.open() else state.close()
+        val normalizedVelocity = if (widthPx > 0f) velocity / widthPx else 0f
+        if (open) state.open(normalizedVelocity) else state.close(normalizedVelocity)
+    }
+}
+
+/**
+ * 声明本区域归横向滚动控件独占（如空舞台玩法卡与统计芯片条）：
+ * 仅在横向位移越过 touchSlop 且大于纵向位移时消费水平移动事件，
+ * 保证轻点交给卡片、纵滑交给外层页面、横滑即使触及最左边界也不会漏给外层会话抽屉。
+ */
+fun Modifier.claimHorizontalDrag(): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        var claimed = false
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Main)
+            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+            if (!change.pressed) break
+            if (!claimed) {
+                val dx = abs(change.position.x - down.position.x)
+                val dy = abs(change.position.y - down.position.y)
+                if (dx > viewConfiguration.touchSlop || dy > viewConfiguration.touchSlop) {
+                    if (dy > dx) return@awaitEachGesture
+                    claimed = true
+                }
+            }
+            if (claimed) {
+                change.consume()
+            }
+        }
     }
 }
 
@@ -401,6 +460,7 @@ private suspend fun AwaitPointerEventScope.trackHorizontal(
     canDragLeft: Boolean,
     onDrag: (Float) -> Unit,
 ): Pair<Boolean, Float> {
+    if (down.isConsumed && !canDragLeft) return false to 0f
     val tracker = VelocityTracker().apply { addPosition(down.uptimeMillis, down.position) }
     var last = down.position.x
     var dragged = false
@@ -411,6 +471,8 @@ private suspend fun AwaitPointerEventScope.trackHorizontal(
         val dx = change.position.x - last
         last = change.position.x
         if (!dragged) {
+            // 子横向滚动控件已在 Main 阶段消费了本轮手势，抽屉立即退出手势竞争。
+            if (change.isConsumed) return false to 0f
             val travelX = change.position.x - down.position.x
             val travelY = change.position.y - down.position.y
             if (abs(travelX) > viewConfiguration.touchSlop || abs(travelY) > viewConfiguration.touchSlop) {
@@ -759,11 +821,7 @@ private fun SessionRow(
             else -> null
         }
     }
-    val metaText = if (record.mode == PracticeMode.Free) {
-        "${record.rounds} 回合"
-    } else {
-        "${record.mode.label} · ${record.rounds} 回合"
-    }
+    val modeTag = record.mode.takeUnless { it == PracticeMode.Free }?.label
 
     Box {
         Pressable(
@@ -804,31 +862,30 @@ private fun SessionRow(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = record.name.ifBlank { UntitledSession },
-                        style = Type.uiStrong.copy(
-                            fontSize = 15.sp,
-                            lineHeight = 20.sp,
+                        style = Type.sessionTitle.copy(
+                            fontWeight = if (current) FontWeight.Medium else FontWeight.Normal,
                             color = Palette.text1,
                         ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Text(
-                        text = metaText,
-                        style = Type.nightBody.copy(
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
-                            color = Palette.text3,
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    if (modeTag != null) {
+                        Text(
+                            text = modeTag,
+                            style = Type.nightBody.copy(
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                                color = Palette.text3,
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
                 if (avgScore != null) {
                     Text(
                         text = avgScore.toString(),
-                        style = Type.nightHeading.copy(
-                            fontSize = 16.sp,
-                            lineHeight = 20.sp,
+                        style = Type.monoScore.copy(
                             color = nightScoreColor(avgScore),
                         ),
                         maxLines = 1,
@@ -843,7 +900,25 @@ private fun SessionRow(
                 onDismissRequest = menu.onDismiss,
                 properties = PopupProperties(focusable = true),
             ) {
-                Box(Modifier.padding(inset)) {
+                val reducedMotion = rememberPrefersReducedMotion()
+                val reveal = remember { Animatable(if (reducedMotion) 1f else 0f) }
+                LaunchedEffect(Unit) {
+                    if (!reducedMotion) {
+                        reveal.animateTo(1f, animationSpec = VocaMotion.popupProgressSpec)
+                    }
+                }
+                Box(
+                    Modifier
+                        .padding(inset)
+                        .graphicsLayer {
+                            val p = reveal.value.coerceIn(0f, 1f)
+                            val s = VocaMotion.PopupStartScale + (1f - VocaMotion.PopupStartScale) * p
+                            scaleX = s
+                            scaleY = s
+                            alpha = p
+                            transformOrigin = TransformOrigin(0.5f, 0f)
+                        },
+                ) {
                     FloatingPanel(
                         shape = RoundedCornerShape(Radius.card),
                         modifier = Modifier.width(SessionDrawerSpec.MenuWidth),
@@ -954,9 +1029,15 @@ private fun DrawerDock(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = SessionDrawerSpec.DockPadding, bottom = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        NightStatChip(
+            label = "$streakDays 天",
+            icon = FluentIcons.Fire,
+            iconTint = Palette.amber,
+            onClick = onOpenProfile,
+        )
         NightIconButton(
             icon = FluentIcons.Settings,
             contentDescription = "设置",
@@ -964,12 +1045,6 @@ private fun DrawerDock(
             size = 40.dp,
             iconSize = 20.dp,
             onClick = onSettings,
-        )
-        NightStatChip(
-            label = "$streakDays 天",
-            icon = FluentIcons.Fire,
-            iconTint = Palette.amber,
-            onClick = onOpenProfile,
         )
     }
 }
@@ -1002,28 +1077,17 @@ fun NewSessionModeSheet(
 
     BackHandler(onBack = onDismiss)
 
-    Box(
+    Surface(
         modifier = Modifier
-            .fillMaxSize()
-            .background(Palette.scrim)
+            .fillMaxWidth()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClick = onDismiss,
+                onClick = {},
             ),
-        contentAlignment = Alignment.BottomCenter,
+        color = Palette.s1,
+        shape = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet),
     ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {},
-                ),
-            color = Palette.s1,
-            shape = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet),
-        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1141,7 +1205,6 @@ fun NewSessionModeSheet(
                 )
             }
         }
-    }
 }
 
 @Composable

@@ -78,6 +78,7 @@ class SettingsController(
     private val store: SessionStore,
     private val showNotice: (String) -> Unit,
     private val onHostedCredits: (Long) -> Unit = {},
+    private val onHostedAutoRenewed: (Long) -> Unit = {},
     private val remoteConfigStore: RemoteConfigStore? = null,
     private val clientReporter: ClientReporter? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
@@ -91,6 +92,7 @@ class SettingsController(
         container: AppContainer,
         showNotice: (String) -> Unit,
         onHostedCredits: (Long) -> Unit = {},
+        onHostedAutoRenewed: (Long) -> Unit = {},
     ) : this(
         scope = scope,
         settingsStore = container.settingsStore,
@@ -98,6 +100,7 @@ class SettingsController(
         store = container.sessionStore,
         showNotice = showNotice,
         onHostedCredits = onHostedCredits,
+        onHostedAutoRenewed = onHostedAutoRenewed,
         remoteConfigStore = container.remoteConfigStore,
         clientReporter = container.clientReporter,
         ioDispatcher = container.dispatchers.io,
@@ -493,6 +496,7 @@ class SettingsController(
                 token = current.hosted.sessionToken,
                 turnId = turnId,
                 onCredits = onHostedCredits,
+                onAutoRenewed = onHostedAutoRenewed,
             )
         } else {
             assessorOf(current.assessor)
@@ -503,7 +507,12 @@ class SettingsController(
         turnId: String? = null,
     ): TurnAnalyzer {
         if (current.hosted.ready) {
-            return hostedTurnAnalyzer(current.hosted, turnId = turnId, onCredits = onHostedCredits)
+            return hostedTurnAnalyzer(
+                current.hosted,
+                turnId = turnId,
+                onCredits = onHostedCredits,
+                onAutoRenewed = onHostedAutoRenewed,
+            )
         }
         val analysis = current.analysis
         val orderedIds = buildList {
@@ -543,6 +552,7 @@ class SettingsController(
                 token = current.hosted.sessionToken,
                 turnId = turnId,
                 onCredits = onHostedCredits,
+                onAutoRenewed = onHostedAutoRenewed,
             )
         } else {
             SpeechTranscriberFactory.create(current.asr)
@@ -555,6 +565,7 @@ class SettingsController(
                 token = current.hosted.sessionToken,
                 voice = current.hosted.resolvedVoice,
                 turnId = turnId,
+                onAutoRenewed = onHostedAutoRenewed,
                 onCredits = onHostedCredits,
             )
         } else {
@@ -563,7 +574,11 @@ class SettingsController(
 
     private suspend fun activeAnalyzer(current: AppSettings): TurnAnalyzer? {
         if (current.hosted.ready) {
-            return hostedTurnAnalyzer(current.hosted, onCredits = onHostedCredits)
+            return hostedTurnAnalyzer(
+                current.hosted,
+                onCredits = onHostedCredits,
+                onAutoRenewed = onHostedAutoRenewed,
+            )
         }
         val analysis = current.analysis
         if (analysis.provider.isBlank() || !analysis.active.ready) return null

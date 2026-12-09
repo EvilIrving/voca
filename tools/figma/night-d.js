@@ -30,7 +30,7 @@ const metric = (par, l, v, d) => U(par, 'MetricBar', { t: { label: l, value: Str
   const ws = box(wh, { dir: 'H', w: 'fill', gap: 6, wrap: 6 });
   [['I', 96], ['sleep', 90], ['not', 92], ['so', 88], ['good', 84], ['my', 95], ['neighbor', 58], ['dog', 81], ['is', 93], ['barking', 71], ['all', 90], ['night', 87]].forEach(([w, v]) => U(ws, 'WordChip/Level=' + (v < 65 ? 'Bad' : v < 75 ? 'Weak' : 'Good'), { t: { word: w } }));
   const tip = box(wh, { dir: 'H', w: 'fill', gap: 10, pad: [10, 12], r: 16, fill: C.pink, fa: 0.1, cross: 'CENTER' });
-  tx(tip, '/ˈneɪ.bɚ/', { s: 15, mono: 1, w: 'm', c: C.pink });
+  tx(tip, '/ˈneɪ.bɚ/', { s: 15, w: 'm', ls: 2, c: C.pink });
   tx(tip, 'ɚ 读成了 a', { s: 13, w: 'm', c: C.t2 }).layoutGrow = 1;
   ib(tip, 'speaker', { s: 32, is: 16, fill: C.pink, fa: 0.18, c: C.pink });
 }
@@ -48,7 +48,7 @@ const metric = (par, l, v, d) => U(par, 'MetricBar', { t: { label: l, value: Str
   }
   U(s, 'Segmented/Active=Left', { w: 'fill' });
   const rw = card(s, { gap: 12, r: 22, stroke: C.lime, sa: 0.3 });
-  tx(rw, 'I slept badly — my neighbor’s dog was barking all night.', { s: 18, w: 's', wd: 'fill', lh: 26, hl: [['slept badly', C.lime], ['neighbor’s', C.lime]] });
+  tx(rw, 'I slept badly — my neighbor’s dog was barking all night.', { s: 17, w: 'm', wd: 'fill', lh: 25, hl: [['slept badly', C.lime, 's'], ['neighbor’s', C.lime, 's']] });
   tx(rw, 'slept badly 比 not so good 更像日常口语', { s: 13, w: 'r', c: C.t3, wd: 'fill' });
   const ac = box(rw, { dir: 'H', w: 'fill', gap: 10 });
   BTN(ac, '朗读', { k: 'Secondary', sz: 'M', icon: 'speaker', grow: 1 });
@@ -60,10 +60,9 @@ const metric = (par, l, v, d) => U(par, 'MetricBar', { t: { label: l, value: Str
 {
   const ph = slot(bd, 2, 'D3 · 跟读中', { g1: C.lime, a1: 0.2, a2: 0.2 });
   TB(ph, 'Close', { title: '跟读' });
-  tx(ph, 'I slept badly — my neighbor’s dog was barking all night.', { s: 30, w: 'b', lh: 40, x: 24, y: 150, wd: 312, c: C.t4, hl: [['I slept badly — my neighbor’s', C.tx], ['dog', C.lime]] });
-  tx(ph, '0:03', { s: 18, w: 'm', mono: 1, c: C.t2, x: 160, y: 420 });
-  wave(ph, WV(36), { x: 30, y: 460, h: 56, bw: 4, gap: 4, cut: 22 });
-  ring(ph, 170, C.lime, 2, { a: 0.25, x: 95, y: 594 });
+  tx(ph, 'I slept badly — my neighbor’s dog was barking all night.', { s: 28, w: 'm', serif: 1, lh: 40, x: 24, y: 150, wd: 312, c: C.t4, hl: [['I slept badly — my neighbor’s', C.tx], ['dog', C.lime]] });
+  tx(ph, '0:03', { s: 18, w: 'm', mono: 1, c: C.t2, x: 160, y: 486 });
+  wave(ph, WV(36), { x: 30, y: 526, h: 56, bw: 4, gap: 4, cut: 22 });
   U(ph, 'Orb/State=Stop', { x: 128, y: 627 });
 }
 {
@@ -79,7 +78,7 @@ const metric = (par, l, v, d) => U(par, 'MetricBar', { t: { label: l, value: Str
   const m = card(col, { gap: 10, r: 22 });
   metric(m, '准确', 94, '+6'); metric(m, '流利', 90, '+8'); metric(m, '韵律', 86, '+7');
   const tip = card(col, { dir: 'H', gap: 10, pad: [12, 14], r: 20, cross: 'CENTER' });
-  tx(tip, '/ð/', { s: 18, mono: 1, w: 'm', c: C.pink });
+  tx(tip, '/ð/', { s: 18, w: 'm', ls: 2, c: C.pink });
   tx(tip, 'the 的 th 舌尖轻触上齿', { s: 13, w: 'm', c: C.t2 }).layoutGrow = 1;
   const ft = box(ph, { dir: 'H', w: 320, gap: 10, x: 20, y: 712 });
   BTN(ft, '再来一次', { k: 'Secondary', icon: 'retry', grow: 1 });

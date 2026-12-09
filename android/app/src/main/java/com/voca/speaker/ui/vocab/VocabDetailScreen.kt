@@ -104,7 +104,7 @@ fun VocabDetailScreen(
                         fontSize = wordFontSize,
                         lineHeight = wordLineHeight,
                         letterSpacing = wordLetterSpacing,
-                        fontWeight = FontWeight.ExtraBold,
+                        fontWeight = FontWeight.Bold,
                         color = Palette.text1,
                     ),
                 )
@@ -128,7 +128,7 @@ fun VocabDetailScreen(
                     if (card.phonetic.isNotBlank()) {
                         Text(
                             text = card.phonetic,
-                            style = Type.mono.copy(
+                            style = Type.nightIpa.copy(
                                 fontSize = 16.sp,
                                 lineHeight = 20.sp,
                                 fontWeight = FontWeight.Medium,
@@ -159,10 +159,9 @@ fun VocabDetailScreen(
                     Spacer(Modifier.height(12.dp))
                     Text(
                         text = card.meaning,
-                        style = Type.nightChat.copy(
+                        style = Type.nightChatCn.copy(
                             fontSize = 16.sp,
-                            lineHeight = 23.sp,
-                            fontWeight = FontWeight.Medium,
+                            lineHeight = 25.sp,
                             color = Palette.text2,
                         ),
                     )
@@ -184,12 +183,11 @@ fun VocabDetailScreen(
                             text = nightHighlighted(
                                 text = card.example,
                                 highlight = card.highlight.ifBlank { card.word },
-                                weight = FontWeight.Bold,
+                                weight = FontWeight.SemiBold,
                             ),
                             style = Type.nightChat.copy(
                                 fontSize = 15.sp,
-                                lineHeight = 22.sp,
-                                fontWeight = FontWeight.Medium,
+                                lineHeight = 24.sp,
                                 color = Palette.text1,
                             ),
                         )

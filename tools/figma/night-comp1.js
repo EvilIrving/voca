@@ -8,7 +8,7 @@ makeSet(PG, 'Badge', [['Badge', pg => { const b = box(pg, { dir: 'H', h: 18, pad
 const orb = (st) => pg => {
   const big = st === 'Hold' || st === 'Stop';
   const s = big ? 104 : 76;
-  const f = box(pg, { dir: 'H', w: s, h: s, r: s / 2, main: 'CENTER', cross: 'CENTER', fill: C.lime, glow: [C.lime, big ? 0.7 : 0.55, big ? 44 : 30] });
+  const f = box(pg, { dir: 'H', w: s, h: s, r: s / 2, main: 'CENTER', cross: 'CENTER', fill: C.lime, glow: [C.lime, big ? 0.7 : 0.55, big ? 40 : 27] });
   if (st === 'Stop') box(f, { w: 30, h: 30, r: 8, fill: C.bg, n: 'stop' });
   else ic(f, st === 'Send' ? 'up' : 'mic', big ? 40 : 32, C.bg);
   return f;
@@ -80,7 +80,7 @@ const bub = (role) => pg => {
   const live = role === 'Coach Live', pend = role === 'You Pending';
   const b = box(pg, { dir: 'V', pad: [12, 16], gap: 8, r: 22, rs: me ? [22, 22, 6, 22] : [22, 22, 22, 6], fill: me ? C.lime : C.s1, fa: pend ? 0.18 : 1, stroke: live ? C.vio : undefined, sa: 0.7, glow: live ? [C.vio, 0.4, 28] : undefined });
   if (pend) { box(b, { w: 200, h: 10, r: 5, fill: C.lime, fa: 0.6 }); box(b, { w: 130, h: 10, r: 5, fill: C.lime, fa: 0.35 }); return b; }
-  tx(b, me ? 'I sleep not so good, my neighbor dog is barking all night.' : 'Morning! How did you sleep last night? Ready for a new week?', { s: 16, w: me ? 's' : 'm', wd: me ? 236 : 252, lh: 23, c: me ? C.bg : C.tx, n: 'text' });
+  tx(b, me ? 'I sleep not so good, my neighbor dog is barking all night.' : 'Morning! How did you sleep last night? Ready for a new week?', { s: 16, w: me ? 'm' : 'r', wd: me ? 236 : 252, lh: me ? 24 : 25, ls: me ? 0 : 1, c: me ? C.bg : C.tx, n: 'text' });
   return b;
 };
 makeSet(PG, 'Bubble', [['Role=Coach', bub('Coach')], ['Role=Coach Live', bub('Coach Live')], ['Role=Typing', bub('Typing')], ['Role=You', bub('You')], ['Role=You Pending', bub('You Pending')]], '青柠气泡是你，深灰是陪练；陪练出声时紫光描边，转写中你的气泡先以骨架占位');
@@ -118,7 +118,7 @@ const tb = k => pg => {
   const L = { Chat: 'menu', Home: 'menu', Back: 'back', Close: 'dismiss' }[k];
   ib(f, L, { s: 40, is: 22 }).name = 'lead';
   const mid = box(f, { dir: 'V', grow: 1 }); mid.layoutSizingHorizontal = 'FILL';
-  if (k !== 'Home') tx(mid, k === 'Chat' ? 'Morning chat' : '设置', { s: k === 'Chat' ? 18 : 20, w: 'b', n: 'title' });
+  if (k !== 'Home') tx(mid, k === 'Chat' ? 'Morning chat' : '设置', { s: k === 'Chat' ? 18 : 20, w: 's', serif: 1, n: 'title' });
   if (k === 'Chat') tx(mid, '自由对练 · 第 4 回合', { s: 11, w: 'm', c: C.t3, n: 'sub' });
   if (k === 'Chat') ib(f, 'more', { s: 40, is: 22 }).name = 'trail';
   if (k === 'Home') ib(f, 'person', { s: 40, is: 22 }).name = 'trail';

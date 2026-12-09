@@ -48,3 +48,6 @@ node_modules/
 *.iml
 .vscode/
 .fleet/
+
+# 增长采样原始数据
+growth/data/

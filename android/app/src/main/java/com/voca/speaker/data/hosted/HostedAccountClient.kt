@@ -12,8 +12,13 @@ import com.voca.speaker.data.net.objField
 import com.voca.speaker.data.net.parseJsonObject
 import com.voca.speaker.data.net.stringField
 import com.voca.speaker.data.net.useCancellable
+import com.voca.speaker.domain.ActiveAutoRenewal
+import com.voca.speaker.domain.ActiveSubscription
+import com.voca.speaker.domain.AutoRenewalPackOption
+import com.voca.speaker.domain.HostedBillingState
 import com.voca.speaker.domain.HostedSettings
 import com.voca.speaker.domain.HostedVoiceCatalog
+import com.voca.speaker.domain.SubscriptionPlanOption
 import com.voca.speaker.domain.VoiceOption
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -21,7 +26,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -41,6 +48,7 @@ internal object HostedHttp {
     }
 
     const val HEADER_CREDITS = "X-Voca-Credits"
+    const val HEADER_AUTO_RENEWED = "X-Voca-Auto-Renewed"
     const val HEADER_TURN_ID = "X-Voca-Turn-Id"
 
     fun endpoint(baseUrl: String, path: String): HttpUrl? {
@@ -67,6 +75,8 @@ data class HostedAccount(
     val credits: Long,
     val estimatedTurns: Long,
     val estimatedMinutes: Long,
+    val subscriptionCredits: Long = 0L,
+    val permanentCredits: Long = credits,
 )
 
 data class SendOtpReply(
@@ -94,6 +104,35 @@ data class AccountSnapshot(
     val voices: List<VoiceOption>,
     val topupCanPurchase: Boolean = true,
     val topupTrialEnabled: Boolean = false,
+    val billing: HostedBillingState = HostedBillingState(),
+)
+
+data class SubscriptionCheckoutReply(
+    val subscriptionId: String,
+    val planId: String,
+    val checkoutUrl: String,
+    val jumpSchema: String = "",
+    val environment: String = "",
+    val immediate: Boolean = false,
+)
+
+data class SubscriptionSyncReply(
+    val subscription: ActiveSubscription?,
+    val addedCredits: Long,
+    val credits: Long,
+)
+
+data class AutoRenewalSignReply(
+    val externalAgreementNo: String,
+    val signUrl: String,
+    val pageUrl: String = "",
+    val packId: String,
+    val triggerCredits: Long,
+    val grantCredits: Long,
+    val priceYuan: String,
+    val environment: String = "",
+    val status: String = "",
+    val simulatedActive: Boolean = false,
 )
 
 data class RedeemReply(
@@ -188,8 +227,136 @@ class HostedAccountClient(
                 voices = voices,
                 topupCanPurchase = topupCanPurchase,
                 topupTrialEnabled = topupTrialEnabled,
+                billing = parseBillingState(root.objField("billing"), account),
             )
         }
+    }
+
+    suspend fun createSubscriptionCheckout(
+        baseUrl: String,
+        token: String,
+        planId: String,
+    ): HostedResult<SubscriptionCheckoutReply> {
+        val url = HostedHttp.endpoint(baseUrl, "/v1/billing/alipay/subscription/checkout")
+            ?: return HostedResult.Failed("invalid_url", ProviderFault.HOSTED_ACCOUNT_UNAVAILABLE)
+        val body = buildJsonObject { put("plan_id", planId.trim()) }.toString()
+        val request = Request.Builder()
+            .url(url)
+            .bearer(token)
+            .post(body.toRequestBody(VocaNet.JSON_MEDIA_TYPE))
+            .build()
+        return executeJson(request, authToken = token) { root ->
+            val checkoutUrl = root.stringField("checkout_url")?.trim().orEmpty()
+            val immediate = root.boolField("immediate") ?: false
+            if (!immediate && !isAllowedCheckoutUrl(checkoutUrl)) return@executeJson null
+            SubscriptionCheckoutReply(
+                subscriptionId = root.stringField("subscription_id").orEmpty(),
+                planId = root.stringField("plan_id").orEmpty(),
+                checkoutUrl = checkoutUrl,
+                jumpSchema = root.stringField("jump_schema").orEmpty(),
+                environment = root.stringField("environment").orEmpty(),
+                immediate = immediate,
+            )
+        }
+    }
+
+    suspend fun syncSubscription(
+        baseUrl: String,
+        token: String,
+    ): HostedResult<SubscriptionSyncReply> {
+        val url = HostedHttp.endpoint(baseUrl, "/v1/billing/alipay/subscription/sync")
+            ?: return HostedResult.Failed("invalid_url", ProviderFault.HOSTED_ACCOUNT_UNAVAILABLE)
+        val request = Request.Builder()
+            .url(url)
+            .bearer(token)
+            .post(VocaNet.EMPTY_BODY)
+            .build()
+        return executeJson(request, authToken = token) { root ->
+            SubscriptionSyncReply(
+                subscription = root.objField("subscription")?.let(::parseActiveSubscription),
+                addedCredits = (root.longField("added_credits") ?: 0L).coerceAtLeast(0L),
+                credits = (root.longField("credits") ?: 0L).coerceAtLeast(0L),
+            )
+        }
+    }
+
+    suspend fun modifySubscription(
+        baseUrl: String,
+        token: String,
+        action: String,
+        targetPlanId: String = "",
+    ): HostedResult<SubscriptionCheckoutReply> {
+        val url = HostedHttp.endpoint(baseUrl, "/v1/billing/alipay/subscription/modify")
+            ?: return HostedResult.Failed("invalid_url", ProviderFault.HOSTED_ACCOUNT_UNAVAILABLE)
+        val body = buildJsonObject {
+            put("action", action.trim())
+            if (targetPlanId.isNotBlank()) put("target_plan_id", targetPlanId.trim())
+        }.toString()
+        val request = Request.Builder()
+            .url(url)
+            .bearer(token)
+            .post(body.toRequestBody(VocaNet.JSON_MEDIA_TYPE))
+            .build()
+        return executeJson(request, authToken = token) { root ->
+            val checkoutUrl = root.stringField("checkout_url")?.trim().orEmpty()
+            val immediate = root.boolField("immediate") ?: false
+            if (!immediate && !isAllowedCheckoutUrl(checkoutUrl)) return@executeJson null
+            SubscriptionCheckoutReply(
+                subscriptionId = root.stringField("subscription_id").orEmpty(),
+                planId = root.stringField("plan_id").orEmpty(),
+                checkoutUrl = checkoutUrl,
+                jumpSchema = root.stringField("jump_schema").orEmpty(),
+                environment = root.stringField("environment").orEmpty(),
+                immediate = immediate,
+            )
+        }
+    }
+
+    suspend fun signAutoRenewal(
+        baseUrl: String,
+        token: String,
+        packId: String,
+        triggerCredits: Long,
+    ): HostedResult<AutoRenewalSignReply> {
+        val url = HostedHttp.endpoint(baseUrl, "/v1/billing/alipay/auto-renewal/sign")
+            ?: return HostedResult.Failed("invalid_url", ProviderFault.HOSTED_ACCOUNT_UNAVAILABLE)
+        val body = buildJsonObject {
+            put("pack_id", packId.trim())
+            put("trigger_credits", triggerCredits)
+        }.toString()
+        val request = Request.Builder()
+            .url(url)
+            .bearer(token)
+            .post(body.toRequestBody(VocaNet.JSON_MEDIA_TYPE))
+            .build()
+        return executeJson(request, authToken = token) { root ->
+            val signUrl = root.stringField("sign_url")?.trim().orEmpty()
+            val simulated = root.boolField("simulated_active") ?: false
+            if (!simulated && !isAllowedCheckoutUrl(signUrl)) return@executeJson null
+            AutoRenewalSignReply(
+                externalAgreementNo = root.stringField("external_agreement_no").orEmpty(),
+                signUrl = signUrl,
+                pageUrl = root.stringField("page_url").orEmpty(),
+                packId = root.stringField("pack_id").orEmpty(),
+                triggerCredits = (root.longField("trigger_credits") ?: triggerCredits).coerceAtLeast(0L),
+                grantCredits = (root.longField("grant_credits") ?: 0L).coerceAtLeast(0L),
+                priceYuan = root.stringField("price_yuan").orEmpty(),
+                environment = root.stringField("environment").orEmpty(),
+                status = root.stringField("status").orEmpty(),
+                simulatedActive = simulated,
+            )
+        }
+    }
+
+    suspend fun disableAutoRenewal(baseUrl: String, token: String): HostedResult<Unit> {
+        val url = HostedHttp.endpoint(baseUrl, "/v1/billing/alipay/auto-renewal/disable")
+            ?: return HostedResult.Failed("invalid_url", ProviderFault.HOSTED_ACCOUNT_UNAVAILABLE)
+        val request = Request.Builder()
+            .url(url)
+            .bearer(token)
+            .post(VocaNet.EMPTY_BODY)
+            .build()
+        return executeJson(request, authToken = token) { Unit }
     }
 
     suspend fun createTopupCheckout(
@@ -331,6 +498,8 @@ class HostedAccountClient(
 
 private fun parseAccount(obj: JsonObject): HostedAccount? {
     val credits = (obj.longField("credits") ?: return null).coerceAtLeast(0L)
+    val subCredits = (obj.longField("subscription_credits") ?: 0L).coerceAtLeast(0L)
+    val permCredits = (obj.longField("permanent_credits") ?: (credits - subCredits)).coerceAtLeast(0L)
     return HostedAccount(
         id = obj.stringField("id").orEmpty(),
         email = obj.stringField("email").orEmpty(),
@@ -339,6 +508,99 @@ private fun parseAccount(obj: JsonObject): HostedAccount? {
             ?: HostedSettings.estimateTurns(credits)).coerceAtLeast(0L),
         estimatedMinutes = (obj.longField("estimated_minutes")
             ?: HostedSettings.estimateMinutes(credits)).coerceAtLeast(0L),
+        subscriptionCredits = subCredits,
+        permanentCredits = permCredits,
+    )
+}
+
+private fun parseBillingState(obj: JsonObject?, account: HostedAccount): HostedBillingState {
+    if (obj == null) {
+        return HostedBillingState(
+            subscriptionCredits = account.subscriptionCredits,
+            permanentCredits = account.permanentCredits,
+        )
+    }
+    val plans = obj.arrayField("subscription_plans").orEmpty().mapNotNull { elem ->
+        val p = elem as? JsonObject ?: return@mapNotNull null
+        val id = p.stringField("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val credits = (p.longField("credits_per_cycle") ?: 0L).coerceAtLeast(0L)
+        SubscriptionPlanOption(
+            id = id,
+            name = p.stringField("name").orEmpty().ifBlank { id },
+            creditsPerCycle = credits,
+            unitAmountCents = (p.longField("unit_amount_cents") ?: 0L).coerceAtLeast(0L),
+            priceYuan = p.stringField("price_yuan").orEmpty(),
+            tag = p.stringField("tag")?.takeIf { it.isNotBlank() },
+            estimatedMinutes = (p.longField("estimated_minutes") ?: HostedSettings.estimateMinutes(credits)).coerceAtLeast(0L),
+        )
+    }.ifEmpty { HostedBillingState.DefaultSubscriptionPlans }
+
+    val arPacks = obj.arrayField("auto_renewal_packs").orEmpty().mapNotNull { elem ->
+        val p = elem as? JsonObject ?: return@mapNotNull null
+        val id = p.stringField("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val credits = (p.longField("credits") ?: 0L).coerceAtLeast(0L)
+        AutoRenewalPackOption(
+            id = id,
+            name = p.stringField("name").orEmpty().ifBlank { id },
+            credits = credits,
+            amountCents = (p.longField("amount_cents") ?: 0L).coerceAtLeast(0L),
+            priceYuan = p.stringField("price_yuan").orEmpty(),
+            tag = p.stringField("tag")?.takeIf { it.isNotBlank() },
+            estimatedMinutes = (p.longField("estimated_minutes") ?: HostedSettings.estimateMinutes(credits)).coerceAtLeast(0L),
+        )
+    }.ifEmpty { HostedBillingState.DefaultAutoRenewalPacks }
+
+    val thresholds = obj.arrayField("auto_renewal_thresholds").orEmpty().mapNotNull { elem ->
+        (elem as? JsonPrimitive)?.longOrNull?.takeIf { it > 0L }
+    }.ifEmpty { HostedBillingState.DefaultAutoRenewalThresholds }
+
+    return HostedBillingState(
+        subscriptionEnabled = obj.boolField("subscription_enabled") ?: false,
+        autoRenewalEnabled = obj.boolField("auto_renewal_enabled") ?: false,
+        environment = obj.stringField("environment").orEmpty().ifBlank { "off" },
+        autoRenewalMode = obj.stringField("auto_renewal_mode").orEmpty().ifBlank { "off" },
+        subscriptionCredits = account.subscriptionCredits,
+        permanentCredits = account.permanentCredits,
+        subscription = obj.objField("subscription")?.let(::parseActiveSubscription),
+        subscriptionPlans = plans,
+        autoRenewal = obj.objField("auto_renewal")?.let(::parseActiveAutoRenewal),
+        autoRenewalPacks = arPacks,
+        autoRenewalThresholds = thresholds,
+    )
+}
+
+private fun parseActiveSubscription(obj: JsonObject): ActiveSubscription? {
+    val subId = obj.stringField("subscription_id")?.takeIf { it.isNotBlank() } ?: return null
+    return ActiveSubscription(
+        subscriptionId = subId,
+        planId = obj.stringField("plan_id").orEmpty(),
+        planName = obj.stringField("plan_name").orEmpty(),
+        priceYuan = obj.stringField("price_yuan").orEmpty(),
+        status = obj.stringField("status").orEmpty().uppercase(),
+        periodCredits = (obj.longField("period_credits") ?: 0L).coerceAtLeast(0L),
+        remainingCredits = (obj.longField("remaining_credits") ?: 0L).coerceAtLeast(0L),
+        currentPeriodStartSec = (obj.longField("current_period_start") ?: 0L).coerceAtLeast(0L),
+        currentPeriodEndSec = (obj.longField("current_period_end") ?: 0L).coerceAtLeast(0L),
+        cancelAtPeriodEnd = obj.boolField("cancel_at_period_end") ?: false,
+        pendingPlanId = obj.stringField("pending_plan_id").orEmpty(),
+        pendingPlanName = obj.stringField("pending_plan_name").orEmpty(),
+    )
+}
+
+private fun parseActiveAutoRenewal(obj: JsonObject): ActiveAutoRenewal? {
+    val status = obj.stringField("status")?.trim()?.uppercase().orEmpty()
+    if (status.isEmpty() || status == "UNSIGNED") return null
+    return ActiveAutoRenewal(
+        status = status,
+        packId = obj.stringField("pack_id").orEmpty(),
+        packName = obj.stringField("pack_name").orEmpty(),
+        triggerCredits = (obj.longField("trigger_credits") ?: 0L).coerceAtLeast(0L),
+        grantCredits = (obj.longField("grant_credits") ?: 0L).coerceAtLeast(0L),
+        priceYuan = obj.stringField("price_yuan").orEmpty(),
+        alipayLogonId = obj.stringField("alipay_logon_id").orEmpty(),
+        preNoticeReady = obj.boolField("pre_notice_ready") ?: false,
+        lastChargedAtSec = (obj.longField("last_charged_at") ?: 0L).coerceAtLeast(0L),
+        totalCharges = (obj.intField("total_charges") ?: 0).coerceAtLeast(0),
     )
 }
 
@@ -378,6 +640,14 @@ internal fun classifyAccountFault(status: Int, code: String): String = when {
     code == "topup_unconfigured" -> "在线充值暂未开启"
     code == "topup_unavailable" -> "充值服务暂时不可用，请稍后重试"
     code == "invalid_pack" -> "充值套餐暂不可用"
+    code == "subscription_unconfigured" -> "连续订阅通道暂未开启"
+    code == "subscription_unavailable" || code == "subscription_sync_failed" || code == "subscription_modify_failed" -> "订阅服务暂时不可用，请稍后重试"
+    code == "invalid_plan" || code == "invalid_transition" -> "当前方案不支持该操作"
+    code == "no_active_subscription" -> "当前没有生效中的订阅"
+    code == "auto_renewal_unconfigured" -> "低余额自动续购暂未开启"
+    code == "auto_renewal_unavailable" || code == "auto_renewal_disable_failed" -> "自动续购服务暂时不可用，请稍后重试"
+    code == "invalid_auto_renewal" -> "请选择有效的续购档位与水位"
+    code == "trial_already_used" -> "体验口语仅限首购一次"
     code == "quota_exhausted" || status == 402 -> ProviderFault.Quota
     code == "rate_limited" || status == 429 -> "请求过于频繁，请稍后重试"
     code == "unauthorized" || status == 401 -> ProviderFault.HOSTED_SESSION_EXPIRED

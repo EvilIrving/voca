@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.sp
 import com.voca.speaker.data.SessionRecord
 import com.voca.speaker.domain.AppSettings
 import com.voca.speaker.domain.CheckInWeeks
+import com.voca.speaker.domain.HostedBillingState
 import com.voca.speaker.domain.VocabCard
 import com.voca.speaker.domain.VocabMastery
 import com.voca.speaker.domain.currentStreakDays
@@ -58,10 +59,10 @@ import com.voca.speaker.ui.component.NightAmbientCanvas
 import com.voca.speaker.ui.component.NightButton
 import com.voca.speaker.ui.component.NightButtonKind
 import com.voca.speaker.ui.component.NightButtonSize
+import com.voca.speaker.ui.component.NightPill
 import com.voca.speaker.ui.component.NightTopBar
 import com.voca.speaker.ui.component.NightTopBarKind
 import com.voca.speaker.ui.icon.FluentIcons
-import com.voca.speaker.ui.theme.OutfitFamily
 import com.voca.speaker.ui.theme.Palette
 import com.voca.speaker.ui.theme.Type
 import java.text.NumberFormat
@@ -79,6 +80,7 @@ fun ProfileScreen(
     sessions: List<SessionRecord>,
     vocab: List<VocabCard>,
     settings: AppSettings,
+    billing: HostedBillingState = HostedBillingState(),
     memoryUpdatedAt: Long,
     onDismiss: () -> Unit,
     onOpenTopup: () -> Unit,
@@ -131,11 +133,11 @@ fun ProfileScreen(
                     )
                     Text(
                         text = streak.toString(),
-                        style = Type.nightDisplay,
+                        style = Type.nightMetric,
                     )
                     Text(
                         text = "天",
-                        style = Type.nightHeading.copy(
+                        style = Type.uiStrong.copy(
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
                             color = Palette.text3,
@@ -189,6 +191,7 @@ fun ProfileScreen(
                     signedIn = settings.hosted.signedIn,
                     credits = settings.hosted.credits,
                     estimatedMinutes = settings.hosted.estimatedMinutes,
+                    billing = billing,
                     onTopup = onOpenTopup,
                     onLogin = onOpenLogin,
                 )
@@ -293,11 +296,11 @@ private fun StatTile(
     ) {
         Text(
             text = value,
-            style = Type.nightHeading.copy(
-                fontFamily = OutfitFamily,
+            style = Type.nightMetric.copy(
                 fontSize = 28.sp,
                 lineHeight = 34.sp,
-                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = (-0.56).sp,
+                fontWeight = FontWeight.Bold,
                 color = valueColor,
             ),
             maxLines = 1,
@@ -320,69 +323,123 @@ private fun CreditsBanner(
     signedIn: Boolean,
     credits: Long,
     estimatedMinutes: Long,
+    billing: HostedBillingState,
     onTopup: () -> Unit,
     onLogin: () -> Unit,
 ) {
     val shape = RoundedCornerShape(24.dp)
-    Row(
+    val activeSub = billing.subscription?.takeIf { it.isLive }
+    val activeAuto = billing.autoRenewal?.takeIf { it.isActive }
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
             .background(Palette.lime.copy(alpha = 0.08f))
             .border(1.dp, Palette.lime.copy(alpha = 0.40f), shape)
             .padding(start = 18.dp, top = 16.dp, end = 16.dp, bottom = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (signedIn) {
-                Text(
-                    text = formatNightCredits(credits),
-                    style = Type.nightHeading.copy(
-                        fontSize = 26.sp,
-                        lineHeight = 32.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = Palette.lime,
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = "Credits · ≈ $estimatedMinutes 分钟",
-                    style = Type.nightLabel.copy(
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = Palette.text3,
-                    ),
-                    maxLines = 1,
-                )
-            } else {
-                Text(
-                    text = "Voca 账号",
-                    style = Type.nightHeading.copy(fontSize = 18.sp, color = Palette.text1),
-                    maxLines = 1,
-                )
-                Text(
-                    text = "未登录",
-                    style = Type.nightLabel.copy(
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = Palette.text3,
-                    ),
-                    maxLines = 1,
-                )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                if (signedIn) {
+                    Text(
+                        text = formatNightCredits(credits),
+                        style = Type.nightMetric.copy(
+                            fontSize = 26.sp,
+                            lineHeight = 32.sp,
+                            letterSpacing = (-0.52).sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Palette.lime,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "Credits · ≈ $estimatedMinutes 分钟",
+                        style = Type.nightLabel.copy(
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Palette.text3,
+                        ),
+                        maxLines = 1,
+                    )
+                } else {
+                    Text(
+                        text = "Voca 账号",
+                        style = Type.nightHeading.copy(fontSize = 18.sp, color = Palette.text1),
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = "未登录",
+                        style = Type.nightLabel.copy(
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Palette.text3,
+                        ),
+                        maxLines = 1,
+                    )
+                }
+            }
+            NightButton(
+                label = if (signedIn) "充值" else "登录",
+                onClick = if (signedIn) onTopup else onLogin,
+                kind = NightButtonKind.Primary,
+                size = NightButtonSize.M,
+            )
+        }
+        if (signedIn && (activeSub != null || activeAuto != null)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (activeSub != null) {
+                    val subLabel = buildString {
+                        append(activeSub.planName.ifBlank { "连续月卡" })
+                        if (activeSub.cancelAtPeriodEnd) {
+                            append(" · 待取消")
+                        } else if (activeSub.currentPeriodEndSec > 0L) {
+                            append(" · ")
+                            append(formatShortMonthDay(activeSub.currentPeriodEndSec))
+                            append(" 续费")
+                        }
+                    }
+                    NightPill(
+                        label = subLabel,
+                        fill = Palette.s2,
+                        contentColor = if (activeSub.cancelAtPeriodEnd) Palette.amber else Palette.lime,
+                        height = 24.dp,
+                        horizontalPadding = 10.dp,
+                        textStyle = Type.badge,
+                        onClick = onTopup,
+                    )
+                }
+                if (activeAuto != null) {
+                    NightPill(
+                        label = "≤ ${activeAuto.triggerCredits} 续 ¥${activeAuto.priceYuan.removeSuffix(".00")}",
+                        fill = Palette.s2,
+                        contentColor = Palette.lavender,
+                        height = 24.dp,
+                        horizontalPadding = 10.dp,
+                        textStyle = Type.badge,
+                        onClick = onTopup,
+                    )
+                }
             }
         }
-        NightButton(
-            label = if (signedIn) "充值" else "登录",
-            onClick = if (signedIn) onTopup else onLogin,
-            kind = NightButtonKind.Primary,
-            size = NightButtonSize.M,
-        )
     }
+}
+
+internal fun formatShortMonthDay(epochSec: Long): String {
+    if (epochSec <= 0L) return ""
+    val date = Instant.ofEpochSecond(epochSec).atZone(ZoneId.systemDefault()).toLocalDate()
+    return String.format(Locale.US, "%02d/%02d", date.monthValue, date.dayOfMonth)
 }
 
 @Composable

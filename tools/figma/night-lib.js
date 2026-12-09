@@ -9,11 +9,17 @@ const C = {
   lime: '#C8FF2E', pink: '#FF6FB5', lav: '#C9B8FF', vio: '#7C5CFF', red: '#FF5A5F', amber: '#FFC94D'
 };
 const ff = (family, style) => ({ family, style });
-const FONTS = [['Outfit', 'Regular'], ['Outfit', 'Medium'], ['Outfit', 'SemiBold'], ['Outfit', 'Bold'], ['Outfit', 'ExtraBold'],
-  ['Noto Sans SC', 'Regular'], ['Noto Sans SC', 'Medium'], ['Noto Sans SC', 'Bold'], ['JetBrains Mono', 'Regular'], ['JetBrains Mono', 'Medium']];
+const FONTS = [
+  ['Inter', 'Regular'], ['Inter', 'Medium'], ['Inter', 'Semi Bold'], ['Inter', 'Bold'], ['Inter', 'Extra Bold'],
+  ['Newsreader', 'Regular'], ['Newsreader', 'Medium'], ['Newsreader', 'SemiBold'], ['Newsreader', 'Bold'], ['Newsreader', 'Italic'], ['Newsreader', 'Bold Italic'],
+  ['Noto Serif SC', 'Regular'], ['Noto Serif SC', 'Medium'], ['Noto Serif SC', 'SemiBold'], ['Noto Serif SC', 'Bold'],
+  ['Noto Sans SC', 'Regular'], ['Noto Sans SC', 'Medium'], ['Noto Sans SC', 'Bold'],
+  ['IBM Plex Mono', 'Regular'], ['IBM Plex Mono', 'Medium'], ['IBM Plex Mono', 'SemiBold'], ['IBM Plex Mono', 'Bold']
+];
 for (const [a, b] of FONTS) await figma.loadFontAsync(ff(a, b));
 const CJK = /[\u3000-\u9fff\uff00-\uffef]/;
-const W = { r: ['Regular', 'Regular'], m: ['Medium', 'Medium'], s: ['SemiBold', 'Medium'], b: ['Bold', 'Bold'], x: ['ExtraBold', 'Bold'] };
+const W = { r: ['Regular', 'Regular'], m: ['Medium', 'Medium'], s: ['Semi Bold', 'Medium'], b: ['Bold', 'Bold'], x: ['Extra Bold', 'Bold'] };
+const WS = { r: ['Regular', 'Regular'], m: ['Medium', 'Medium'], s: ['SemiBold', 'SemiBold'], b: ['Bold', 'Bold'], x: ['Bold', 'Bold'], it: ['Italic', 'Regular'], bi: ['Bold Italic', 'Bold'] };
 // 规范页建的「Night」变量集合是颜色的唯一来源：凡是令牌色都绑到变量上，改一处整套跟着变。
 const VAR = {};
 {
@@ -40,13 +46,16 @@ async function loadComps() {
   for (const c of pg.findAllWithCriteria({ types: ['COMPONENT'] })) COMP[c.parent.type === 'COMPONENT_SET' ? c.parent.name + '/' + c.name : c.name] = c;
 }
 await loadComps();
-// 实例里的英文层换成中文时，Outfit 没有汉字字形，要同步换到思源黑体同档字重
-const CNW = { Regular: 'Regular', Medium: 'Medium', SemiBold: 'Medium', Bold: 'Bold', ExtraBold: 'Bold' };
+// 实例里的中英互换时，正文保留 Inter ↔ 思源黑体，标题保留 Newsreader ↔ 思源宋体
+const CNW = { Regular: 'Regular', Medium: 'Medium', 'Semi Bold': 'Medium', SemiBold: 'Medium', Bold: 'Bold', 'Extra Bold': 'Bold' };
+const CNSW = { Regular: 'Regular', Medium: 'Medium', SemiBold: 'SemiBold', Bold: 'Bold', Italic: 'Regular', 'Bold Italic': 'Bold' };
 function setT(n, s, hl) {
   const f = n.fontName;
   if (f !== figma.mixed) {
-    if (CJK.test(s) && f.family === 'Outfit') n.fontName = ff('Noto Sans SC', CNW[f.style] || 'Medium');
-    else if (!CJK.test(s) && f.family === 'Noto Sans SC') n.fontName = ff('Outfit', f.style === 'Regular' ? 'Regular' : f.style === 'Bold' ? 'Bold' : 'SemiBold');
+    if (CJK.test(s) && f.family === 'Inter') n.fontName = ff('Noto Sans SC', CNW[f.style] || 'Medium');
+    else if (!CJK.test(s) && f.family === 'Noto Sans SC') n.fontName = ff('Inter', f.style === 'Regular' ? 'Regular' : f.style === 'Bold' ? 'Bold' : 'Medium');
+    else if (CJK.test(s) && f.family === 'Newsreader') n.fontName = ff('Noto Serif SC', CNSW[f.style] || 'SemiBold');
+    else if (!CJK.test(s) && f.family === 'Noto Serif SC') n.fontName = ff('Newsreader', f.style === 'Regular' ? 'Regular' : f.style === 'Bold' ? 'Bold' : 'SemiBold');
   }
   n.characters = s;
   paintHl(n, s, hl);
@@ -56,7 +65,12 @@ function paintHl(n, s, hl) {
     const i = s.indexOf(h[0]); if (i < 0) continue;
     const j = i + h[0].length;
     n.setRangeFills(i, j, [p(h[1])]);
-    if (h[2]) n.setRangeFontName(i, j, ff(CJK.test(h[0]) ? 'Noto Sans SC' : 'Outfit', W[h[2]][CJK.test(h[0]) ? 1 : 0]));
+    if (h[2]) {
+      const serif = h[2] === 'it' || h[2] === 'bi';
+      const tbl = serif ? WS : W;
+      const fam = serif ? (CJK.test(h[0]) ? 'Noto Serif SC' : 'Newsreader') : (CJK.test(h[0]) ? 'Noto Sans SC' : 'Inter');
+      n.setRangeFontName(i, j, ff(fam, tbl[h[2]][CJK.test(h[0]) ? 1 : 0]));
+    }
     if (h[3]) n.setRangeTextDecoration(i, j, 'UNDERLINE');
   }
 }
@@ -132,13 +146,21 @@ function box(par, o) {
   if (o.grow) f.layoutGrow = 1;
   return f;
 }
-// 文字自动认中英：含汉字的整段用思源黑体，纯英文用 Outfit，数字与音标走等宽。
+// 三层字体：展示与标题用 Newsreader + 思源宋体（o.serif），正文与界面用 Inter + 思源黑体，计时与编号用 IBM Plex Mono（o.mono）。
 function tx(par, s, o) {
   o = o || {};
   const n = figma.createText();
   par.appendChild(n);
-  const cj = CJK.test(s), w = W[o.w || 'm'];
-  n.fontName = o.mono ? ff('JetBrains Mono', o.w === 'm' || o.w === 's' || o.w === 'b' ? 'Medium' : 'Regular') : ff(cj ? 'Noto Sans SC' : 'Outfit', w[cj ? 1 : 0]);
+  const cj = CJK.test(s);
+  if (o.mono) {
+    n.fontName = ff('IBM Plex Mono', o.w === 'b' || o.w === 'x' ? 'Bold' : o.w === 's' ? 'SemiBold' : o.w === 'm' ? 'Medium' : 'Regular');
+  } else if (o.serif) {
+    const sw = WS[o.w || 'b'];
+    n.fontName = ff(cj ? 'Noto Serif SC' : 'Newsreader', sw[cj ? 1 : 0]);
+  } else {
+    const w = W[o.w || 'm'];
+    n.fontName = ff(cj ? 'Noto Sans SC' : 'Inter', w[cj ? 1 : 0]);
+  }
   n.fontSize = o.s || 14;
   n.lineHeight = { unit: 'PIXELS', value: o.lh || Math.round((o.s || 14) * 1.42) };
   if (o.ls) n.letterSpacing = { unit: 'PERCENT', value: o.ls };
@@ -240,7 +262,7 @@ function dock(ph, o) {
   const r = box(bar, { dir: 'H', w: 44, h: 44 });
   ib(r, 'layer', { s: 44, is: 22, c: C.t2, x: 0, y: 0 });
   if (o.badge) badge(r, o.badge, { x: 26, y: -2 });
-  const orb = box(ph, { n: 'orb', dir: 'H', w: 76, h: 76, r: 38, main: 'CENTER', cross: 'CENTER', fill: C.lime, glow: [C.lime, 0.55, 30], x: 142, y: 690 });
+  const orb = box(ph, { n: 'orb', dir: 'H', w: 76, h: 76, r: 38, main: 'CENTER', cross: 'CENTER', fill: C.lime, glow: [C.lime, 0.55, 27], x: 142, y: 690 });
   ic(orb, 'mic', 32, C.bg);
   if (o.hint) pill(ph, o.hint, { h: 30, fill: C.s2, c: C.t2, ts: 12, x: 0, y: 646 }).x = 180 - 40;
   return { bar, orb };
@@ -254,7 +276,7 @@ function row(pg, key, title, sub, y, n) {
   const bd = box(pg, { n: key + ' 底板', w: 120 + n * 400, h: 1050, r: 48, fill: '#08080B' });
   bd.x = 0; bd.y = y;
   tx(bd, key, { s: 14, w: 'b', c: C.lime, x: 60, y: 44, ls: 12 });
-  tx(bd, title, { s: 34, w: 'x', x: 60, y: 66 });
+  tx(bd, title, { s: 34, w: 'b', serif: 1, x: 60, y: 66 });
   if (sub) tx(bd, sub, { s: 14, w: 'r', c: C.t3, x: 60, y: 116, wd: 120 + n * 400 - 120 });
   return bd;
 }

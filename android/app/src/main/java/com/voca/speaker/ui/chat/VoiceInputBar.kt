@@ -8,7 +8,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -33,7 +32,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -93,6 +91,7 @@ import com.voca.speaker.ui.component.nightGlow
 import com.voca.speaker.ui.icon.FluentIcons
 import com.voca.speaker.ui.theme.Palette
 import com.voca.speaker.ui.theme.Type
+import com.voca.speaker.ui.theme.VocaMotion
 import kotlin.math.hypot
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
@@ -322,38 +321,42 @@ fun VoiceInputBar(
         }
     }
 
-    // 平滑电平驱动按住说圆钮双光环呼吸（0.9 / 0.1 跟随，范围 1.0–1.35×）。
-    var smoothedAmp by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(levelFrame) {
-        val peak = levels.maxOrNull()?.coerceIn(0f, 1f) ?: 0f
-        smoothedAmp = VoiceGesture.smoothLevel(smoothedAmp, peak)
-    }
-
     val phase = gesture.phase
     val showOverlayScrim = voiceDraft != null || phase != VoicePhase.Idle
-    val scrimAlpha = when {
+    val targetScrimAlpha = when {
         voiceDraft != null -> 0.50f
         phase == VoicePhase.Holding || phase == VoicePhase.Locked -> 0.80f
         phase == VoicePhase.Paused -> 0.60f
         else -> 0f
     }
+    var carriedScrimAlpha by remember { mutableFloatStateOf(0.60f) }
+    var carriedDraft by remember { mutableStateOf(voiceDraft) }
+    var carriedPhase by remember { mutableStateOf(phase) }
+    if (showOverlayScrim) {
+        carriedScrimAlpha = targetScrimAlpha
+        carriedDraft = voiceDraft
+        carriedPhase = phase
+    }
+    val displayScrimAlpha = if (showOverlayScrim) targetScrimAlpha else carriedScrimAlpha
+    val displayDraft = if (showOverlayScrim) voiceDraft else carriedDraft
+    val displayPhase = if (showOverlayScrim) phase else carriedPhase
 
     // 仅在 Idle 与 Holding 阶段挂载未变换的圆钮手势区，保证 190ms 切换不断指针。
     val orbGestureMounted = voiceDraft == null && !typing &&
         (phase == VoicePhase.Idle || phase == VoicePhase.Holding)
 
     Box(modifier = modifier.fillMaxSize()) {
-        // 1) 全舞台压暗遮罩与中置仪表层（仅录音/暂停/转文字草稿态存在，空闲态完全穿透列表）
+        // 1) 全舞台压暗遮罩与中置仪表层（仅录音/暂停/转文字草稿态存在，退场保留上帧内容避免闪空）
         AnimatedVisibility(
             visible = showOverlayScrim,
-            enter = fadeIn(tween(180)),
-            exit = fadeOut(tween(180)),
+            enter = fadeIn(VocaMotion.toastProgressSpec),
+            exit = fadeOut(VocaMotion.toastProgressSpec),
             modifier = Modifier.fillMaxSize(),
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Palette.bg.copy(alpha = scrimAlpha))
+                    .background(Palette.bg.copy(alpha = displayScrimAlpha))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -361,9 +364,9 @@ fun VoiceInputBar(
                     ),
             ) {
                 when {
-                    voiceDraft != null -> {
+                    displayDraft != null -> {
                         VoiceDraftCard(
-                            draft = voiceDraft,
+                            draft = displayDraft,
                             onUpdate = onUpdateVoiceDraft,
                             onPlay = onPlayVoiceDraft,
                             onDiscard = onDiscardVoiceDraft,
@@ -378,19 +381,24 @@ fun VoiceInputBar(
                         )
                     }
 
-                    phase == VoicePhase.Holding || phase == VoicePhase.Locked -> {
+                    displayPhase == VoicePhase.Holding || displayPhase == VoicePhase.Locked -> {
+                        val meterBottom by animateDpAsState(
+                            targetValue = if (displayPhase == VoicePhase.Holding) 216.dp else 184.dp,
+                            animationSpec = tween(180),
+                            label = "recMeterBottom",
+                        )
                         RecMeter(
-                            stateLabel = if (phase == VoicePhase.Holding) "按住说" else "免手持",
+                            stateLabel = if (displayPhase == VoicePhase.Holding) "按住说" else "免手持",
                             elapsedMs = elapsedMs,
                             levels = levels,
                             levelFrame = levelFrame,
                             modifier = Modifier
-                                .align(Alignment.Center)
-                                .padding(bottom = 110.dp),
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = meterBottom),
                         )
                     }
 
-                    phase == VoicePhase.Paused -> {
+                    displayPhase == VoicePhase.Paused -> {
                         PausedTimeline(
                             preview = preview,
                             levels = levels,
@@ -431,7 +439,6 @@ fun VoiceInputBar(
                 phase == VoicePhase.Holding -> {
                     HoldRecordingFooter(
                         outsideOrb = outsideOrb,
-                        amplitude = smoothedAmp,
                         modifier = Modifier.align(Alignment.BottomCenter),
                     )
                 }
@@ -654,7 +661,7 @@ private fun NightVoiceDock(
                     iconSize = 32.dp,
                     fill = Palette.lime,
                     glowAlpha = 0.55f,
-                    glowRadius = 30.dp,
+                    glowRadius = 23.dp,
                     modifier = Modifier.align(Alignment.TopCenter),
                 )
             }
@@ -677,7 +684,7 @@ private fun NightVoiceDock(
                     iconSize = 32.dp,
                     fill = Palette.lime,
                     glowAlpha = 0.55f,
-                    glowRadius = 30.dp,
+                    glowRadius = 23.dp,
                     contentDescription = "发送录音",
                     onClick = onSend,
                     modifier = Modifier.align(Alignment.TopCenter),
@@ -689,11 +696,10 @@ private fun NightVoiceDock(
     }
 }
 
-/** B3 按住说底部舞台：滑出取消提示 + 双呼吸光环 + 104dp 发光圆钮。 */
+/** B3 按住说底部舞台：滑出取消提示 + 104dp 发光圆钮。 */
 @Composable
 private fun HoldRecordingFooter(
     outsideOrb: Boolean,
-    amplitude: Float,
     modifier: Modifier = Modifier,
 ) {
     val orbSize by animateDpAsState(
@@ -705,11 +711,6 @@ private fun HoldRecordingFooter(
         targetValue = if (outsideOrb) Palette.danger else Palette.lime,
         animationSpec = tween(120),
         label = "holdOrbColor",
-    )
-    val ringScale by animateFloatAsState(
-        targetValue = 1f + 0.35f * amplitude.coerceIn(0f, 1f),
-        animationSpec = tween(90),
-        label = "holdRingScale",
     )
 
     Column(
@@ -733,33 +734,13 @@ private fun HoldRecordingFooter(
             modifier = Modifier.size(120.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Canvas(
-                modifier = Modifier
-                    .requiredSize(220.dp)
-                    .graphicsLayer {
-                        scaleX = ringScale
-                        scaleY = ringScale
-                    },
-            ) {
-                val ringColor = if (outsideOrb) Palette.danger else Palette.lime
-                drawCircle(
-                    color = ringColor.copy(alpha = 0.12f),
-                    radius = size.minDimension / 2f,
-                    style = Stroke(width = 1.dp.toPx()),
-                )
-                drawCircle(
-                    color = ringColor.copy(alpha = 0.25f),
-                    radius = 80.dp.toPx(),
-                    style = Stroke(width = 2.dp.toPx()),
-                )
-            }
             NightOrb(
                 icon = FluentIcons.Mic,
                 size = orbSize,
                 iconSize = 40.dp,
                 fill = orbColor,
                 glowAlpha = 0.70f,
-                glowRadius = 44.dp,
+                glowRadius = 34.dp,
             )
         }
     }
@@ -812,7 +793,7 @@ private fun SendRingOrb(
             iconSize = 32.dp,
             fill = Palette.lime,
             glowAlpha = 0.55f,
-            glowRadius = 30.dp,
+            glowRadius = 23.dp,
             contentDescription = "发送录音",
             onClick = onClick,
         )

@@ -24,13 +24,13 @@ const fld = st => pg => {
   const on = st === 'Focus', er = st === 'Error';
   const f = box(pg, { dir: 'H', w: 312, h: 56, r: 18, pad: [0, 18], gap: 10, cross: 'CENTER', fill: C.s1, stroke: er ? C.red : on ? C.lime : C.tx, sa: on || er ? 0.9 : 0.08, sw: on || er ? 1.5 : 1, glow: on ? [C.lime, 0.18, 16] : undefined });
   ic(f, 'mail', 20, on ? C.lime : er ? C.red : C.t3);
-  tx(f, st === 'Idle' ? '邮箱' : 'you@mail.com', { s: 16, w: 'm', c: st === 'Idle' ? C.t4 : C.tx, n: 'value' });
+  tx(f, st === 'Idle' ? '邮箱' : 'you@mail.com', { s: 16, w: 'r', c: st === 'Idle' ? C.t4 : C.tx, n: 'value' });
   if (on) box(f, { w: 2, h: 22, r: 1, fill: C.lime, n: 'caret' });
   return f;
 };
 makeSet(PG, 'Field', ['Idle', 'Focus', 'Error'].map(s => ['State=' + s, fld(s)]), '输入框');
 
-const cell = st => pg => { const on = st === 'Focus'; const c = box(pg, { dir: 'H', w: 44, h: 58, r: 16, main: 'CENTER', cross: 'CENTER', fill: st === 'Filled' ? C.s2 : C.s1, stroke: on ? C.lime : C.tx, sa: on ? 1 : 0.08, sw: on ? 1.5 : 1, glow: on ? [C.lime, 0.25, 14] : undefined }); if (st === 'Filled') tx(c, '4', { s: 26, w: 'b', n: 'digit' }); if (on) box(c, { w: 2, h: 24, r: 1, fill: C.lime }); return c; };
+const cell = st => pg => { const on = st === 'Focus'; const c = box(pg, { dir: 'H', w: 44, h: 58, r: 16, main: 'CENTER', cross: 'CENTER', fill: st === 'Filled' ? C.s2 : C.s1, stroke: on ? C.lime : C.tx, sa: on ? 1 : 0.08, sw: on ? 1.5 : 1, glow: on ? [C.lime, 0.25, 14] : undefined }); if (st === 'Filled') tx(c, '4', { s: 26, w: 'b', mono: 1, n: 'digit' }); if (on) box(c, { w: 2, h: 24, r: 1, fill: C.lime }); return c; };
 makeSet(PG, 'CodeCell', ['Filled', 'Focus', 'Empty'].map(s => ['State=' + s, cell(s)]), '6 位验证码单格');
 
 makeSet(PG, 'Check', [['State=On', pg => ib(pg, 'check', { s: 22, is: 14, fill: C.lime, c: C.bg })], ['State=Off', pg => { const f = box(pg, { w: 22, h: 22, r: 11, stroke: C.t4, sw: 2 }); return f; }]]);
@@ -47,8 +47,8 @@ const mode = st => pg => {
   const m = box(pg, { dir: 'V', w: 136, h: 168, pad: 16, r: 26, main: 'SPACE_BETWEEN', fill: on ? C.lime : C.s1, glow: on ? [C.lime, 0.35, 26] : undefined, stroke: on ? undefined : C.tx, sa: 0.06 });
   const t = ib(m, 'chats', { s: 44, is: 22, fill: on ? C.bg : C.lav, fa: on ? 1 : 0.16, c: on ? C.lime : C.lav }); t.name = 'tile';
   const tt = box(m, { dir: 'V', gap: 2 });
-  tx(tt, '自由对练', { s: 18, w: 'b', c: on ? C.bg : C.tx, n: 'name' });
-  tx(tt, '不限时', { s: 13, w: 'm', c: on ? C.bg : C.t3, a: on ? 0.7 : 1, n: 'meta' });
+  tx(tt, '自由对练', { s: 18, w: 'b', serif: 1, c: on ? C.bg : C.tx, n: 'name' });
+  tx(tt, '不限时', { s: 13, w: 'r', c: on ? C.bg : C.t3, a: on ? 0.7 : 1, n: 'meta' });
   return m;
 };
 makeSet(PG, 'ModeCard', [['State=On', mode('On')], ['State=Off', mode('Off')]], '空舞台横滑的玩法卡；tile 底色与图标随玩法换');
@@ -67,18 +67,18 @@ const srow = st => pg => {
   const on = st === 'On';
   const r = box(pg, { dir: 'H', w: 268, h: 56, pad: [0, 10], gap: 12, r: 18, cross: 'CENTER', fill: on ? C.s2 : undefined, stroke: on ? C.lime : undefined, sa: 0.3 });
   ib(r, 'chats', { s: 36, is: 18, fill: C.lime, fa: 0.16, c: C.lime }).name = 'tile';
-  const m = box(r, { dir: 'V', grow: 1 }); m.layoutGrow = 1;
-  tx(m, 'Morning chat', { s: 15, w: 's', n: 'name' }); tx(m, '5 回合', { s: 12, w: 'r', c: C.t3, n: 'meta' });
-  tx(r, '86', { s: 16, w: 'b', c: C.lime, n: 'score' });
+  const m = box(r, { dir: 'V', grow: 1, main: 'CENTER' }); m.layoutGrow = 1;
+  tx(m, 'Morning chat', { s: 15, w: on ? 'm' : 'r', lh: 22, n: 'name' }); tx(m, '语块特训', { s: 12, w: 'r', c: C.t3, n: 'meta' });
+  tx(r, '86', { s: 15, w: 'm', mono: 1, c: C.lime, n: 'score' });
   return r;
 };
-makeSet(PG, 'SessionRow', [['State=On', srow('On')], ['State=Off', srow('Off')]], '会话记录行：玩法色块 · 名称 · 回合数 · 均分（≥85 青柠，70–84 琥珀，<70 红）');
+makeSet(PG, 'SessionRow', [['State=On', srow('On')], ['State=Off', srow('Off')]], '会话记录行：玩法色块 · 名称 · 非自由模式副标（自由对练隐藏） · 均分（≥85 青柠，70–84 琥珀，<70 红）');
 
 makeSet(PG, 'SheetHeader', [['SheetHeader', pg => {
   const f = box(pg, { dir: 'V', w: 320, gap: 10 });
   const hd = box(f, { dir: 'H', w: 'fill', main: 'CENTER' }); box(hd, { w: 40, h: 4, r: 2, fill: C.t4 });
   const h = box(f, { dir: 'H', w: 'fill', cross: 'CENTER' });
-  tx(h, '第 4 回合', { s: 22, w: 'b', n: 'title' }).layoutGrow = 1;
+  tx(h, '第 4 回合', { s: 22, w: 's', serif: 1, n: 'title' }).layoutGrow = 1;
   ib(h, 'dismiss', { s: 36, is: 18, fill: C.s1, c: C.t2 }).name = 'close';
   return f;
 }]], '底部面板抓手与标题');
@@ -89,7 +89,7 @@ const gauge = k => pg => {
   const w = box(g, { w: 96, h: 96 });
   ring(w, 96, C.tx, 8, { a: 0.07, x: 0, y: 0 });
   const a = ring(w, 96, c, 8, { arc: k === 'Sound' ? 0.86 : 0.64, x: 0, y: 0 }); a.strokeCap = 'ROUND'; a.name = 'arc';
-  const v = tx(w, k === 'Sound' ? '86' : '64', { s: 34, w: 'x', x: 0, y: 26, al: 'CENTER', n: 'value' }); v.textAutoResize = 'NONE'; v.resize(96, 44);
+  const v = tx(w, k === 'Sound' ? '86' : '64', { s: 34, w: 'b', ls: -2, x: 0, y: 26, al: 'CENTER', n: 'value' }); v.textAutoResize = 'NONE'; v.resize(96, 44);
   tx(g, k === 'Sound' ? '发音' : '语法', { s: 13, w: 's', c, n: 'label' });
   return g;
 };

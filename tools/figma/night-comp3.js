@@ -12,10 +12,10 @@ const chunk = st => pg => {
   if (st === 'Swiped') { const d = box(outer, { dir: 'V', w: 80, h: 132, main: 'CENTER', cross: 'CENTER', gap: 4, x: 240, y: 0 }); ic(d, 'delete', 22, C.bg); tx(d, '删除', { s: 12, w: 's', c: C.bg }); }
   const c = box(outer, { dir: 'V', w: 320, h: 132, pad: [14, 16], gap: 6, r: 24, fill: C.s1, stroke: C.tx, sa: 0.06, x: st === 'Swiped' ? -80 : 0, y: 0 });
   const h = box(c, { dir: 'H', w: 'fill', gap: 8, cross: 'CENTER' });
-  const w = tx(h, 'snowed under', { s: 20, w: 'b', n: 'chunk' });
-  const ip = tx(h, '/snoʊd ˈʌn.dɚ/', { s: 12, mono: 1, c: C.t3, n: 'ipa' }); ip.layoutGrow = 1; ip.textAutoResize = 'HEIGHT'; ip.maxLines = 1; ip.textTruncation = 'ENDING';
+  const w = tx(h, 'snowed under', { s: 20, w: 's', serif: 1, n: 'chunk' });
+  const ip = tx(h, '/snoʊd ˈʌn.dɚ/', { s: 12, w: 'r', ls: 2, c: C.t3, n: 'ipa' }); ip.layoutGrow = 1; ip.textAutoResize = 'HEIGHT'; ip.maxLines = 1; ip.textTruncation = 'ENDING';
   ib(h, 'speaker', { s: 32, is: 16, fill: C.s3, c: C.t2 }).name = 'play';
-  tx(c, '忙到喘不过气', { s: 13, w: 'm', c: C.t2, n: 'cn' });
+  tx(c, '忙到喘不过气', { s: 13, w: 'r', c: C.t2, n: 'cn' });
   tx(c, 'I’ve been snowed under with work lately.', { s: 14, w: 'r', c: C.t3, wd: 'fill', n: 'eg', hl: [['snowed under', C.lime, 'm']] });
   const m = COMP['Mastery/Level=Hinted'].createInstance(); c.appendChild(m);
   return outer;
@@ -48,8 +48,8 @@ const pack = st => pg => {
   const t = box(l, { dir: 'H', gap: 8, cross: 'CENTER' });
   tx(t, '基础口语', { s: 16, w: 'b', n: 'name' });
   pill(t, '9 折', { h: 22, fill: C.pink, c: C.bg, ts: 11, tn: 'tag' });
-  tx(l, '1,000 Credits · ≈ 90 分钟', { s: 13, w: 'm', c: C.t3, n: 'credits' });
-  tx(f, '¥10', { s: 22, w: 'x', c: on ? C.lime : C.tx, n: 'price' });
+  tx(l, '1,000 Credits · ≈ 90 分钟', { s: 13, w: 'r', c: C.t3, n: 'credits' });
+  tx(f, '¥10', { s: 22, w: 'b', ls: -1, c: on ? C.lime : C.tx, n: 'price' });
   return f;
 };
 makeSet(PG, 'PackCard', [['State=On', pack('On')], ['State=Off', pack('Off')]], '额度包；tag 层可隐藏');

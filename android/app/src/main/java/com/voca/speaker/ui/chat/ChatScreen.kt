@@ -1,9 +1,10 @@
 package com.voca.speaker.ui.chat
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -72,13 +73,15 @@ import com.voca.speaker.ui.component.YouPendingBubble
 import com.voca.speaker.ui.component.nightGlow
 import com.voca.speaker.ui.component.practiceModeVisual
 import com.voca.speaker.ui.icon.FluentIcons
+import com.voca.speaker.ui.session.claimHorizontalDrag
 import com.voca.speaker.ui.theme.Palette
 import com.voca.speaker.ui.theme.Spacing
 import com.voca.speaker.ui.theme.Type
+import com.voca.speaker.ui.theme.VocaMotion
 import kotlinx.coroutines.flow.StateFlow
 
 private val ListBottomPadding = NightDockSpec.TotalBottomClearance + 12.dp
-private val StatusPillBottomPadding = NightDockSpec.DockHeight + NightDockSpec.BottomPadding + 10.dp
+private val StatusPillBottomPadding = NightDockSpec.DockHeight + NightDockSpec.BottomPadding + 18.dp
 
 /**
  * 主对话页的全部交互回调：收拢顶栏导航、语音采集、文本发送、玩法切换、草稿编辑与气泡操作。
@@ -269,7 +272,7 @@ fun ChatScreen(
                             start = Spacing.screen,
                             end = Spacing.screen,
                             top = Spacing.bubble,
-                            bottom = if (showPhasePill) ListBottomPadding + 46.dp else ListBottomPadding,
+                            bottom = if (showPhasePill) ListBottomPadding + 54.dp else ListBottomPadding,
                         ),
                         verticalArrangement = Arrangement.spacedBy(Spacing.bubble, Alignment.Bottom),
                     ) {
@@ -334,8 +337,10 @@ fun ChatScreen(
                 // C1/C2/播报阶段状态胶囊：青柠点（转写）或紫光点（思考/播放）+ 单点停止。
                 androidx.compose.animation.AnimatedVisibility(
                     visible = showPhasePill && !state.recording && state.voiceDraft == null,
-                    enter = fadeIn(tween(150)),
-                    exit = fadeOut(tween(150)),
+                    enter = fadeIn(VocaMotion.toastProgressSpec) +
+                        slideInVertically(VocaMotion.toastOffsetSpec) { it / 2 },
+                    exit = fadeOut(VocaMotion.toastProgressSpec) +
+                        slideOutVertically(VocaMotion.toastOffsetSpec) { it / 2 },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(bottom = StatusPillBottomPadding),
@@ -398,10 +403,10 @@ private fun EmptyStageContent(
                     style = Type.nightDisplay,
                     maxLines = 1,
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(6.dp))
                 Box(
                     modifier = Modifier
-                        .padding(bottom = 11.dp)
+                        .padding(bottom = 14.dp)
                         .size(14.dp)
                         .nightGlow(Palette.lime, alpha = 0.8f, radius = 14.dp)
                         .clip(CircleShape)
@@ -415,29 +420,31 @@ private fun EmptyStageContent(
                 maxLines = 1,
             )
             Spacer(Modifier.height(28.dp))
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                NightStatChip(
-                    label = "$streakDays 天",
-                    icon = FluentIcons.Fire,
-                    iconTint = Palette.amber,
-                    onClick = onOpenProfile,
-                )
-                NightStatChip(
-                    label = "$todayMinutes 分钟",
-                    icon = FluentIcons.Timer,
-                    iconTint = Palette.text2,
-                    onClick = onOpenProfile,
-                )
-                NightStatChip(
-                    label = "待复习 $vocabDue",
-                    icon = FluentIcons.Flash,
-                    iconTint = Palette.pink,
-                    onClick = onOpenVocab,
-                )
+            Box(modifier = Modifier.fillMaxWidth().claimHorizontalDrag()) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    NightStatChip(
+                        label = "$streakDays 天",
+                        icon = FluentIcons.Fire,
+                        iconTint = Palette.amber,
+                        onClick = onOpenProfile,
+                    )
+                    NightStatChip(
+                        label = "$todayMinutes 分钟",
+                        icon = FluentIcons.Timer,
+                        iconTint = Palette.text2,
+                        onClick = onOpenProfile,
+                    )
+                    NightStatChip(
+                        label = "待复习 $vocabDue",
+                        icon = FluentIcons.Flash,
+                        iconTint = Palette.pink,
+                        onClick = onOpenVocab,
+                    )
+                }
             }
             Spacer(Modifier.height(42.dp))
             Text(
@@ -448,25 +455,27 @@ private fun EmptyStageContent(
 
         Spacer(Modifier.height(12.dp))
 
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            items(items = PracticeMode.entries, key = { it.wire }) { mode ->
-                val (icon, tint) = practiceModeVisual(mode)
-                val meta = if (mode == PracticeMode.BlindRecall && vocabDue > 0) {
-                    "$vocabDue 条"
-                } else {
-                    mode.meta
+        Box(modifier = Modifier.fillMaxWidth().claimHorizontalDrag()) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(items = PracticeMode.entries, key = { it.wire }) { mode ->
+                    val (icon, tint) = practiceModeVisual(mode)
+                    val meta = if (mode == PracticeMode.BlindRecall && vocabDue > 0) {
+                        "$vocabDue 条"
+                    } else {
+                        mode.meta
+                    }
+                    StageModeCard(
+                        name = mode.label,
+                        meta = meta,
+                        icon = icon,
+                        accent = tint,
+                        selected = mode == selectedMode,
+                        onClick = { onSelectMode(mode) },
+                    )
                 }
-                StageModeCard(
-                    name = mode.label,
-                    meta = meta,
-                    icon = icon,
-                    accent = tint,
-                    selected = mode == selectedMode,
-                    onClick = { onSelectMode(mode) },
-                )
             }
         }
     }
@@ -526,7 +535,8 @@ private fun StageModeCard(
                     text = name,
                     style = Type.nightHeading.copy(
                         fontSize = 18.sp,
-                        lineHeight = 22.sp,
+                        lineHeight = 24.sp,
+                        fontWeight = FontWeight.Bold,
                         color = if (selected) Palette.bg else Palette.text1,
                     ),
                     maxLines = 1,
@@ -536,7 +546,7 @@ private fun StageModeCard(
                     text = meta,
                     style = Type.nightLabel.copy(
                         fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = FontWeight.Normal,
                         color = if (selected) Palette.bg.copy(alpha = 0.7f) else Palette.text3,
                     ),
                     maxLines = 1,

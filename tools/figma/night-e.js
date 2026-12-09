@@ -24,10 +24,10 @@ const chunkCard = (par, c, ipa, cn, eg, lv, st) => U(par, 'ChunkCard/State=' + (
 {
   const ph = slot(bd, 1, 'E2 · 语块详情', { g1: C.lime, a1: 0.18 });
   TB(ph, 'Back', { title: '' });
-  tx(ph, 'snowed\nunder', { s: 52, w: 'x', lh: 52, ls: -2, x: 24, y: 110 });
+  tx(ph, 'snowed\nunder', { s: 48, w: 'b', serif: 1, lh: 52, ls: -2, x: 24, y: 110 });
   const r = box(ph, { dir: 'H', gap: 12, cross: 'CENTER', x: 24, y: 232 });
   U(r, 'Orb/State=Idle', { ic: { icon: ['speaker', C.bg] } }).rescale(0.6);
-  tx(r, '/snoʊd ˈʌn.dɚ/', { s: 16, mono: 1, w: 'm', c: C.t2 });
+  tx(r, '/snoʊd ˈʌn.dɚ/', { s: 16, w: 'm', ls: 2, c: C.t2 });
   const col = box(ph, { dir: 'V', gap: 12, w: 320, x: 20, y: 300 });
   const m = box(col, { dir: 'H', gap: 10, cross: 'CENTER' });
   U(m, 'Mastery/Level=Hinted'); tx(m, '提示后用出 · 2 次', { s: 13, w: 'm', c: C.t2 });
@@ -46,7 +46,7 @@ const chunkCard = (par, c, ipa, cn, eg, lv, st) => U(par, 'ChunkCard/State=' + (
   [1, 0, 0].forEach(on => box(pr, { w: 100, h: 6, r: 3, fill: on ? C.pink : C.tx, fa: on ? 1 : 0.1 }));
   const sc = box(ph, { dir: 'V', gap: 14, w: 312, pad: 22, r: 28, fill: C.s1, stroke: C.vio, sa: 0.5, glow: [C.vio, 0.3, 28], x: 24, y: 136 });
   pill(sc, '场景', { h: 26, fill: C.vio, fa: 0.25, c: C.lav, ts: 12 });
-  tx(sc, 'Your boss asks why you haven’t replied to any emails this week. What do you tell her?', { s: 20, w: 's', wd: 'fill', lh: 28 });
+  tx(sc, 'Your boss asks why you haven’t replied to any emails this week. What do you tell her?', { s: 18, w: 'm', wd: 'fill', lh: 27 });
   const hid = box(sc, { dir: 'H', gap: 6 });
   [52, 64].forEach(w => box(hid, { w, h: 22, r: 6, fill: C.pink, fa: 0.25 }));
   tx(ph, '提示', { s: 12, w: 's', c: C.t4, x: 24, y: 418 });

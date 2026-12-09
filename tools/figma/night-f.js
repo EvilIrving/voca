@@ -1,10 +1,12 @@
-// 夜光 · F 排：我、额度与支付、设置。账号与密钥都退到这里，舞台上只留说话。
+// 夜光 · F 排：我、按量与自动续购、连续订阅、支付成功、设置。账号与密钥都退到这里，舞台上只留说话。
 const PG = stage('22 · 夜光 · 界面');
 await figma.setCurrentPageAsync(PG);
-const bd = row(PG, 'F · 我与设置', '进度是看得见的夜景，额度一眼算得清分钟', '「我」把连续天数、热力格、回合与掌握语块摆成一面墙，额度直接折成可练的分钟；充值四档一屏选完走支付宝。设置里托管与自带密钥二选一，四组服务各占一行，点进去换供应商与模型。', 5750, 6);
+const bd = row(PG, 'F · 我与设置', '进度是看得见的夜景，额度一眼算得清分钟', '「我」把连续天数、热力格、回合与掌握语块摆成一面墙，额度直接折成可练的分钟；充值与订阅在同一处切按量包、低余额自动续购与连续月卡。设置里托管与自带密钥二选一，四组服务各占一行，点进去换供应商与模型。', 5750, 7);
+const frames = [];
 
 {
   const ph = slot(bd, 0, 'F1 · 我', { g1: C.amber, a1: 0.22 });
+  frames.push({ name: ph.name, id: ph.id });
   TB(ph, 'Back', { title: '' });
   const h = box(ph, { dir: 'H', gap: 10, cross: 'CENTER', x: 24, y: 100 });
   ic(h, 'fire', 44, C.amber);
@@ -18,41 +20,95 @@ const bd = row(PG, 'F · 我与设置', '进度是看得见的夜景，额度一
     const t = box(g, { dir: 'V', w: 151, gap: 2, pad: [14, 16], r: 22, fill: C.s1 });
     tx(t, v, { s: 28, w: 'x', c }); tx(t, l, { s: 12, w: 'm', c: C.t3 });
   }
-  const cr = box(ph, { dir: 'H', w: 312, pad: [16, 16, 16, 18], gap: 10, r: 24, cross: 'CENTER', fill: C.lime, fa: 0.08, stroke: C.lime, sa: 0.4, x: 24, y: 504 });
-  const cl = box(cr, { dir: 'V', gap: 2 }); cl.layoutGrow = 1;
-  tx(cl, '1,280', { s: 26, w: 'x', c: C.lime }); tx(cl, 'Credits · ≈ 115 分钟', { s: 12, w: 'm', c: C.t3 });
-  BTN(cr, '充值', { sz: 'M' });
-  const ls = box(ph, { dir: 'V', w: 320, x: 20, y: 600 });
+  const cr = box(ph, { dir: 'V', w: 312, pad: [16, 16, 16, 18], gap: 10, r: 24, fill: C.lime, fa: 0.08, stroke: C.lime, sa: 0.4, x: 24, y: 500 });
+  const ct = box(cr, { dir: 'H', w: 'fill', gap: 10, cross: 'CENTER' });
+  const cl = box(ct, { dir: 'V', gap: 2 }); cl.layoutGrow = 1;
+  tx(cl, '1,280', { s: 26, lh: 32, w: 'x', c: C.lime }); tx(cl, 'Credits · ≈ 115 分钟', { s: 12, lh: 17, w: 'm', c: C.t3 });
+  BTN(ct, '充值', { sz: 'M' });
+  const cp = box(cr, { dir: 'H', gap: 8, cross: 'CENTER' });
+  pill(cp, '轻练月卡 · 01/09 续费', { h: 24, px: 10, fill: C.s2, c: C.lime, ts: 11, tw: 'b' });
+  pill(cp, '≤ 100 续 ¥9', { h: 24, px: 10, fill: C.s2, c: C.lav, ts: 11, tw: 'b' });
+  const ls = box(ph, { dir: 'V', w: 320, x: 20, y: 632 });
   U(ls, 'SettingRow/Kind=Nav', { t: { label: '设置' }, ic: { icon: ['settings', C.t2] } });
   U(ls, 'SettingRow/Kind=Value', { t: { label: '全局记忆', value: '今天 03:12' } });
 }
 {
-  const ph = slot(bd, 1, 'F2 · 充值');
-  TB(ph, 'Back', { title: '充值' });
-  tx(ph, '1,280', { s: 56, w: 'x', c: C.lime, x: 24, y: 100, ls: -2 });
-  tx(ph, 'Credits · ≈ 115 分钟', { s: 14, w: 'm', c: C.t3, x: 26, y: 168 });
-  const col = box(ph, { dir: 'V', gap: 10, w: 320, x: 20, y: 212 });
+  const ph = slot(bd, 1, 'F2 · 按量与自动续购');
+  frames.push({ name: ph.name, id: ph.id });
+  TB(ph, 'Back', { title: '充值与订阅' });
+  tx(ph, '1,280', { s: 42, lh: 46, w: 'x', c: C.lime, x: 24, y: 94, ls: -2 });
+  tx(ph, 'Credits · ≈ 115 分钟', { s: 13, lh: 18, w: 'm', c: C.t3, x: 26, y: 142 });
+  const col = box(ph, { dir: 'V', gap: 7, w: 320, x: 20, y: 168 });
+  U(col, 'Segmented/Active=Left', { t: { left: '按量充值', right: '连续订阅' }, w: 'fill' });
   U(col, 'PackCard/State=Off', { t: { name: '体验口语', credits: '150 Credits · ≈ 13 分钟', price: '¥0.90', tag: '尝鲜' } });
-  U(col, 'PackCard/State=On', { t: { name: '基础口语', credits: '1,000 Credits · ≈ 90 分钟', price: '¥10' }, hide: ['tag'] });
+  U(col, 'PackCard/State=On', { t: { name: '基础口语', credits: '1,000 Credits · ≈ 90 分钟', price: '¥10' }, hide: ['pill/9 折'] });
   U(col, 'PackCard/State=Off', { t: { name: '进阶口语', credits: '3,000 Credits · ≈ 4.5 小时', price: '¥27', tag: '9 折' } });
   U(col, 'PackCard/State=Off', { t: { name: '畅学口语', credits: '10,000 Credits · ≈ 15 小时', price: '¥85', tag: '85 折' } });
-  const rc = box(col, { dir: 'H', w: 'fill', h: 44, gap: 8, main: 'CENTER', cross: 'CENTER' });
-  ic(rc, 'gift', 18, C.t2); tx(rc, '兑换码', { s: 14, w: 's', c: C.t2 });
+  const ar = box(col, { dir: 'V', w: 'fill', pad: [11, 14], gap: 6, r: 22, fill: C.s1, stroke: C.tx, sa: 0.07 });
+  const ah = box(ar, { dir: 'H', w: 'fill', gap: 8, cross: 'CENTER' });
+  const al = box(ah, { dir: 'H', gap: 8, cross: 'CENTER' }); al.layoutGrow = 1;
+  tx(al, '余额自动续购', { s: 14, lh: 19, w: 'b' });
+  pill(al, '已开启', { h: 20, px: 8, fill: C.lime, fa: 0.16, c: C.lime, ts: 11, tw: 'b' });
+  tx(ah, '调整', { s: 12, lh: 17, w: 's', c: C.lime });
+  tx(ar, '≤ 100 Credits · 自动续 ¥9 (1,000)', { s: 11, lh: 15, w: 'm', c: C.t3 });
+  const ch = box(ar, { dir: 'H', gap: 6, cross: 'CENTER' });
+  pill(ch, '≤ 50', { h: 22, px: 8, fill: C.s2, c: C.t2, stroke: C.tx, sa: 0.08, ts: 10, tw: 'm' });
+  pill(ch, '≤ 100', { h: 22, px: 8, fill: C.lime, c: C.bg, ts: 10, tw: 'b' });
+  box(ch, { w: 1, h: 12, fill: C.tx, fa: 0.12 });
+  pill(ch, '¥9 · 1,000', { h: 22, px: 8, fill: C.lime, c: C.bg, ts: 10, tw: 'b' });
+  pill(ch, '¥26 · 3,000', { h: 22, px: 8, fill: C.s2, c: C.t2, stroke: C.tx, sa: 0.08, ts: 10, tw: 'm' });
+  const rc = box(col, { dir: 'H', w: 'fill', h: 34, gap: 8, main: 'CENTER', cross: 'CENTER' });
+  ic(rc, 'gift', 16, C.t2); tx(rc, '兑换码', { s: 13, w: 's', c: C.t2 });
   BTN(ph, '支付宝支付 ¥10', { x: 24, y: 716 });
 }
 {
-  const ph = slot(bd, 2, 'F3 · 支付成功', { g1: C.lime, a1: 0.3, a2: 0.25 });
+  const ph = slot(bd, 2, 'F2b · 连续订阅');
+  frames.push({ name: ph.name, id: ph.id });
+  TB(ph, 'Back', { title: '充值与订阅' });
+  tx(ph, '1,280', { s: 42, lh: 46, w: 'x', c: C.lime, x: 24, y: 94, ls: -2 });
+  const sub = box(ph, { dir: 'H', gap: 10, cross: 'CENTER', x: 26, y: 142 });
+  tx(sub, 'Credits · ≈ 115 分钟', { s: 13, lh: 18, w: 'm', c: C.t3 });
+  tx(sub, '月卡 1,200 · 永久 80', { s: 12, lh: 18, w: 'm', c: C.t4 });
+  const col = box(ph, { dir: 'V', gap: 10, w: 320, x: 20, y: 168 });
+  U(col, 'Segmented/Active=Right', { t: { left: '按量充值', right: '连续订阅' }, w: 'fill' });
+  const sc = box(col, { dir: 'V', w: 'fill', pad: [14, 18], gap: 10, r: 24, fill: C.lime, fa: 0.08, stroke: C.lime, sa: 0.55, sw: 1.2 });
+  const sh1 = box(sc, { dir: 'H', w: 'fill', gap: 8, cross: 'CENTER' });
+  tx(sh1, '轻练月卡', { s: 17, lh: 22, w: 'b' }).layoutGrow = 1;
+  pill(sh1, '生效中', { h: 24, px: 10, fill: C.lime, fa: 0.16, c: C.lime, ts: 11, tw: 'b' });
+  const tr = box(sc, { dir: 'H', w: 'fill', h: 6, r: 3, fill: C.s2, clip: true });
+  box(tr, { w: 'fill', h: 6, r: 3, fill: C.lime });
+  const sh2 = box(sc, { dir: 'H', w: 'fill', gap: 8, cross: 'CENTER' });
+  tx(sh2, '1,200 / 1,200 · 01/09 续费', { s: 12, lh: 17, w: 'm', c: C.t3 }).layoutGrow = 1;
+  tx(sh2, '到期取消', { s: 13, lh: 18, w: 's', c: C.t3 });
+  for (const [st, name, credits, price, tag, tagFill] of [
+    ['Off', '轻练月卡', '1,200 Credits/月 · ≈ 108 分钟', '¥9.9/月', '当前', C.lime],
+    ['On', '高频月卡', '3,200 Credits/月 · ≈ 4.8 小时', '¥24.9/月', '78 折', undefined],
+    ['Off', '畅练月卡', '10,000 Credits/月 · ≈ 15 小时', '¥75/月', '75 折', undefined],
+  ]) {
+    const pc = U(col, 'PackCard/State=' + st, { t: { name, credits, price, tag }, fill: tagFill ? { 'pill/9 折': [tagFill] } : undefined });
+    const pr = pc.findOne(x => x.type === 'TEXT' && x.name === 'price');
+    if (pr) { pr.fontSize = 18; pr.lineHeight = { unit: 'PIXELS', value: 24 }; }
+  }
+  BTN(ph, '升级至高频月卡 · ¥24.9/月', { x: 24, y: 716 });
+}
+{
+  const ph = slot(bd, 3, 'F3 · 支付成功', { g1: C.lime, a1: 0.3, a2: 0.25 });
+  frames.push({ name: ph.name, id: ph.id });
   [[50, 200, C.lime, 12], [300, 180, C.pink, 10], [80, 420, C.lav, 9], [290, 430, C.amber, 11], [180, 150, C.lime, 7]].forEach(([x, y, c, d]) => dot(ph, d, c, { x, y, glow: 0.6 }));
   box(ph, { w: 18, h: 18, r: 4, fill: C.lav, x: 110, y: 170 }).rotation = 30;
   U(ph, 'IconButton/Kind=Solid', { ic: { icon: ['check', C.bg] }, x: 160, y: 236 });
-  tx(ph, '+1,000', { s: 64, w: 'x', c: C.lime, x: 0, y: 300, al: 'CENTER', ls: -2 }).x = 72;
-  tx(ph, 'Credits', { s: 16, w: 's', c: C.t3, x: 152, y: 378 });
-  const b = box(ph, { dir: 'H', gap: 8, pad: [10, 16], r: 20, fill: C.s1, cross: 'CENTER', x: 96, y: 430 });
-  tx(b, '余额', { s: 13, w: 'm', c: C.t3 }); tx(b, '2,280 · ≈ 205 分钟', { s: 13, w: 's' });
+  const hero = tx(ph, '+1,200', { s: 64, lh: 72, w: 'x', c: C.lime, x: 0, y: 300, al: 'CENTER', ls: -2 });
+  hero.x = Math.round((360 - hero.width) / 2);
+  const sub = tx(ph, '轻练月卡', { s: 16, w: 's', c: C.t3, x: 0, y: 380 });
+  sub.x = Math.round((360 - sub.width) / 2);
+  const b = box(ph, { dir: 'H', gap: 8, pad: [10, 16], r: 20, fill: C.s1, cross: 'CENTER', x: 0, y: 428 });
+  tx(b, '余额', { s: 13, w: 'm', c: C.t3 }); tx(b, '1,280 · ≈ 115 分钟', { s: 13, w: 's' });
+  b.x = Math.round((360 - b.width) / 2);
   BTN(ph, '回去说话', { icon: 'mic', x: 24, y: 716 });
 }
 {
-  const ph = slot(bd, 3, 'F4 · 设置');
+  const ph = slot(bd, 4, 'F4 · 设置');
+  frames.push({ name: ph.name, id: ph.id });
   TB(ph, 'Back', { title: '设置' });
   const col = box(ph, { dir: 'V', gap: 10, w: 320, x: 20, y: 100 });
   const ac = card(col, { gap: 12, r: 24 });
@@ -70,7 +126,8 @@ const bd = row(PG, 'F · 我与设置', '进度是看得见的夜景，额度一
   U(cp, 'SettingRow/Kind=Value', { t: { label: '全局记忆', value: '今天 03:12' }, w: 'fill' });
 }
 {
-  const ph = slot(bd, 4, 'F5 · 对话与分析');
+  const ph = slot(bd, 5, 'F5 · 对话与分析');
+  frames.push({ name: ph.name, id: ph.id });
   TB(ph, 'Back', { title: '对话与分析' });
   const col = box(ph, { dir: 'V', gap: 14, w: 320, x: 20, y: 100 });
   const pv = box(col, { dir: 'H', gap: 8, wrap: 8, w: 'fill' });
@@ -89,7 +146,8 @@ const bd = row(PG, 'F · 我与设置', '进度是看得见的夜景，额度一
   BTN(ft, '保存', { grow: 1 });
 }
 {
-  const ph = slot(bd, 5, 'F6 · 全局记忆');
+  const ph = slot(bd, 6, 'F6 · 全局记忆');
+  frames.push({ name: ph.name, id: ph.id });
   TB(ph, 'Back', { title: '全局记忆' });
   tx(ph, '今天 03:12', { s: 12, w: 'm', c: C.t3, x: 24, y: 96 });
   const ed = box(ph, { dir: 'V', w: 320, h: 330, pad: 18, r: 24, fill: C.s1, stroke: C.lime, sa: 0.5, x: 20, y: 124 });
@@ -99,4 +157,4 @@ const bd = row(PG, 'F · 我与设置', '进度是看得见的夜景，额度一
   BTN(ft, '保存', { sz: 'M', grow: 1 });
   U(ph, 'Keyboard/Kind=Text', { x: 0, y: 522 });
 }
-return { row: bd.id };
+return { row: bd.id, frames };

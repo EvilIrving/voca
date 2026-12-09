@@ -7,7 +7,6 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -50,7 +49,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
@@ -84,6 +82,7 @@ import com.voca.speaker.ui.component.nightGlow
 import com.voca.speaker.ui.icon.FluentIcons
 import com.voca.speaker.ui.theme.Palette
 import com.voca.speaker.ui.theme.Type
+import com.voca.speaker.ui.theme.VocaMotion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
@@ -233,9 +232,6 @@ private fun ShadowActiveView(
         isAssessing -> 1f
         else -> 0f
     }
-    val currentAmplitude = remember(levelFrame, isRecording) {
-        if (isRecording && levels.isNotEmpty()) levels.last().coerceIn(0f, 1f) else 0f
-    }
 
     NightAmbientCanvas(
         topGlowColor = Palette.lime,
@@ -266,9 +262,9 @@ private fun ShadowActiveView(
                 Text(
                     text = highlightedSentence,
                     style = Type.nightTitle.copy(
-                        fontSize = 30.sp,
+                        fontSize = 28.sp,
                         lineHeight = 40.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.Medium,
                     ),
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -326,7 +322,7 @@ private fun ShadowActiveView(
                         .height(56.dp),
                 )
 
-                Spacer(Modifier.height(28.dp))
+                Spacer(Modifier.height(22.dp))
             }
 
             Box(
@@ -338,7 +334,6 @@ private fun ShadowActiveView(
                 ShadowOrb(
                     isRecording = isRecording,
                     isAssessing = isAssessing,
-                    amplitude = currentAmplitude,
                     assessAlpha = assessAlpha,
                     onClick = {
                         when {
@@ -356,15 +351,9 @@ private fun ShadowActiveView(
 private fun ShadowOrb(
     isRecording: Boolean,
     isAssessing: Boolean,
-    amplitude: Float,
     assessAlpha: Float,
     onClick: () -> Unit,
 ) {
-    val ringScale by animateFloatAsState(
-        targetValue = if (isRecording) 1f + amplitude * 0.12f else 1f,
-        animationSpec = tween(durationMillis = 120),
-        label = "shadowRingScale",
-    )
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val sink by animateDpAsState(
@@ -372,32 +361,11 @@ private fun ShadowOrb(
         animationSpec = tween(90),
         label = "shadowOrbSink",
     )
-    val ringAlpha = when {
-        isRecording -> 0.25f
-        isAssessing -> 0.25f * assessAlpha
-        else -> 0.14f
-    }
 
     Box(
-        modifier = Modifier.size(170.dp),
+        modifier = Modifier.size(120.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    scaleX = ringScale
-                    scaleY = ringScale
-                },
-        ) {
-            val strokePx = 2.dp.toPx()
-            drawCircle(
-                color = Palette.lime.copy(alpha = ringAlpha),
-                radius = (size.minDimension - strokePx) / 2f,
-                style = Stroke(width = strokePx),
-            )
-        }
-
         Box(
             modifier = Modifier
                 .offset(y = sink)
@@ -405,7 +373,7 @@ private fun ShadowOrb(
                 .nightGlow(
                     color = Palette.lime,
                     alpha = if (isRecording) 0.65f else 0.48f,
-                    radius = 36.dp,
+                    radius = 27.dp,
                 )
                 .clip(CircleShape)
                 .background(Palette.lime)
@@ -598,23 +566,17 @@ private fun ShadowResultHero(
                 targetValue = clamped.toFloat(),
                 animationSpec = tween(durationMillis = 600, easing = FastOutSlowInEasing),
             )
-            scoreScale.animateTo(1.08f, tween(durationMillis = 100, easing = FastOutSlowInEasing))
+            scoreScale.animateTo(1.08f, VocaMotion.popupProgressSpec)
             scoreScale.animateTo(
                 targetValue = 1f,
-                animationSpec = spring(
-                    dampingRatio = 0.6f,
-                    stiffness = 420f,
-                ),
+                animationSpec = VocaMotion.celebrationScaleSpec,
             )
         }
         launch {
             delay(460)
             deltaScale.animateTo(
                 targetValue = 1f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMedium,
-                ),
+                animationSpec = VocaMotion.celebrationScaleSpec,
             )
         }
     }
@@ -642,7 +604,7 @@ private fun ShadowResultHero(
             ) {
                 Text(
                     text = scoreAnim.value.roundToInt().toString(),
-                    style = Type.nightDisplay.copy(
+                    style = Type.nightMetric.copy(
                         fontSize = 116.sp,
                         lineHeight = 120.sp,
                         letterSpacing = (-4).sp,

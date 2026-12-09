@@ -23,9 +23,9 @@ const dim = (ph, a) => box(ph, { n: 'dim', w: 360, h: 792, fill: C.bg, fa: a, x:
 {
   const ph = slot(bd, 0, 'B1 · 空舞台');
   TB(ph, 'Home');
-  tx(ph, 'Voca', { s: 64, w: 'x', x: 24, y: 128, ls: -3 });
-  dot(ph, 14, C.lime, { x: 182, y: 178, glow: 0.8 });
-  tx(ph, 'Speak freely.', { s: 22, w: 'm', c: C.t2, x: 26, y: 210 });
+  tx(ph, 'Voca', { s: 64, w: 'b', serif: 1, lh: 68, x: 24, y: 128, ls: -2.5 });
+  dot(ph, 14, C.lime, { x: 174, y: 170, glow: 0.8 });
+  tx(ph, 'Speak freely.', { s: 22, w: 'it', serif: 1, lh: 30, c: C.t2, x: 26, y: 210 });
   const st = box(ph, { dir: 'H', gap: 8, x: 24, y: 262 });
   U(st, 'StatChip', { t: { label: '12 天' } });
   U(st, 'StatChip', { t: { label: '18 分钟' }, ic: { icon: ['timer', C.t2] } });
@@ -35,7 +35,7 @@ const dim = (ph, a) => box(ph, { n: 'dim', w: 360, h: 792, fill: C.bg, fa: a, x:
   U(deck, 'ModeCard/State=On', { t: { name: '自由对练', meta: '不限时' } });
   for (const [n, d, k, c] of [['语块特训', '15 分钟', 'target', C.lav], ['盲测复习', '3 条', 'flash', C.pink], ['诊断提炼', '5 分钟', 'scan', C.amber]])
     U(deck, 'ModeCard/State=Off', { t: { name: n, meta: d }, ic: { icon: [k, c] }, fill: { tile: [c, 0.16] } });
-  pill(ph, '按住说话 · 点一下长说', { h: 30, fill: C.s2, c: C.t2, ts: 12, x: 98, y: 636 });
+  pill(ph, '按住说话 · 点一下长说', { h: 30, fill: C.s2, c: C.t2, ts: 12, x: 98, y: 628 });
   DK(ph, 'Idle');
 }
 // B2 对话中：陪练出声，紫光描边随声音明灭；读过的词亮起，当前词青柠下划线
@@ -53,24 +53,22 @@ const dim = (ph, a) => box(ph, { n: 'dim', w: 360, h: 792, fill: C.bg, fa: a, x:
 {
   const ph = slot(bd, 2, 'B3 · 按住说', { a2: 0.22 });
   chat(ph, 5); thread(ph); dim(ph, 0.8);
-  U(ph, 'RecMeter', { t: { time: '0:07', state: '按住说' }, x: 20, y: 250 });
-  ring(ph, 220, C.lime, 1, { a: 0.12, x: 70, y: 590 });
-  ring(ph, 160, C.lime, 2, { a: 0.25, x: 100, y: 620 });
+  U(ph, 'RecMeter', { t: { time: '0:07', state: '按住说' }, x: 20, y: 362 });
   U(ph, 'Orb/State=Hold', { x: 128, y: 648 });
-  pill(ph, '滑出取消', { h: 30, fill: C.s2, c: C.t3, ts: 12, icon: 'dismiss', is: 14, x: 134, y: 548 });
+  pill(ph, '滑出取消', { h: 30, fill: C.s2, c: C.t3, ts: 12, icon: 'dismiss', is: 14, x: 134, y: 592 });
 }
 // B4 免手持：点一下就进来，不用一直按着；外圈进度环是 5 分钟上限
 {
   const ph = slot(bd, 3, 'B4 · 免手持长说', { a2: 0.22 });
   chat(ph, 5); thread(ph); dim(ph, 0.8);
-  U(ph, 'RecMeter', { t: { time: '2:41', state: '免手持' }, x: 20, y: 250 });
+  U(ph, 'RecMeter', { t: { time: '2:41', state: '免手持' }, x: 20, y: 408 });
   DK(ph, 'Free');
 }
 // B5 暂停试听：先听一遍自己，时间轴可拖；继续、转文字、发送、删除都在坞上
 {
   const ph = slot(bd, 4, 'B5 · 暂停试听');
   chat(ph, 5); thread(ph); dim(ph, 0.6);
-  U(ph, 'Timeline', { x: 30, y: 612 });
+  U(ph, 'Timeline', { x: 30, y: 610 });
   DK(ph, 'Paused');
 }
 // B6 转文字草稿：唯一允许改字的地方，轻触词进入编辑，改完仍由你点发送
