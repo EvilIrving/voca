@@ -166,27 +166,36 @@ flowchart TD
 
 对话与分析的端点已经预置，填入 API Key 即可使用：OpenAI 走原生 Responses API（`api.openai.com/v1/responses`）、Gemini 走原生接口（`generativelanguage.googleapis.com/v1beta`，`x-goog-api-key` 头）、DeepSeek（`api.deepseek.com/v1`）、千问（`dashscope.aliyuncs.com/compatible-mode/v1`）、Kimi（`api.moonshot.cn/v1`）与 GLM（`open.bigmodel.cn/api/paas/v4`）走对话补全协议，另有自定义端点一行可自由填写地址（以 `/responses` 结尾自动走 Responses 协议）、鉴权方式与附加头。保存密钥后自动拉取该服务商的模型清单，列出实际可用的对话模型。
 
-账号与托管服务位于设置页最上方，官方网关地址 `https://voca-api.onecat.work` 内置在客户端中，勾选用户协议与隐私政策后通过邮箱验证码登录即可使用。登录后由独立后端 `voca-server` 代持各家密钥并按用量实时回写 Credits：新账号一次性赠送 200 Credits，提供五把豆包 3.0 托管音色（Lisa、Tim、Stokie、小何、云舟），服务端通过环境变量配置各段主备顺序（默认语音识别豆包回退千问、对话与分析 DeepSeek 回退千问、语音合成豆包回退千问、发音评测腾讯智聆）。卡片内直接提供官方托管与自带密钥模式切换，以及经支付宝 AI 付接入的四档额度包（体验口语 0.90 元 / 150 Credits 与标准额度包 10 元 / 27 元九折 / 85 元八五折，右上角保留兑换码弹窗入口），付完自动跳回 `voca://settings` 并自动静默同步余额，单轮中途余额归零仍完整放行剩余朗读与评测，优先消耗体验包再动用标准包以最大限度保留大额原路退款能力。启用托管时四组能力统一经托管网关转发，停用或未登录时全部回到自带密钥配置；聊天记录、录音与生词在两种模式下均只写本机。
+账号与托管服务位于设置页最上方，官方网关地址 `https://voca-api.onecat.work` 内置在客户端中，勾选用户协议与隐私政策后通过邮箱验证码登录即可使用（iOS 端同时支持 Sign in with Apple，同一邮箱在 Android 与 iOS 共享账号与 Credits 余额）。登录后由独立后端 `voca-server` 代持各家密钥并按用量实时回写 Credits：新账号一次性赠送 200 Credits，提供五把豆包 3.0 托管音色（Lisa、Tim、Stokie、小何、云舟），服务端通过环境变量配置各段主备顺序（默认语音识别豆包回退千问、对话与分析 DeepSeek 回退千问、语音合成豆包回退千问、发音评测腾讯智聆）。卡片内直接提供官方托管与自带密钥模式切换：Android 端支持支付宝 AI 付四档额度包（体验口语 0.90 元 / 150 Credits 与标准额度包 10 元 / 27 元九折 / 85 元八五折）、连续订阅月卡及兑换码弹窗入口，付完自动跳回 `voca://settings` 并自动静默同步余额；iOS 端面向中国大陆以外 App Store，仅提供 StoreKit 2 自动续期月卡（轻练月卡 1,200 Credits / `$2.99`、高频月卡 3,200 Credits / `$6.99`、畅练月卡 10,000 Credits / `$19.99`，服务端离线验签 Apple Root CA - G3 证书链并处理 App Store Server Notifications v2 回调）。单轮中途余额归零仍完整放行剩余朗读与评测；启用托管时四组能力统一经托管网关转发，停用或未登录时全部回到自带密钥配置；聊天记录、录音与生词在两种模式下均只写本机。
 
 ---
 
 ## 技术栈与开发指南
 
-- **平台与开发语言**：Android 原生开发，Kotlin 配合 Jetpack Compose 声明式 UI，由 `AppContainer` 按需惰性装配依赖，`VocaRouter` 管理页面路由与 `voca://` 深链，`OverlayHost` 统一承载弹窗与协议文档浮层。
-- **音频管线**：AudioRecord 以 48 kHz 单声道采集并封成 OGG/Opus 直接供语音识别上传（OpenAI、腾讯云混元或无编码器时退回 16 kHz 录音），同一路降采样到 16 kHz 供 Silero VAD 人声检测与发音评测，并升采样到 24 kHz 落盘用于原声复听；下行语音合成统一输出 24 kHz PCM16，边收边播。
+- **平台与开发语言**：双端原生开发。Android 位于 `android/`，采用 Kotlin 配合 Jetpack Compose 声明式 UI，由 `AppContainer` 按需惰性装配依赖，`VocaRouter` 管理页面路由与 `voca://` 深链，`OverlayHost` 统一承载弹窗与协议文档浮层；iOS 位于 `ios/`，采用 Swift 5.9 与 SwiftUI（`iOS 18.0+`，`ios/project.yml` 经 XcodeGen 生成工程），本地用 `libsqlite3` 与 Keychain 持久化，支持 StoreKit 2 订阅与 Sign in with Apple。
+- **音频管线**：Android 经 `AudioRecord`、iOS 经 `AVAudioEngine` / `AudioToolbox` 统一以 48 kHz 单声道采集并封成 OGG/Opus 供语音识别上传（OpenAI、腾讯云混元或无编码器时退回 16 kHz 录音），同一路降采样到 16 kHz 供人声检测与发音评测，并保留 24 kHz 本地音频用于原声复听；下行语音合成统一输出 24 kHz PCM16，边收边播。
 - **状态驱动与容错**：回合生命周期收敛于单一确定性状态机 `TurnFlow`，网络回调与主线程会话标识原子互斥；主界面职责拆分为 `HostedAccountController`、`PlaybackController`、`SegmentController`、`SettingsController` 与 `VocabController`；底层由 `ProviderRegistry`、`FallbackAdapters`、`ProviderProbe`、`VocaNet`、`NetworkMonitor` 与本机 `CrashGuard` / `Telemetry` 支撑。
-- **官网与静态页**：`site/` 存放官网宣传页、用户协议与隐私政策静态文件，发布于 https://voca.onecat.work 。
-- **构建、测试与 CI**：执行 `tools/gate.sh` 校验仓库卫生、编译 debug、运行单元测试并检查 release 干净性；`tools/gate.sh --full` 额外运行 Android Lint 与 `tools/secrets-check.sh`；仓库配置了 GitHub Actions 工作流 `.github/workflows/android-ci.yml`。
+- **官网与托管后端**：`site/` 存放官网宣传页、用户协议与隐私政策静态文件，发布于 https://voca.onecat.work ；托管后端 `voca-server` 部署在腾讯云上海轻量服务器（systemd `voca-api.service` + Caddy HTTPS `https://voca-api.onecat.work`），具体部署与运维见 `voca-server/README.md`。
+- **构建、测试与 CI**：Android 执行 `tools/gate.sh` 校验仓库卫生、编译 debug、运行单元测试并检查 release 干净性，`tools/gate.sh --full` 额外运行 Android Lint 与 `tools/secrets-check.sh`，配置 GitHub Actions 工作流 `.github/workflows/android-ci.yml`；iOS 使用 `xcodegen` 与 `xcodebuild` 构建并经 `xcrun devicectl` 真机安装。
 
 ### 本地构建
 
-需要 JDK 17 与 Android SDK（Platform 37），`JAVA_HOME` 指向 JDK 17，SDK 路径写在 `android/local.properties` 的 `sdk.dir` 或环境变量 `ANDROID_HOME` 中，这两项不进版本库。首次构建需要联网拉取依赖：
+Android 需要 JDK 17 与 Android SDK（Platform 37），`JAVA_HOME` 指向 JDK 17，SDK 路径写在 `android/local.properties` 的 `sdk.dir` 或环境变量 `ANDROID_HOME` 中，这两项不进版本库。首次构建需要联网拉取依赖：
 
 ```bash
 cd android && ./gradlew :app:assembleDebug
 ```
 
 日常验收执行 `tools/gate.sh`，它会先校验仓库卫生，再通过 `--offline` 利用本地 Gradle 缓存编译 debug 变体、运行全量单元测试并执行 `tools/check-release-clean.sh`；需要完整预发检查时执行 `tools/gate.sh --full`（增加 `:app:lintDebug` 与 `tools/secrets-check.sh`）。真机装机先执行 `.agents/skills/android-device-testing/scripts/android-drive.sh build` 打包，再执行 `android-drive.sh install` 自动处理厂商安装拦截框。
+
+iOS 需要 Xcode 与 `xcodegen`，修改 `ios/project.yml` 后先生成工程，再编译测试或签名装机：
+
+```bash
+cd ios && xcodegen generate
+xcodebuild -project Voca.xcodeproj -scheme Voca -sdk iphonesimulator build-for-testing
+xcodebuild -project Voca.xcodeproj -scheme Voca -sdk iphoneos -destination "id=<UDID>" -allowProvisioningUpdates build
+xcrun devicectl device install app --device <UDID> <path/to/Voca.app>
+```
 
 供应商凭据在设置页填写，经 Android Keystore 加密后仅保存在本机。仓库根目录的 `.env` 不进版本库，仅用于在本地构建时向 debug 变体注入开发期凭据，以及覆盖默认文本模型名、Azure 区域或 `VOCA_HOSTED_URL`（未设置时默认内置 `https://voca-api.onecat.work`）；release 包不携带任何开发者凭据（由 `tools/secrets-check.sh` 校验）。
 

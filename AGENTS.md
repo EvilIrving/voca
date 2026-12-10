@@ -1,14 +1,18 @@
 # Voca
 
-安卓端的英语口语练习客户端。一次回合走整段语音识别、流式文本回复与边出字边合成语音三段，发音评测与文本分析各自接专用供应商，聊天、录音、生词与密钥都存在本机。
+双端原生英语口语练习客户端（Android 与 iOS）。一次回合走整段语音识别、流式文本回复与边出字边合成语音三段，发音评测与文本分析各自接专用供应商，聊天、录音、生词与密钥都存在本机。
 
 ## 目录
 
-`android/` 是 Kotlin 与 Compose。`prompts/` 里是出厂提示词的仓库副本，客户端不读它，出厂文字只存在于 `SeedContent`，改文字时仓库副本与它一起改。`docs/design/concept.md` 是产品概念与习得机制设计，`docs/design/product.md` 是产品与技术的现状记录。`site/` 是公开官网与协议页静态站点。`tools/` 放验收脚本与画板生成。调研与逆向的结论、原始取证材料只留本机，进了索引由 `tools/repo-hygiene.sh` 当场拦下。
+`android/` 是 Kotlin 与 Compose。`ios/` 是 Swift 与 SwiftUI（`ios/project.yml` 经 XcodeGen 生成 `Voca.xcodeproj`，Bundle ID `cain.com.voca`，面向中国大陆以外 App Store，订阅制付费）。`prompts/` 里是出厂提示词的仓库副本，客户端不读它，出厂文字只存在于 `SeedContent`，改文字时仓库副本与它一起改。`docs/design/concept.md` 是产品概念与习得机制设计，`docs/design/product.md` 是产品与技术的现状记录。`site/` 是公开官网与协议页静态站点，同步到服务器 `/srv/voca/site`。`tools/` 放验收脚本、图标生成与画板生成。托管后端独立仓库在 `/Users/actor/Documents/code/voca-server`，部署与运维见 `voca-server/README.md`。调研与逆向的结论、原始取证材料只留本机，进了索引由 `tools/repo-hygiene.sh` 当场拦下。
 
 ## 验证
 
-安卓执行 `tools/gate.sh`，默认执行仓库卫生、编译 debug 变体、全量单元测试与 release 干净性校验（不打 APK）；`tools/gate.sh --full` 额外执行 Android Lint 与 `tools/secrets-check.sh`；带其他参数就只执行指定的 Gradle 任务，例如 `tools/gate.sh :app:testDebugUnitTest`。真机交互走 `.agents/skills/android-device-testing`，先读屏再动手；装机先执行 `android-drive.sh build` 打包再走 `android-drive.sh install`，它自己盯厂商拦截框并带超时，`gradlew installDebug` 会在「继续安装」上无声挂住。构建通过与测试全绿都不算验收，真机跑1 遍才算。
+安卓执行 `tools/gate.sh`，默认执行仓库卫生、编译 debug 变体、全量单元测试与 release 干净性校验（不打 APK）；`tools/gate.sh --full` 额外执行 Android Lint 与 `tools/secrets-check.sh`；带其他参数就只执行指定的 Gradle 任务，例如 `tools/gate.sh :app:testDebugUnitTest`。真机交互走 `.agents/skills/android-device-testing`，先读屏再动手；装机先执行 `android-drive.sh build` 打包再走 `android-drive.sh install`，它自己盯厂商拦截框并带超时，`gradlew installDebug` 会在「继续安装」上无声挂住。iOS 执行 `xcodebuild -project ios/Voca.xcodeproj -scheme Voca -sdk iphonesimulator build-for-testing` 校验编译与测试目标，真机签名打包后通过 `xcrun devicectl device install app` 装机。构建通过与测试全绿都不算验收，真机与线上实测 1 遍才算。
+
+## 部署
+
+官网与托管后端共用腾讯云上海轻量服务器 `ubuntu@110.42.189.38`（Caddy 自动 HTTPS，本机口令凭据见 `local-environment` skill，通过 `sshpass -e` 连接）。官网静态页位于 `site/`，对应 `https://voca.onecat.work`（服务器目录 `/srv/voca/site/`），发布时执行 `COPYFILE_DISABLE=1 rsync -rlptvz --no-owner --no-group --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r --exclude '._*' --exclude '.DS_Store' -e "sshpass -e ssh -o PreferredAuthentications=password -o PubkeyAuthentication=no" site/ ubuntu@110.42.189.38:/srv/voca/site/`，禁用 `--delete` 以保留服务器上的 `email-icon.png`（邮件模板图标）与 `download/Voca.apk`（安卓下载包），同步后核对 `https://voca.onecat.work` 关键页面返回 200 且 SHA256 与本地一致。托管后端在 `/Users/actor/Documents/code/voca-server` 执行 `go test -race -count=1 ./...` 后静态交叉编译 Linux `amd64` 二进制，停服制作数据库快照并原子替换 `/srv/voca/bin/voca-server` 后重启 `voca-api.service`，详细步骤与运维命令见 `voca-server/README.md`。
 
 ## 硬约束
 
