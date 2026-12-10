@@ -63,8 +63,9 @@ with open(log_path, "a", encoding="utf-8") as lf:
         try:
             os.killpg(p.pid, signal.SIGTERM)
             time.sleep(2)
-            os.killpg(p.pid, signal.SIGKILL)
-        except ProcessLookupError:
+            if p.poll() is None:
+                os.killpg(p.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
             pass
 PY
 

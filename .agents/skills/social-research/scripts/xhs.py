@@ -280,6 +280,90 @@ def cmd_deep(a):
         A.swipe_up()
 
 
+def pick_card(root, done):
+    """综合结果里挑赞最高的一条：作者还没读过、名字不为空、标题够长。"""
+    cards = [c for c in parse_cards(root) if c["author"] and c["author"] not in done and len(c["title"]) > 4]
+    return max(cards, key=lambda c: c["likes"] or 0) if cards else None
+
+
+def author_node(root, name):
+    """笔记页顶部：作者名可能是一行「作者XXX」，也可能只剩名字，退路是「关注」左边那个。"""
+    top = [n for n in root.iter("node") if A.text_of(n) and A.bounds(n)[1] < 380]
+    for want in (name, "作者" + name):
+        hit = next((n for n in top if A.text_of(n) == want), None)
+        if hit is not None:
+            return hit
+    hit = next((n for n in top if name in A.text_of(n)), None)
+    if hit is not None:
+        return hit
+    follow = next((n for n in top if A.text_of(n) == "关注"), None)
+    if follow is None:
+        return None
+    fx, fy = A.bounds(follow)[0], sum(A.bounds(follow)[1::2]) / 2
+    left = [n for n in top if n.get("class", "").endswith("TextView") and A.bounds(n)[2] <= fx
+            and abs(sum(A.bounds(n)[1::2]) / 2 - fy) < 60]
+    return max(left, key=lambda n: A.bounds(n)[2]) if left else None
+
+
+def cmd_content_profiles(a):
+    """综合结果反查：点进高赞普通笔记，再由笔记顶部进作者主页。用户 tab 搜商业词全是机构，个人号只在内容流里。"""
+    open_search(a.kw)
+    time.sleep(2)
+    done = {p.get("name") for p in A.load("profiles.jsonl")}
+    rows, fails, tries, idle = [], 0, 0, 0
+    while len(rows) < a.top and fails < 2 and tries < a.top * 4 and idle < 6:
+        tries += 1
+        root = A.dump()
+        card = pick_card(root, done)
+        if card is None:
+            idle += 1
+            A.swipe_up()
+            continue
+        idle, done = 0, done | {card["author"]}
+        title = next((n for n in root.iter("node") if A.text_of(n) == card["title"]), None)
+        if title is None:
+            fails += 1
+            continue
+        b = A.bounds(title)
+        A.tap((b[0] + b[2]) // 2, max(160, (b[1] + b[3]) // 2 - 200))
+        time.sleep(3)
+        node = author_node(A.dump(), card["author"])
+        if node is None:
+            fails += 1
+            print(f"笔记页顶部没找到作者 {card['author']}，退回", file=sys.stderr, flush=True)
+            A.back()
+            time.sleep(2)
+            continue
+        b = A.bounds(node)
+        A.tap(b[0] + 80 if b[2] - b[0] > 400 else (b[0] + b[2]) // 2, (b[1] + b[3]) // 2)
+        time.sleep(4)
+        head, cards = read_profile(a.screens)
+        A.back()
+        time.sleep(2)
+        A.back()
+        time.sleep(2)
+        followers = next((A.parse_count(t[:-2]) for t in head if t.endswith("粉丝")), None)
+        if followers is None:
+            fails += 1
+            print(f"{card['author']}：主页头部没读到粉丝数", file=sys.stderr, flush=True)
+            continue
+        fails = 0
+        if not a.min_followers <= followers <= a.max_followers:
+            print(f"-- {card['author']} 粉丝 {followers} 不在区间，跳过", flush=True)
+            continue
+        likes = sorted(c["likes"] for c in cards if c["likes"] is not None)
+        A.append("profiles.jsonl", [{"platform": "xhs", "name": card["author"], "followers": followers,
+                                     "source": "content", "kw": a.kw, "note": card["title"],
+                                     "note_likes": card["likes"], "head": head, "cards": cards,
+                                     "ts": int(time.time())}])
+        rows.append(card["author"])
+        print(f"== {card['author']} 粉丝 {followers} 笔记 {len(cards)} 赞中位 {likes[len(likes)//2] if likes else '-'} 最高 {likes[-1] if likes else '-'} | 来自《{card['title'][:30]}》{card['likes']} 赞", flush=True)
+        for c in cards[:6]:
+            print(f"   {c['likes'] if c['likes'] is not None else '-':>6} {c['date']:>8} {c['title'][:40]}", flush=True)
+    print(f"完成 {a.kw}：写入 {len(rows)} 个个人号", flush=True)
+    return 0
+
+
 def main():
     p = argparse.ArgumentParser()
     s = p.add_subparsers(dest="cmd", required=True)
@@ -289,6 +373,7 @@ def main():
     x = s.add_parser("users"); x.add_argument("kw"); x.add_argument("--screens", type=int, default=3); x.set_defaults(f=cmd_users)
     x = s.add_parser("profile"); x.add_argument("kw"); x.add_argument("name"); x.add_argument("--screens", type=int, default=3); x.set_defaults(f=cmd_profile)
     x = s.add_parser("deep"); x.add_argument("kw"); x.add_argument("--min-followers", type=int, default=200); x.add_argument("--max-followers", type=int, default=30000); x.add_argument("--top", type=int, default=5); x.add_argument("--pages", type=int, default=3); x.add_argument("--screens", type=int, default=2); x.set_defaults(f=cmd_deep)
+    x = s.add_parser("content-profiles"); x.add_argument("kw"); x.add_argument("--top", type=int, default=3); x.add_argument("--min-followers", type=int, default=500); x.add_argument("--max-followers", type=int, default=30000); x.add_argument("--screens", type=int, default=3); x.set_defaults(f=cmd_content_profiles)
     x = s.add_parser("me"); x.add_argument("--screens", type=int, default=3); x.set_defaults(f=cmd_me)
     a = p.parse_args()
     A.wake()

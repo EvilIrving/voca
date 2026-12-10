@@ -44,7 +44,7 @@ def parse_header(root):
             info[key] = A.parse_count(m.group(1))
         if A.rid(n) == "action_bar_title" and not info["username"]:
             info["username"] = t
-        if A.rid(n) == "profile_header_full_name":
+        if A.rid(n) in ("profile_header_full_name", "profile_header_full_name_above_vanity"):
             info["name"] = t
         if A.rid(n) == "profile_header_username":
             info["username"] = info["username"] or t
@@ -53,10 +53,15 @@ def parse_header(root):
         if "已认证" in t or "Verified" in t:
             info["verified"] = True
     if not info["bio"]:
-        # 没给 biography 的 resource-id 时，头部里最长的一段就是简介
-        cands = [t for t in head if len(t) > 12 and not t.startswith("第") and "照片" not in t
-                 and "Reels" not in t and not COUNT_RE.match(t)]
-        info["bio"] = max(cands, key=len) if cands else ""
+        # 新版头部不给 biography 的 resource-id，但简介固定排在粉丝关注计数之后、
+        # 「查看翻译」与「xx.com和另N条」外链之前，按位置取比按长度猜稳。
+        tail = head[head.index("关注") + 1:] if "关注" in head else []
+        for t in tail:
+            if t in ("帖子", "粉丝", "关注", "AI 生成主页") or "查看翻译" in t or "和另" in t:
+                continue
+            if len(t) > 3:
+                info["bio"] = t
+                break
     info["head"] = head
     return info
 

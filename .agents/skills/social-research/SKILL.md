@@ -25,6 +25,7 @@ python3 $S/xhs.py crawl "<种子词>"... --budget 14             # 按相关词�
 python3 $S/xhs.py note "<搜索词>" "<标题前 10 字>" [--screens 4]  # 自动翻前 5 屏找帖，读完整正文与评论
 python3 $S/xhs.py users "<词>"                                # 用户 tab 的账号与粉丝
 python3 $S/xhs.py deep "<词>" --min-followers 500 --max-followers 30000 --top 2   # 逐个进主页读头部与笔记赞数
+python3 $S/xhs.py content-profiles "<词>" --top 3 --min-followers 500 --max-followers 30000  # 从综合结果的高赞普通笔记反查作者主页，商业领域词靠它才拿到个人号
 python3 $S/xhs.py me                                          # 自己主页的赞数，复盘用
 
 python3 $S/threads.py "<词>" [--screens 6]                    # 搜索结果，每条含赞、回复、转发、分享
@@ -32,6 +33,7 @@ python3 $S/threads.py feed --screens 8                        # 首页推荐流
 python3 $S/threads.py profile "<词>" --n 3 --skip-suspect     # 从搜索结果点进作者主页读头部、置顶与串文
 
 python3 $S/instagram.py "<话题>" [--count 10]                 # 话题页宫格点进详情，逐条读赞与评论
+python3 $S/instagram.py profile "<用户名>" [--screens 3]       # 深链直开主页，读粉丝、简介与宫格形态分布
 
 python3 $S/report.py xhs|threads|instagram|accounts [--data <文件名>] [--since 2026-12-09] \
   > growth/reports/<日期>-<平台>.md
@@ -47,6 +49,7 @@ $S/run-worker.sh [--timeout 1200] growth/briefs/<任务>.md [...]  # 目录锁�
 - Threads 搜索结果先是骨架屏，脚本会轮询到出现再读，一个词约 45 秒到 1 分钟。简体中文关键词在 Threads 常常没有结果，用繁体或英文。
 - 带中文的输入走深链，不用 `adb shell input text`。
 - 每个新平台的读屏脚本都从 `uiautomator dump` 开始，不靠截图识字。
+- 桌面端已接入 `ego-browser` 时，Threads 搜索（`serp_type=default` 与 `serp_type=recent`）、Threads 个人主页（可从 `og:description` 拿到安卓端不显示的总串文数，并读精确发帖时间）以及 Instagram 公开主页粉丝数都可以直接在网页端并行采集，不占用手机。
 
 ## 指挥 pi 工作者做采样
 

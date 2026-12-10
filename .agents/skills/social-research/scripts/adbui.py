@@ -48,10 +48,10 @@ def rid(n):
 def parse_count(s):
     """把「3860」「1.2万」「3千」「2.4K」「1.1M」统一成整数，认不出返回 None。"""
     s = s.strip().replace(",", "")
-    m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(万|千|K|k|M|m|w)?", s)
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(亿|万|千|K|k|M|m|w|B|b)?", s)
     if not m:
         return None
-    unit = {"万": 1e4, "w": 1e4, "千": 1e3, "K": 1e3, "k": 1e3, "M": 1e6, "m": 1e6}.get(m.group(2), 1)
+    unit = {"亿": 1e8, "B": 1e8, "b": 1e8, "万": 1e4, "w": 1e4, "千": 1e3, "K": 1e3, "k": 1e3, "M": 1e6, "m": 1e6}.get(m.group(2), 1)
     return int(float(m.group(1)) * unit)
 
 

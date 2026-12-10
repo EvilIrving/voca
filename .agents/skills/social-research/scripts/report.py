@@ -170,7 +170,7 @@ def accounts():
         ratio = f"{total / f:.0f}" if total and f else "-"
         dep = f"{mx / max(mid, 1):.0f}" if likes else "-"
         out.append(f"| {r.get('platform')} | {r.get('name')} | {f} | {total or '-'} | {ratio} | {len(cards)} | {mid} | {mx} | {dep} | {img_col} |")
-        head_bio = next((h for h in head if len(h) > 18 and not h.startswith(("笔记,", "视频,", "头像,", "小红书号"))), "")
+        head_bio = next((h for h in head if len(h) > 18 and not h.startswith(("笔记,", "视频,", "头像,", "小红书号", "图片,"))), "")
         bio = (r.get("bio") if r.get("platform") != "xhs" else "") or head_bio or (r.get("bio") or "")
         bios.append(f"- {r.get('name')}（{f} 粉）：{bio[:120]!r}")
     out.append("\n## 简介原文\n")
