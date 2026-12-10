@@ -1,0 +1,154 @@
+{
+  "appPolicies" : {
+    "eula" : "",
+    "policies" : [
+      {
+        "locale" : "en_US",
+        "policyText" : "",
+        "policyURL" : ""
+      }
+    ]
+  },
+  "identifier" : "A1B2C3D4-E5F6-47A8-9B0C-1D2E3F4A5B6C",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+
+  ],
+  "settings" : {
+    "_applicationInternalID" : "6740000001",
+    "_developerTeamID" : "QZZ878S3NS",
+    "_failTransactionsEnabled" : false,
+    "_locale" : "en_US",
+    "_storefront" : "USA",
+    "_storeKitErrors" : [
+
+    ]
+  },
+  "subscriptionGroups" : [
+    {
+      "id" : "20000001",
+      "localizations" : [
+        {
+          "customAppName" : "Voca",
+          "description" : "Voca 口语陪练按月额度订阅",
+          "displayName" : "Voca Pro",
+          "locale" : "zh_Hans"
+        },
+        {
+          "customAppName" : "Voca",
+          "description" : "Monthly speaking credit subscriptions for Voca",
+          "displayName" : "Voca Pro",
+          "locale" : "en_US"
+        }
+      ],
+      "name" : "voca_pro",
+      "subscriptions" : [
+        {
+          "adHocOffers" : [
+
+          ],
+          "codeOffers" : [
+
+          ],
+          "displayPrice" : "2.99",
+          "familyShareable" : false,
+          "groupNumber" : 3,
+          "internalID" : "20000101",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "每月 1,200 Credits 口语练习与发音评测额度。",
+              "displayName" : "轻练月卡 · 1,200 Credits/月",
+              "locale" : "zh_Hans"
+            },
+            {
+              "description" : "1,200 Credits every month for speaking and pronunciation review.",
+              "displayName" : "Lite Monthly · 1,200 Credits",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "cain.com.voca.sub.lite",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "Voca Sub Lite",
+          "subscriptionGroupID" : "20000001",
+          "type" : "RecurringSubscription",
+          "winbackOffers" : [
+
+          ]
+        },
+        {
+          "adHocOffers" : [
+
+          ],
+          "codeOffers" : [
+
+          ],
+          "displayPrice" : "6.99",
+          "familyShareable" : false,
+          "groupNumber" : 2,
+          "internalID" : "20000102",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "每月 3,200 Credits 口语练习与发音评测额度。",
+              "displayName" : "高频月卡 · 3,200 Credits/月",
+              "locale" : "zh_Hans"
+            },
+            {
+              "description" : "3,200 Credits every month for daily speaking practice.",
+              "displayName" : "Pro Monthly · 3,200 Credits",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "cain.com.voca.sub.pro",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "Voca Sub Pro",
+          "subscriptionGroupID" : "20000001",
+          "type" : "RecurringSubscription",
+          "winbackOffers" : [
+
+          ]
+        },
+        {
+          "adHocOffers" : [
+
+          ],
+          "codeOffers" : [
+
+          ],
+          "displayPrice" : "19.99",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "20000103",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "每月 10,000 Credits 口语练习与发音评测额度。",
+              "displayName" : "畅练月卡 · 10,000 Credits/月",
+              "locale" : "zh_Hans"
+            },
+            {
+              "description" : "10,000 Credits every month for intensive speaking practice.",
+              "displayName" : "Max Monthly · 10,000 Credits",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "cain.com.voca.sub.max",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "Voca Sub Max",
+          "subscriptionGroupID" : "20000001",
+          "type" : "RecurringSubscription",
+          "winbackOffers" : [
+
+          ]
+        }
+      ]
+    }
+  ],
+  "version" : {
+    "major" : 4,
+    "minor" : 0
+  }
+}

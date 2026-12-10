@@ -1,0 +1,77 @@
+name: Voca
+options:
+  bundleIdPrefix: cain.com
+  deploymentTarget:
+    iOS: "18.0"
+  xcodeVersion: "16.0"
+  createIntermediateGroups: true
+  defaultConfig: Debug
+
+configs:
+  Debug: debug
+  Release: release
+
+targets:
+  Voca:
+    type: application
+    platform: iOS
+    sources:
+      - path: Voca
+        excludes:
+          - Info.plist
+          - Voca.entitlements
+          - Voca.storekit
+    settings:
+      base:
+        PRODUCT_NAME: Voca
+        PRODUCT_BUNDLE_IDENTIFIER: cain.com.voca
+        DEVELOPMENT_TEAM: QZZ878S3NS
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: Voca/Voca.entitlements
+        INFOPLIST_FILE: Voca/Info.plist
+        IPHONEOS_DEPLOYMENT_TARGET: "18.0"
+        SWIFT_VERSION: "5.9"
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1"
+        SUPPORTS_MACCATALYST: NO
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_EMIT_LOC_STRINGS: NO
+      configs:
+        Debug:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
+          GCC_PREPROCESSOR_DEFINITIONS: DEBUG=1
+        Release:
+          SWIFT_COMPILATION_MODE: wholemodule
+    dependencies:
+      - sdk: libsqlite3.tbd
+      - sdk: StoreKit.framework
+      - sdk: AuthenticationServices.framework
+      - sdk: AVFoundation.framework
+      - sdk: AudioToolbox.framework
+      - sdk: Accelerate.framework
+      - sdk: CoreText.framework
+      - sdk: Network.framework
+      - sdk: Security.framework
+    scheme:
+      testTargets:
+        - VocaTests
+      storeKitConfiguration: Voca/Voca.storekit
+
+  VocaTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: VocaTests
+    dependencies:
+      - target: Voca
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: cain.com.voca.tests
+        DEVELOPMENT_TEAM: QZZ878S3NS
+        CODE_SIGN_STYLE: Automatic
+        IPHONEOS_DEPLOYMENT_TARGET: "18.0"
+        SWIFT_VERSION: "5.9"
+        GENERATE_INFOPLIST_FILE: YES
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
