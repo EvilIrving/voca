@@ -6,12 +6,14 @@
   - 正文：`xhs_body.txt`
   - 话题：`#雅思口语 #雅思口语自学 #英语口语 #个人成长 #实用英语`
   - 核验截图：`verify_xhs_compose.png`、`verify_xhs_scheduled.png`
-- **Threads（`@jescains`，`2026-12-11 05:44` 已发）**
+- **Threads（`@jescains`，`2026-12-11 05:44` 已发，已于 `16:17` 删除）**
   - 图片：`05.jpg`（音素评测真机界面）
   - Topic Tag：`englishspeaking`
   - 1/2：`threads_1.txt`
-  - 2/2：`threads_2.txt`（含 `https://voca.onecat.work` 与 200 Credits 说明）
+  - 2/2：`threads_2.txt`（含 `https://voca.onecat.work` 与 200 Credits 说明，实测 0 观看后删除）
   - 核验截图：`verify_threads.png`
+- **Threads 替换版（`@jescains`，`2026-12-11 16:17` 已发）**
+  - 正文：`threads_v2.txt`（76 字繁中短帖，无外链预览卡片）
 - **即刻（`何以-无翼`，`2026-12-11 05:45` 已发）**
   - 圈子：`产品安利社`
   - 图片：`01.jpg`、`05.jpg`
@@ -21,8 +23,19 @@
   - 图片：`05.jpg`
   - 配文：`instagram.txt`
   - 核验截图：`verify_ins.png`、`verify_ins_done.png`
-- **X（`@Jescains`，`2026-12-11 05:47` 已发 + 首条自评已挂）**
+- **X（`@Jescains`，`2026-12-11 05:47` 已发 + 首条自评已挂，主页未显示）**
   - 图片：`05.jpg`
   - 主帖：`x_main.txt`
   - 首条自评：`x_reply.txt`
   - 核验截图：`verify_x.png`
+- **X 截流回复（`@Jescains`，`2026-12-11 16:15–16:17` 已发，替换初版 5 条）**
+  - 内容：`x_replies_v2.txt`（4 条自然口语短回复，分别回在 `@btcup99`、`@vikingmute`、`@Javenzhan`、`@tarasshyn` 帖下）
+- **Reddit（`u/FeralSupportGoblin`，`2026-12-11 15:56` 已发）**
+  - 板块：`r/IELTS`
+  - 内容：`reddit_ielts.txt`（纯英文互助评论，零推广）
+- **V2EX 分享创造（`CainGar`，`2026-12-11 16:07` 已发）**
+  - 链接：`https://www.v2ex.com/t/1263935`
+  - 正文：`v2ex.md`
+- **Hacker News Show HN（`jescain`，`2026-12-11 16:07` 已发）**
+  - 链接：`https://news.ycombinator.com/item?id=50850021`
+  - 正文：`hn.txt`

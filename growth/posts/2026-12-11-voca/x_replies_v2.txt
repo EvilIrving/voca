@@ -1,0 +1,11 @@
+@btcup99:
+我也试过语音模式练英语，想个词停三秒对面就开始插话，思路一下就断了。后来改成自己手动控制录音才顺很多。
+
+@vikingmute:
+聊日常挺顺的，拿来练英语的话，想句子停两三秒容易被插话打断。
+
+@Javenzhan:
+对话和纠错分开确实舒服很多，边聊边改语法很难张嘴。我之前用语音模式主要卡在两个地方，停顿几秒会被插话，模型也听不出具体的发音问题。
+
+@tarasshyn:
+Same here with my English speaking app. Most people using it every day are in Asia and Europe, not the US.

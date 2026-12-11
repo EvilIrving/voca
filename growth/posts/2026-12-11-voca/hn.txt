@@ -1,0 +1,16 @@
+Title: Show HN: Voca, an open-source turn-based Android English speaking client (BYOK)
+URL: https://github.com/EvilIrving/voca
+Item: https://news.ycombinator.com/item?id=50850021
+
+Hi HN, I built Voca (Kotlin / Jetpack Compose) because practicing English with full-duplex voice models kept breaking my train of thought.
+
+Non-native speakers often pause 3 to 5 seconds mid-sentence to search for a word, and server-side VAD interrupts after 1 to 2 seconds of silence. General LLMs also cannot reliably catch specific phoneme mistakes (like world vs. word or dropped dental fricatives) and tend to over-praise.
+
+How Voca works:
+
+- Manual turn-based input: hold to record or tap once for up to 5 minutes hands-free, with pause, waveform playback, and optional draft editing. You can mix in Chinese when stuck and the partner responds naturally in English.
+- Decoupled 4-stage pipeline: STT, LLM conversation/analysis, streaming 24 kHz PCM TTS, and phoneme-level IPA pronunciation assessment are separate interfaces. You can bring your own API keys (OpenAI, Gemini, DeepSeek, Qwen, Azure Speech, Tencent, etc.) stored locally via Android Keystore, or opt into a pay-as-you-go hosted gateway with no subscription.
+- Local-first and open prompts: transcripts, audio recordings, vocabulary chunks, and keys stay on device. System prompts and daily memory summaries are editable in settings.
+- Audio details: 48 kHz mono PCM captured and encoded to OGG/Opus via MediaCodec for STT, simultaneously downsampled to 16 kHz for local Silero VAD (ONNX) filtering and acoustic scoring.
+
+The Android APK and overview are also at https://voca.onecat.work (iOS is in progress). Curious what other non-native speakers or voice-app builders think about turn-based vs. full-duplex tradeoffs.
