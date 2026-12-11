@@ -30,4 +30,19 @@ else
   fi
 fi
 
+for needle in "6br1NEidzHTn39lmijberV" "voca-server" "docs/design/product.md"; do
+  if grep -qF "$needle" AGENTS.md 2>/dev/null; then
+    pass "AGENTS.md 含关键资产索引 $needle"
+  else
+    fail "AGENTS.md 缺少关键资产索引：$needle"
+  fi
+done
+
+stale_hits=$(grep -rnE "半屏白卡|羊皮纸基底|羊皮纸底色|低饱和羊皮纸|build-night\.sh|night-spec\.js" AGENTS.md README.md docs/design/product.md docs/design/concept.md 2>/dev/null || true)
+if [ -n "$stale_hits" ]; then
+  fail "文档中残留已废弃的旧界面或旧建稿脚本描述：$stale_hits"
+else
+  pass "核心文档无过期界面与旧建稿脚本残留"
+fi
+
 exit "$failed"

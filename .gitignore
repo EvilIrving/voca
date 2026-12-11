@@ -10,9 +10,6 @@ local.properties
 .DS_Store
 Thumbs.db
 
-# gesture-guide 是从 GitHub 克隆的独立仓库，保留自己的 remote
-/gesture-guide/
-
 # Python 脚本的运行残留
 __pycache__/
 *.pyc
