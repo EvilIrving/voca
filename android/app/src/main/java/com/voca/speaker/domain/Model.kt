@@ -20,6 +20,8 @@ data class PhonemeIssue(
 data class WordScore(
     val word: String,
     val score: Int,
+    val startMs: Int? = null,
+    val endMs: Int? = null,
 )
 
 @Immutable

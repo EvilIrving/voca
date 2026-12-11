@@ -4,6 +4,7 @@ import com.voca.speaker.data.DiagLog
 import com.voca.speaker.data.net.VocaNet
 import com.voca.speaker.data.net.arrayField
 import com.voca.speaker.data.net.doubleField
+import com.voca.speaker.data.net.longField
 import com.voca.speaker.data.net.objField
 import com.voca.speaker.data.net.parseJsonObject
 import com.voca.speaker.data.net.stringField
@@ -179,7 +180,14 @@ internal fun parseAzureResult(raw: String): AssessResult? {
         val score = word.objField("PronunciationAssessment")?.doubleField("AccuracyScore")
             ?: word.doubleField("AccuracyScore")
             ?: return@mapNotNull null
-        WordScore(word = text, score = score.roundToInt().coerceIn(0, 100))
+        val offset = word.longField("Offset")
+        val duration = word.longField("Duration")
+        WordScore(
+            word = text,
+            score = score.roundToInt().coerceIn(0, 100),
+            startMs = offset?.let { (it / AZURE_TICKS_PER_MILLI).toInt() },
+            endMs = if (offset != null && duration != null) ((offset + duration) / AZURE_TICKS_PER_MILLI).toInt() else null,
+        )
     }
 
     return AssessResult(
@@ -210,3 +218,6 @@ private fun errorLabel(errorType: String): String = when (errorType) {
 }
 
 private const val WAV_HEADER_BYTES = 44
+
+/** Azure 的 Offset 与 Duration 以 100 纳秒为单位。 */
+private const val AZURE_TICKS_PER_MILLI = 10_000L

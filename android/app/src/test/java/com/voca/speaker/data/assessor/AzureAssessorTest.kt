@@ -56,6 +56,16 @@ class AzureAssessorTest {
     }
 
     @Test
+    fun `逐词起止时间由百纳秒换成毫秒`() {
+        val words = parseAzureResult(AZURE_SUCCESS)?.words.orEmpty()
+
+        assertEquals(300, words[0].startMs)
+        assertEquals(420, words[0].endMs)
+        assertEquals(8100, words[1].startMs)
+        assertEquals(8460, words[1].endMs)
+    }
+
+    @Test
     fun `没识别出内容就没有分`() {
         assertNull(parseAzureResult("""{"RecognitionStatus":"InitialSilenceTimeout","NBest":[]}"""))
         assertNull(parseAzureResult("不是 JSON"))
