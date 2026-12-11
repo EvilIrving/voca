@@ -1,0 +1,28 @@
+# 2026-12-11 Voca 多平台发布存档
+
+- **小红书分身（`u999` / `Ⅱ·小红书` / `Susurrans`，定时 `2026-12-11 09:30`）**
+  - 标题：`一个人练雅思口语，我给自己定的3个规矩`
+  - 图片：`01.jpg`–`06.jpg`（尾页已更新为「语块顺手收进语块库」）
+  - 正文：`xhs_body.txt`
+  - 话题：`#雅思口语 #雅思口语自学 #英语口语 #个人成长 #实用英语`
+  - 核验截图：`verify_xhs_compose.png`、`verify_xhs_scheduled.png`
+- **Threads（`@jescains`，`2026-12-11 05:44` 已发）**
+  - 图片：`05.jpg`（音素评测真机界面）
+  - Topic Tag：`englishspeaking`
+  - 1/2：`threads_1.txt`
+  - 2/2：`threads_2.txt`（含 `https://voca.onecat.work` 与 200 Credits 说明）
+  - 核验截图：`verify_threads.png`
+- **即刻（`何以-无翼`，`2026-12-11 05:45` 已发）**
+  - 圈子：`产品安利社`
+  - 图片：`01.jpg`、`05.jpg`
+  - 正文：`jike.txt`
+  - 核验截图：`verify_jike.png`
+- **Instagram（`@jescains`，`2026-12-11 05:48` 已发）**
+  - 图片：`05.jpg`
+  - 配文：`instagram.txt`
+  - 核验截图：`verify_ins.png`、`verify_ins_done.png`
+- **X（`@Jescains`，`2026-12-11 05:47` 已发 + 首条自评已挂）**
+  - 图片：`05.jpg`
+  - 主帖：`x_main.txt`
+  - 首条自评：`x_reply.txt`
+  - 核验截图：`verify_x.png`

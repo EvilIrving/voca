@@ -52,7 +52,7 @@
 
 ### 小红书跨领域样本（2026-12-09，16 个真内容号 + 5 篇起号复盘，A 级）
 
-结合用户 tab（`deep`）与综合内容流反查（`content-profiles`），跨书摘、副业、健身、宠物、租房改造、AI 工具、职场、穿搭、摄影 9 个领域抽样 16 个个人内容号（完整表与 11 个剔除商业号见 `growth/reports/2026-12-09-xhs-起号研究.md`）：
+结合用户 tab（`deep`）与综合内容流反查（`content-profiles`），跨书摘、副业、健身、宠物、租房改造、AI 工具、职场、穿搭、摄影 9 个领域抽样 16 个个人内容号（完整表与剔除商业号见 `growth/reports/cross-platform-benchmarks.md`）：
 
 - 商业领域抽样路径：用户 tab 搜 AI 工具、穿搭、护肤、摄影返回的前排全被品牌、店铺、工作室或卖课号占满；改走综合内容流高赞笔记反查作者主页（`xhs.py content-profiles`），在 AI 工具、职场、穿搭、摄影均稳定拿到真实个人起量号（A）。
 - 起量靠算法分发不靠互关：16 个真内容号中有 12 个关注数低于 100（1 到 61），3 个为个位数（A）。
@@ -62,7 +62,7 @@
 
 ### Threads 跨领域样本（2026-12-09，11 个账号、8 个领域，A/B 级）
 
-通过搜索结果点击作者名进入主页（深链会打开仅含「关闭菜单」的底部浮层；网页端通过 `ego-browser` 可直读含总串文数与精确日期的完整主页），两轮实测 11 个 1000 到 6 万粉账号（完整表见 `growth/reports/2026-12-09-threads-起号研究.md`）：
+通过搜索结果点击作者名进入主页（深链会打开仅含「关闭菜单」的底部浮层；网页端通过 `ego-browser` 可直读含总串文数与精确日期的完整主页），两轮实测 11 个 1000 到 6 万粉账号（完整表见 `growth/reports/cross-platform-benchmarks.md`）：
 
 | 账号 | 领域 | 粉丝 | 赞中位 | 最高 | 依赖度 | 分享/回复特征与形态 |
 |---|---|---|---|---|---|---|
@@ -86,7 +86,7 @@
 
 ### Threads × Instagram 跨平台起号效率样本（2026-12-09，`ego-browser` 21 个账号、8 个领域，A 级）
 
-通过网页端 `og:description` 读取总串文数、`datetime` 读取精确发帖间隔，并与同名 Instagram 公开主页粉丝数对照（完整表见 `growth/reports/2026-12-09-threads-web-起号效率.md`）：
+通过网页端 `og:description` 读取总串文数、`datetime` 读取精确发帖间隔，并与同名 Instagram 公开主页粉丝数对照（完整表见 `growth/reports/cross-platform-benchmarks.md`）：
 
 - 警惕「IG 存量迁移假象」：粉丝÷总串文数排前列的高效号里，4 个其实是 IG 存量迁移（`@lotmainidea` 119 帖 9.4 万粉对应 IG 16.8 万、`@tonystan8787` 9.5 万对 IG 10.6 万、`@ct_english74` 6.3 万对 IG 10 万、`@kevin_learn` 5.2 万对 IG 11 万，Threads÷IG 均在 0.5 到 0.9），不能把它们的少帖高粉当冷启动预期（A）。
 - 纯文字钩子天然在 Threads 远强于 IG：英文学习、语录、职场经验、理财实盘类纯文字起盘账号的 Threads 粉丝普遍是 IG 的 58 到 171 倍（`@learnwithkak` 4801 对 28、`@stock_auntie_firelife` 5379 对 36、`@boringbird.hk` 5496 对 63、`@remplz.app` 3.3 万对 466、`@lunn_range_selfeducation` 9822 对 167）；视觉向账号相反，Threads 只有 IG 的三到六成。选平台只需看形态：靠字起盘先打 Threads，靠图起盘先打 IG（A）。
@@ -96,7 +96,7 @@
 
 ### Instagram 跨领域样本（2026-12-09，8 个账号、6 个领域，B 级）
 
-安卓深链 `https://www.instagram.com/<用户名>/` 直接打开完整主页（不是浮层），通过 `instagram.py profile <用户名> --screens 3` 实测 8 个账号（完整表见 `growth/reports/2026-12-09-instagram-起号研究.md`）：
+安卓深链 `https://www.instagram.com/<用户名>/` 直接打开完整主页（不是浮层），通过 `instagram.py profile <用户名> --screens 3` 实测 8 个账号（完整表见 `growth/reports/cross-platform-benchmarks.md`）：
 
 - 关注数极低同样成立：8 个号里有 5 个关注数低于 50（`@hshabits.co` 0、`@slowly.mamahkuk` 0、`@englishgoldup` 1、`@books.youth` 13、`@treinoedieta35` 27），不靠互关起量（A）。
 - 简介第一行写可搜索实体词、症状词、身份词或话题标签（`@fizyoterapimm` 症状词、`@books.youth` 三个话题标签、`@abby_chao_` 身份词），避免「数字内容创作者」「个人博客」这类无检索价值的泛称（B）。

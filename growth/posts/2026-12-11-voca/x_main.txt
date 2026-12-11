@@ -1,0 +1,3 @@
+Most voice apps cut you off the second you pause to search for an English word.
+
+So I built Voca for Android with manual turn-taking: hold to speak, release to finish, mix in your native language when stuck, and get phoneme-level pronunciation feedback per turn. #buildinpublic #AndroidDev
