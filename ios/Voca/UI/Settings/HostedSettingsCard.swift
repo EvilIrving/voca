@@ -46,6 +46,7 @@ public struct HostedCard: View {
     public let onNotice: ((String) -> Void)?
 
     @State private var inlineSignInOpen = false
+    @StateObject private var audition = VoiceAuditionPlayer()
 
     public init(
         hosted: HostedSettings,
@@ -152,9 +153,33 @@ public struct HostedCard: View {
                     )
 
                     if hosted.enabled {
+                        let activeKey = VoiceAuditionPlayer.keyOf(vendorKey: "doubao", voiceId: hosted.resolvedVoice)
+                        let playingCurrent = audition.activeKey == activeKey
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("音色")
-                                .vocaStyle(VocaType.sectionLabel)
+                            HStack {
+                                Text("音色")
+                                    .vocaStyle(VocaType.sectionLabel)
+                                Spacer()
+                                Button {
+                                    audition.toggle(
+                                        vendorKey: "doubao",
+                                        voiceId: hosted.resolvedVoice,
+                                        onNotice: onNotice
+                                    )
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        FluentIconView(
+                                            playingCurrent ? FluentIcons.stop : FluentIcons.speaker,
+                                            size: 14,
+                                            tint: playingCurrent ? Palette.lime : Palette.text2
+                                        )
+                                        Text(playingCurrent ? "停止" : "试听")
+                                            .font(Font(VocaFonts.inter(size: 12, weight: 600, opsz: 16)))
+                                            .foregroundStyle(playingCurrent ? Palette.lime : Palette.text2)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                            }
                             FlowLayout(horizontalSpacing: 8, verticalSpacing: 8) {
                                 ForEach(HostedVoiceCatalog.voices) { voice in
                                     let selected = (voice.id == hosted.resolvedVoice)
@@ -170,7 +195,10 @@ public struct HostedCard: View {
                                         fontSize: 13,
                                         fontWeight: 600
                                     ) {
-                                        if !busy { actions.onSelectVoice(voice.id) }
+                                        if !busy {
+                                            if audition.activeKey != nil { audition.stop() }
+                                            actions.onSelectVoice(voice.id)
+                                        }
                                     }
                                 }
                             }
@@ -182,6 +210,7 @@ public struct HostedCard: View {
         .onChange(of: hosted.signedIn) { _, isNowSignedIn in
             if isNowSignedIn { inlineSignInOpen = false }
         }
+        .onDisappear { audition.stop() }
     }
 }
 

@@ -9,8 +9,8 @@ import kotlinx.serialization.json.JsonObject
  */
 object ModelCatalog {
 
-    /** 每家展示最近八个。 */
-    const val PerProvider = 8
+    /** 每家官方标准供应商只展示最新一代主力模型，上限五条。 */
+    const val PerProvider = 5
 
     private val catalogWire = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -54,7 +54,10 @@ object ModelCatalog {
         "zhipuai",
     )
 
-    private val TrailingDateRegex = Regex("-(?:\\d{4}-\\d{2}-\\d{2}|\\d{8})$")
+    private val TrailingDateRegex = Regex("-(?:\\d{4}-\\d{2}-\\d{2}|\\d{8}|\\d{4})$")
+    private val SnapshotSuffixRegex = Regex("-(?:\\d{4}-\\d{2}-\\d{2}|\\d{8}|\\d{4}|\\d{3}|exp(?:-[0-9a-z]+)*|preview-\\d+(?:-\\d+)*)$", RegexOption.IGNORE_CASE)
+    private val SizeOrDateNoiseRegex = Regex("(?i)(?:-\\d{4}-\\d{2}-\\d{2}|-\\d{8}|-\\d+[bk]\\b|\\b\\d+[bk]\\b)")
+    private val MajorGenRegex = Regex("(?i)(?:^|[-_a-z])(?:v|k)?(\\d+)(?:\\.(\\d+))?(?=$|[-_a-z])")
 
     /**
      * models.dev 的 api.json → key 那一家供应商的目录清单，只用来补字段。
@@ -157,10 +160,61 @@ object ModelCatalog {
             .thenByDescending { it.releaseDate.orEmpty() },
     )
 
-    /** 截断只截有发布日的那一段，查不到日期的全部保留在后面。 */
-    fun visible(models: List<TextModel>, limit: Int = PerProvider): List<TextModel> {
+    /**
+     * 展示给用户的模型清单：
+     * - 官方标准供应商（latestGenerationOnly=true）：去重快照、仅保留最高主代级与最新主力别名，
+     *   存在带发布日期的条目时丢弃无日期杂项并截断为 [limit] 条；
+     * - 自定义端点（latestGenerationOnly=false）：保留全部可用条目，不裁切旧代级与无日期模型。
+     */
+    fun visible(
+        models: List<TextModel>,
+        limit: Int = PerProvider,
+        latestGenerationOnly: Boolean = true,
+    ): List<TextModel> {
         val sorted = ordered(models)
-        return sorted.filter { it.releaseDate != null }.take(limit) + sorted.filter { it.releaseDate == null }
+        if (!latestGenerationOnly) return sorted
+        val deduped = collapseSnapshots(sorted)
+        val latestGen = filterLatestGeneration(deduped)
+        val dated = latestGen.filter { it.releaseDate != null }
+        return if (dated.isNotEmpty()) dated.take(limit) else latestGen.take(limit)
+    }
+
+    private fun collapseSnapshots(sorted: List<TextModel>): List<TextModel> {
+        val stableBases = sorted
+            .filter { !SnapshotSuffixRegex.containsMatchIn(it.id) }
+            .map { it.id.lowercase() }
+            .toSet()
+        val seenBases = HashSet<String>()
+        val result = ArrayList<TextModel>(sorted.size)
+        for (model in sorted) {
+            val lower = model.id.lowercase()
+            val base = SnapshotSuffixRegex.replace(lower, "")
+            val isSnapshot = base != lower
+            if (isSnapshot && base in stableBases) continue
+            if (seenBases.add(base)) {
+                result += model
+            }
+        }
+        return result
+    }
+
+    private fun filterLatestGeneration(models: List<TextModel>): List<TextModel> {
+        val majors = models.map { majorGeneration(it.id) }
+        val maxMajor = majors.filterNotNull().maxOrNull() ?: return models
+        val filtered = models.filterIndexed { index, _ ->
+            val major = majors[index]
+            major == null || major == maxMajor
+        }
+        return filtered.ifEmpty { models }
+    }
+
+    internal fun majorGeneration(id: String): Int? {
+        val tail = id.substringAfterLast('/').lowercase()
+        val cleaned = SizeOrDateNoiseRegex.replace(tail, "")
+        val match = MajorGenRegex.find(cleaned) ?: return null
+        val major = match.groupValues[1].toIntOrNull() ?: return null
+        // 排除四位年份或明显非代级数字。
+        return major.takeIf { it in 1..20 }
     }
 
     /** 清单到位后当前选择不在清单里就落到最新的一个，空清单仍是空。 */

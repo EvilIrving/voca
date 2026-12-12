@@ -150,11 +150,12 @@ class ModelCatalogStoreTest {
     }
 
     @Test
-    fun `展示按发布日倒序并每家截到八条`() = runBlocking {
+    fun `展示按发布日倒序并仅保留最新一代五条`() = runBlocking {
         val models = store().refresh(TextProviderCatalog.deepseek, apiKey = "sk-deep")
 
         assertEquals(Display, models.map { it.id })
-        assertEquals(8, models.size)
+        assertEquals(5, models.size)
+        assertFalse("旧代级不进清单", models.any { it.id == "deepseek-v2" || it.id == "deepseek-v1" })
         assertFalse("非对话模型不进清单", models.any { it.id.contains("embedding") })
     }
 
@@ -187,9 +188,6 @@ class ModelCatalogStoreTest {
             "deepseek-v3",
             "deepseek-lite",
             "deepseek-coder",
-            "deepseek-v2",
-            "deepseek-vl",
-            "deepseek-math",
         )
     }
 }

@@ -85,11 +85,12 @@ public enum HostedVoiceCatalog {
     private static let group = "Seed-TTS 3.0"
 
     public static let voices: [VoiceOption] = [
-        VoiceOption(id: "multi_female_lisa_v3_uranus_bigtts", style: "美式女声 · 陪聊口语，自然地道", name: "Lisa", isDefault: true, group: group),
-        VoiceOption(id: "multi_male_tim_v3_uranus_bigtts", style: "美式男声 · 陪聊口语，自然地道", name: "Tim", group: group),
-        VoiceOption(id: "multi_female_stokie_v3_uranus_bigtts", style: "英式女声 · 陪聊口语，清晰纯正", name: "Stokie", group: group),
-        VoiceOption(id: "multi_female_xiaohe_taiwan_v3_uranus_bigtts", style: "女声 · 中英双语，温柔陪伴", name: "小何", group: group),
-        VoiceOption(id: "multi_male_m191_v3_uranus_bigtts", style: "男声 · 中英双语，沉稳清晰", name: "云舟", group: group),
+        VoiceOption(id: "multi_female_lisa_v3_uranus_bigtts", style: "美式女声 · 自然口语", name: "Lisa", isDefault: true, group: group),
+        VoiceOption(id: "multi_male_tim_v3_uranus_bigtts", style: "美式男声 · 自然口语", name: "Tim", group: group),
+        VoiceOption(id: "multi_female_stokie_v3_uranus_bigtts", style: "英式女声 · 清晰纯正", name: "Stokie", group: group),
+        VoiceOption(id: "multi_female_yingyujiaoxue_v3_uranus_bigtts", style: "美式女声 · 英语教学", name: "Tina", group: group),
+        VoiceOption(id: "multi_female_xiaohe_taiwan_v3_uranus_bigtts", style: "女声 · 中英双语，温柔", name: "小何", group: group),
+        VoiceOption(id: "multi_male_m191_v3_uranus_bigtts", style: "男声 · 中英双语，沉稳", name: "云舟", group: group),
     ]
 
     public static func isKnown(_ id: String) -> Bool {

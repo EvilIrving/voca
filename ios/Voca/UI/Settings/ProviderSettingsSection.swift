@@ -669,6 +669,7 @@ private struct TtsDetailView: View {
     @State private var selected: TtsVendor
     @State private var drafts: [String: String]
     @State private var selectedVoice: String
+    @StateObject private var audition = VoiceAuditionPlayer()
 
     init(
         settings: AppSettings,
@@ -727,6 +728,7 @@ private struct TtsDetailView: View {
             FlowLayout(horizontalSpacing: 8, verticalSpacing: 8) {
                 ForEach(TtsVendor.allCases, id: \.self) { vendor in
                     ProviderChoicePill(label: vendor.shortLabel, selected: vendor == selected) {
+                        audition.stop()
                         selected = vendor
                         drafts = vendor.readFields(settings.tts)
                         selectedVoice = currentVoice(tts: settings.tts, vendor: vendor)
@@ -751,14 +753,38 @@ private struct TtsDetailView: View {
             NightCard(padding: 6) {
                 VStack(spacing: 4) {
                     ForEach(voices) { voice in
+                        let key = VoiceAuditionPlayer.keyOf(vendorKey: selected.key, voiceId: voice.id)
+                        let active = audition.activeKey == key
+                        let loading = active && audition.loading
                         SelectionListRow(
                             primary: voice.name,
                             secondary: voice.style.isEmpty ? nil : voice.style,
                             selected: voice.id == selectedVoice,
-                            monospacePrimary: false
-                        ) {
-                            selectedVoice = voice.id
-                        }
+                            monospacePrimary: false,
+                            onTap: { selectedVoice = voice.id },
+                            trailing: {
+                                Button {
+                                    let candidate = settings.tts.apply(selected, values: drafts, voice: voice.id)
+                                    let fallback = candidate.ready(selected) ? candidate : nil
+                                    audition.toggle(
+                                        vendorKey: selected.key,
+                                        voiceId: voice.id,
+                                        fallbackSettings: fallback,
+                                        onNotice: onNotice
+                                    )
+                                } label: {
+                                    FluentIconView(
+                                        active ? FluentIcons.stop : FluentIcons.speaker,
+                                        size: 18,
+                                        tint: loading ? Palette.text3 : (active ? Palette.lime : Palette.text2)
+                                    )
+                                    .frame(width: 34, height: 34)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(active ? "停止试听" : "试听")
+                            }
+                        )
                     }
                 }
             }
@@ -782,6 +808,7 @@ private struct TtsDetailView: View {
                 }
             }
         }
+        .onDisappear { audition.stop() }
     }
 }
 
@@ -983,12 +1010,29 @@ private struct ProviderChoicePill: View {
     }
 }
 
-private struct SelectionListRow: View {
+private struct SelectionListRow<Trailing: View>: View {
     let primary: String
     let secondary: String?
     let selected: Bool
     let monospacePrimary: Bool
     let onTap: () -> Void
+    @ViewBuilder let trailing: () -> Trailing
+
+    init(
+        primary: String,
+        secondary: String?,
+        selected: Bool,
+        monospacePrimary: Bool,
+        onTap: @escaping () -> Void,
+        @ViewBuilder trailing: @escaping () -> Trailing
+    ) {
+        self.primary = primary
+        self.secondary = secondary
+        self.selected = selected
+        self.monospacePrimary = monospacePrimary
+        self.onTap = onTap
+        self.trailing = trailing
+    }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
@@ -996,35 +1040,58 @@ private struct SelectionListRow: View {
             ? Font(VocaFonts.mono(size: 14, weight: 500, tabularNumbers: true))
             : Font(VocaFonts.inter(size: 14, weight: 500, opsz: 16))
 
-        Button(action: onTap) {
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(primary)
-                        .font(primaryFont)
-                        .foregroundStyle(selected ? Palette.lime : Palette.text1)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    if let secondary, !secondary.isEmpty {
-                        Text(secondary)
-                            .font(Font(VocaFonts.inter(size: 11, weight: 500, opsz: 16)))
-                            .foregroundStyle(Palette.text3)
+        HStack(spacing: 6) {
+            Button(action: onTap) {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(primary)
+                            .font(primaryFont)
+                            .foregroundStyle(selected ? Palette.lime : Palette.text1)
                             .lineLimit(1)
                             .truncationMode(.tail)
+                        if let secondary, !secondary.isEmpty {
+                            Text(secondary)
+                                .font(Font(VocaFonts.inter(size: 11, weight: 500, opsz: 16)))
+                                .foregroundStyle(Palette.text3)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    if selected {
+                        FluentIconView(FluentIcons.check, size: 18, tint: Palette.lime)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                if selected {
-                    FluentIconView(FluentIcons.check, size: 18, tint: Palette.lime)
-                }
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity)
-            .frame(height: 56)
-            .background(shape.fill(selected ? Palette.lime.opacity(0.10) : Color.clear))
-            .clipShape(shape)
-            .contentShape(shape)
+            .buttonStyle(.plain)
+
+            trailing()
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity)
+        .frame(height: 56)
+        .background(shape.fill(selected ? Palette.lime.opacity(0.10) : Color.clear))
+        .clipShape(shape)
+    }
+}
+
+private extension SelectionListRow where Trailing == EmptyView {
+    init(
+        primary: String,
+        secondary: String?,
+        selected: Bool,
+        monospacePrimary: Bool,
+        onTap: @escaping () -> Void
+    ) {
+        self.init(
+            primary: primary,
+            secondary: secondary,
+            selected: selected,
+            monospacePrimary: monospacePrimary,
+            onTap: onTap,
+            trailing: { EmptyView() }
+        )
     }
 }

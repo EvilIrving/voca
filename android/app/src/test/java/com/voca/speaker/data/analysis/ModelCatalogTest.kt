@@ -95,26 +95,41 @@ class ModelCatalogTest {
     }
 
     @Test
-    fun `每家只留发布日最新的八条`() {
-        val models = (1..12).map { index ->
-            TextModel(id = "m$index", releaseDate = "2025-%02d-01".format(index))
-        }
+    fun `官方供应商只保留最新一代主力模型并截断为五条`() {
+        val models = listOf(
+            TextModel(id = "gemini-2.0-flash", releaseDate = "2025-02-01"),
+            TextModel(id = "gemini-2.5-pro", releaseDate = "2025-06-01"),
+            TextModel(id = "gemini-3.8-flash", releaseDate = "2026-10-01"),
+            TextModel(id = "gemini-3.8-flash-2026-10-01", releaseDate = "2026-10-01"),
+            TextModel(id = "gemini-3.8-flash-001", releaseDate = "2026-09-15"),
+            TextModel(id = "gemini-3.8-pro", releaseDate = "2026-11-01"),
+            TextModel(id = "gemini-3.5-flash", releaseDate = "2026-05-01"),
+            TextModel(id = "gemini-3.5-pro", releaseDate = "2026-06-01"),
+            TextModel(id = "gemini-3.2-flash", releaseDate = "2026-03-01"),
+            TextModel(id = "gemini-3.0-flash", releaseDate = "2026-01-01"),
+            TextModel(id = "gemini-legacy-undated"),
+        )
 
         val visible = ModelCatalog.visible(models)
 
-        assertEquals(8, visible.size)
-        assertEquals(listOf("m12", "m11", "m10", "m9", "m8", "m7", "m6", "m5"), visible.map { it.id })
+        assertEquals(
+            listOf("gemini-3.8-pro", "gemini-3.8-flash", "gemini-3.5-pro", "gemini-3.5-flash", "gemini-3.2-flash"),
+            visible.map { it.id },
+        )
     }
 
     @Test
-    fun `截断不会把查不到日期的条目顶掉`() {
-        val dated = (1..9).map { index -> TextModel(id = "m$index", releaseDate = "2025-%02d-01".format(index)) }
+    fun `自定义端点不过滤旧代级且保留查不到日期的条目`() {
+        val dated = listOf(
+            TextModel(id = "gpt-4o", releaseDate = "2024-05-13"),
+            TextModel(id = "gpt-5.2", releaseDate = "2026-09-01"),
+        )
         val undated = listOf(TextModel(id = "no-date-1"), TextModel(id = "no-date-2"))
 
-        val visible = ModelCatalog.visible(dated + undated)
+        val visible = ModelCatalog.visible(dated + undated, latestGenerationOnly = false)
 
         assertEquals(
-            listOf("m9", "m8", "m7", "m6", "m5", "m4", "m3", "m2", "no-date-1", "no-date-2"),
+            listOf("gpt-5.2", "gpt-4o", "no-date-1", "no-date-2"),
             visible.map { it.id },
         )
     }

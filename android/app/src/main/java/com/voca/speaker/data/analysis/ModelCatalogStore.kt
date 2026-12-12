@@ -23,9 +23,12 @@ class ModelCatalogStore(
         now: () -> Long = System::currentTimeMillis,
     ) : this(db.modelCatalogs(), fetcher, now)
 
-    /** 界面展开一家供应商时读的清单：发布日倒序、每家八条。 */
+    /** 界面展开一家供应商时读的清单：官方供应商仅留最新一代主力模型，自定义端点保留全量。 */
     suspend fun models(providerId: String): List<TextModel> =
-        ModelCatalog.visible(entryOf(providerId)?.models.orEmpty())
+        ModelCatalog.visible(
+            models = entryOf(providerId)?.models.orEmpty(),
+            latestGenerationOnly = providerId != TextProviderCatalog.CustomId,
+        )
 
     /** 装配请求时按 id 取元数据，越出展示截断的模型与日期快照也能查到。 */
     suspend fun model(providerId: String, modelId: String): TextModel? =
@@ -69,9 +72,10 @@ class ModelCatalogStore(
             }
             ModelCatalog.merged(available, directory)
         }
+        val latestOnly = provider.id != TextProviderCatalog.CustomId
         if (merged == null) {
             if (previous != null && sameKey == null) clear(provider.id)
-            return ModelCatalog.visible(sameKey?.models.orEmpty())
+            return ModelCatalog.visible(sameKey?.models.orEmpty(), latestGenerationOnly = latestOnly)
         }
         val ordered = ModelCatalog.ordered(merged)
         dao.put(
@@ -82,7 +86,7 @@ class ModelCatalogStore(
                 keyTag = tag,
             ),
         )
-        return ModelCatalog.visible(ordered)
+        return ModelCatalog.visible(ordered, latestGenerationOnly = latestOnly)
     }
 
     suspend fun clear(providerId: String) = dao.clear(providerId)

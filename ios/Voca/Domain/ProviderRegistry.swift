@@ -223,83 +223,70 @@ public enum TtsVoiceCatalog {
         voices(vendor).first { $0.id == id }?.name ?? id
     }
 
+    public static let previewBaseUrl = "https://voca.onecat.work/voices"
+
+    public static func previewUrl(vendorKey: String, id: String) -> URL? {
+        let safeId = id.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ":", with: "_")
+        return URL(string: "\(previewBaseUrl)/\(vendorKey.lowercased())/\(safeId).mp3")
+    }
+
+    public static func previewUrl(_ vendor: TtsVendor, _ id: String) -> URL? {
+        previewUrl(vendorKey: vendor.key, id: id)
+    }
+
     private static let qwenGroup = "Qwen-Audio 3.1"
     private static let qwenVoices: [VoiceOption] = [
-        VoiceOption(id: "longanhuan_v3.1", style: "女声 · 中英双语，明亮自然", name: "龙安环", isDefault: true, group: qwenGroup),
-        VoiceOption(id: "longanlingxin_v3.1", style: "女声 · 中英双语，温和亲切", name: "龙安灵心", group: qwenGroup),
-        VoiceOption(id: "xunanchuan_v3.1", style: "男声 · 中英双语，沉稳自然", name: "许南川", group: qwenGroup),
-        VoiceOption(id: "longanyang_v3.1", style: "男声 · 中英双语，阳光清爽", name: "龙安洋", group: qwenGroup),
+        VoiceOption(id: "longanhuan_v3.1", style: "女声 · 多语种，明亮自然", name: "龙安欢", isDefault: true, group: qwenGroup),
+        VoiceOption(id: "longanlingxin_v3.1", style: "女声 · 多语种，温和亲切", name: "龙安灵心", group: qwenGroup),
+        VoiceOption(id: "xunanchuan_v3.1", style: "男声 · 多语种，磁性沉稳", name: "许南川", group: qwenGroup),
+        VoiceOption(id: "longanfengyue_v3.1", style: "女声 · 多语种，自然亲切", name: "龙安风悦", group: qwenGroup),
+        VoiceOption(id: "andi_v3.1", style: "男声 · ABC 英文口音", name: "安迪", group: qwenGroup),
     ]
 
     private static let doubaoGroup = "Seed-TTS 3.0"
     private static let doubaoVoices: [VoiceOption] = [
-        VoiceOption(id: "multi_female_lisa_v3_uranus_bigtts", style: "美式女声 · 陪聊口语，自然地道", name: "Lisa", isDefault: true, group: doubaoGroup),
-        VoiceOption(id: "multi_male_tim_v3_uranus_bigtts", style: "美式男声 · 陪聊口语，自然地道", name: "Tim", group: doubaoGroup),
-        VoiceOption(id: "multi_female_stokie_v3_uranus_bigtts", style: "英式女声 · 陪聊口语，清晰纯正", name: "Stokie", group: doubaoGroup),
-        VoiceOption(id: "multi_female_xiaohe_taiwan_v3_uranus_bigtts", style: "女声 · 中英双语，温柔陪伴", name: "小何", group: doubaoGroup),
-        VoiceOption(id: "multi_male_m191_v3_uranus_bigtts", style: "男声 · 中英双语，沉稳清晰", name: "云舟", group: doubaoGroup),
+        VoiceOption(id: "multi_female_lisa_v3_uranus_bigtts", style: "美式女声 · 自然口语", name: "Lisa", isDefault: true, group: doubaoGroup),
+        VoiceOption(id: "multi_male_tim_v3_uranus_bigtts", style: "美式男声 · 自然口语", name: "Tim", group: doubaoGroup),
+        VoiceOption(id: "multi_female_stokie_v3_uranus_bigtts", style: "英式女声 · 清晰纯正", name: "Stokie", group: doubaoGroup),
+        VoiceOption(id: "multi_female_yingyujiaoxue_v3_uranus_bigtts", style: "美式女声 · 英语教学", name: "Tina", group: doubaoGroup),
+        VoiceOption(id: "multi_female_xiaohe_taiwan_v3_uranus_bigtts", style: "女声 · 中英双语，温柔", name: "小何", group: doubaoGroup),
+        VoiceOption(id: "multi_male_m191_v3_uranus_bigtts", style: "男声 · 中英双语，沉稳", name: "云舟", group: doubaoGroup),
     ]
 
     private static let tencentGroup = "超自然大模型 2.0"
     private static let tencentVoices: [VoiceOption] = [
-        VoiceOption(id: "402000", style: "聊天女声 · 中英双语，自然口语", name: "云晓芙", isDefault: true, group: tencentGroup),
-        VoiceOption(id: "402001", style: "温柔女声 · 中英双语，甜美陪伴", name: "云小团", group: tencentGroup),
-        VoiceOption(id: "402002", style: "磁性男声 · 中英双语，沉稳交流", name: "云大围", group: tencentGroup),
+        VoiceOption(id: "402000", style: "女声 · 中英双语，自然口语", name: "云晓芙", isDefault: true, group: tencentGroup),
+        VoiceOption(id: "402001", style: "女声 · 中英双语，温柔甜美", name: "云小团", group: tencentGroup),
+        VoiceOption(id: "402002", style: "男声 · 中英双语，磁性沉稳", name: "云大围", group: tencentGroup),
+        VoiceOption(id: "403006", style: "美式女声 · 中英双语", name: "YunMia", group: tencentGroup),
+        VoiceOption(id: "403007", style: "美式男声 · 中英双语", name: "YunLeo", group: tencentGroup),
     ]
 
-    private static let geminiGroup = "预置音色"
+    private static let geminiGroup = "精选音色"
     private static let geminiVoices: [VoiceOption] = [
-        VoiceOption(id: "Aoede", style: "轻快", isDefault: true, group: geminiGroup),
-        VoiceOption(id: "Zephyr", style: "明亮", group: geminiGroup),
-        VoiceOption(id: "Puck", style: "活泼", group: geminiGroup),
-        VoiceOption(id: "Charon", style: "稳重", group: geminiGroup),
-        VoiceOption(id: "Kore", style: "坚定", group: geminiGroup),
-        VoiceOption(id: "Fenrir", style: "激昂", group: geminiGroup),
-        VoiceOption(id: "Leda", style: "年轻", group: geminiGroup),
-        VoiceOption(id: "Orus", style: "坚定", group: geminiGroup),
-        VoiceOption(id: "Callirrhoe", style: "随和", group: geminiGroup),
-        VoiceOption(id: "Autonoe", style: "明亮", group: geminiGroup),
-        VoiceOption(id: "Enceladus", style: "气声", group: geminiGroup),
-        VoiceOption(id: "Iapetus", style: "清晰", group: geminiGroup),
-        VoiceOption(id: "Umbriel", style: "随和", group: geminiGroup),
-        VoiceOption(id: "Algieba", style: "顺滑", group: geminiGroup),
-        VoiceOption(id: "Despina", style: "顺滑", group: geminiGroup),
-        VoiceOption(id: "Erinome", style: "清晰", group: geminiGroup),
-        VoiceOption(id: "Algenib", style: "沙哑", group: geminiGroup),
-        VoiceOption(id: "Rasalgethi", style: "信息型", group: geminiGroup),
-        VoiceOption(id: "Laomedeia", style: "活泼", group: geminiGroup),
-        VoiceOption(id: "Achernar", style: "柔和", group: geminiGroup),
-        VoiceOption(id: "Alnilam", style: "坚定", group: geminiGroup),
-        VoiceOption(id: "Schedar", style: "平稳", group: geminiGroup),
-        VoiceOption(id: "Gacrux", style: "成熟", group: geminiGroup),
-        VoiceOption(id: "Pulcherrima", style: "外向", group: geminiGroup),
-        VoiceOption(id: "Achird", style: "友好", group: geminiGroup),
-        VoiceOption(id: "Zubenelgenubi", style: "随性", group: geminiGroup),
-        VoiceOption(id: "Vindemiatrix", style: "温柔", group: geminiGroup),
-        VoiceOption(id: "Sadachbia", style: "生动", group: geminiGroup),
-        VoiceOption(id: "Sadaltager", style: "博学", group: geminiGroup),
-        VoiceOption(id: "Sulafat", style: "温暖", group: geminiGroup),
+        VoiceOption(id: "Aoede", style: "女声 · 轻快随性，多语种", isDefault: true, group: geminiGroup),
+        VoiceOption(id: "Zephyr", style: "女声 · 明亮清晰，多语种", group: geminiGroup),
+        VoiceOption(id: "Kore", style: "女声 · 坚定利落，多语种", group: geminiGroup),
+        VoiceOption(id: "Charon", style: "男声 · 低沉稳重，多语种", group: geminiGroup),
+        VoiceOption(id: "Puck", style: "男声 · 活泼轻快，多语种", group: geminiGroup),
     ]
 
-    private static let openAiGroup = "内置音色"
+    private static let openAiGroup = "精选音色"
     private static let openAiVoices: [VoiceOption] = [
-        VoiceOption(id: "alloy", style: "中性", isDefault: true, group: openAiGroup),
-        VoiceOption(id: "ash", style: "沉稳", group: openAiGroup),
-        VoiceOption(id: "ballad", style: "叙事", group: openAiGroup),
-        VoiceOption(id: "coral", style: "明亮", group: openAiGroup),
-        VoiceOption(id: "echo", style: "低沉", group: openAiGroup),
-        VoiceOption(id: "sage", style: "温和", group: openAiGroup),
-        VoiceOption(id: "shimmer", style: "轻软", group: openAiGroup),
-        VoiceOption(id: "verse", style: "亲切", group: openAiGroup),
-        VoiceOption(id: "marin", style: "自然", group: openAiGroup),
-        VoiceOption(id: "cedar", style: "厚实", group: openAiGroup),
+        VoiceOption(id: "marin", style: "女声 · 明亮自然，多语种", isDefault: true, group: openAiGroup),
+        VoiceOption(id: "cedar", style: "男声 · 沉稳中性，多语种", group: openAiGroup),
+        VoiceOption(id: "coral", style: "女声 · 亲切明快，多语种", group: openAiGroup),
+        VoiceOption(id: "sage", style: "女声 · 温和知性，多语种", group: openAiGroup),
+        VoiceOption(id: "ash", style: "男声 · 低沉磁性，多语种", group: openAiGroup),
     ]
 
     private static let azureGroup = "DragonHD 高清神经音色"
     private static let azureVoices: [VoiceOption] = [
-        VoiceOption(id: "en-US-Ava:DragonHDLatestNeural", style: "美式女声 · 大模型高清，自然情感", name: "Ava", isDefault: true, group: azureGroup),
-        VoiceOption(id: "en-US-Andrew:DragonHDLatestNeural", style: "美式男声 · 大模型高清，温暖自然", name: "Andrew", group: azureGroup),
-        VoiceOption(id: "en-US-Emma:DragonHDLatestNeural", style: "美式女声 · 大模型高清，明快清晰", name: "Emma", group: azureGroup),
-        VoiceOption(id: "en-US-Brian:DragonHDLatestNeural", style: "美式男声 · 大模型高清，沉稳亲切", name: "Brian", group: azureGroup),
+        VoiceOption(id: "en-US-Ava:DragonHDLatestNeural", style: "美式女声 · 自然亲切", name: "Ava", isDefault: true, group: azureGroup),
+        VoiceOption(id: "en-US-Andrew:DragonHDLatestNeural", style: "美式男声 · 温暖沉稳", name: "Andrew", group: azureGroup),
+        VoiceOption(id: "en-US-Emma:DragonHDLatestNeural", style: "美式女声 · 明快清晰", name: "Emma", group: azureGroup),
+        VoiceOption(id: "en-US-Brian:DragonHDLatestNeural", style: "美式男声 · 随性真诚", name: "Brian", group: azureGroup),
+        VoiceOption(id: "en-GB-Sonia:DragonHDLatestNeural", style: "英式女声 · 沉稳纯正", name: "Sonia", group: azureGroup),
+        VoiceOption(id: "en-GB-Ryan:DragonHDLatestNeural", style: "英式男声 · 清晰礼貌", name: "Ryan", group: azureGroup),
     ]
 }

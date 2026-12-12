@@ -402,7 +402,7 @@ public enum ModelsJson {
 
 /// 模型清单的可用集合、目录补齐与展示顺序（纯函数，与 Android ModelCatalog 完全对齐）。
 public enum ModelCatalog {
-    public static let perProvider = 8
+    public static let perProvider = 5
 
     private static let nonChatKeywords = [
         "embed", "tts", "whisper", "transcribe", "realtime", "image", "imagen",
@@ -526,11 +526,71 @@ public enum ModelCatalog {
         return dated + undated
     }
 
-    public static func visible(_ models: [TextModel], limit: Int = perProvider) -> [TextModel] {
+    public static func visible(
+        _ models: [TextModel],
+        limit: Int = perProvider,
+        latestGenerationOnly: Bool = true
+    ) -> [TextModel] {
         let sorted = ordered(models)
-        let dated = sorted.filter { $0.releaseDate != nil }.prefix(limit)
-        let undated = sorted.filter { $0.releaseDate == nil }
-        return Array(dated) + undated
+        guard latestGenerationOnly else { return sorted }
+        let deduped = collapseSnapshots(sorted)
+        let latestGen = filterLatestGeneration(deduped)
+        let dated = latestGen.filter { $0.releaseDate != nil }
+        return Array((dated.isEmpty ? latestGen : dated).prefix(limit))
+    }
+
+    private static func collapseSnapshots(_ sorted: [TextModel]) -> [TextModel] {
+        let stableBases = Set(
+            sorted
+                .filter { stripSnapshotSuffix($0.id.lowercased()) == $0.id.lowercased() }
+                .map { $0.id.lowercased() }
+        )
+        var seenBases = Set<String>()
+        var result: [TextModel] = []
+        for model in sorted {
+            let lower = model.id.lowercased()
+            let base = stripSnapshotSuffix(lower)
+            let isSnapshot = base != lower
+            if isSnapshot && stableBases.contains(base) { continue }
+            if seenBases.insert(base).inserted {
+                result.append(model)
+            }
+        }
+        return result
+    }
+
+    private static func filterLatestGeneration(_ models: [TextModel]) -> [TextModel] {
+        let majors = models.map { majorGeneration($0.id) }
+        guard let maxMajor = majors.compactMap({ $0 }).max() else { return models }
+        let filtered = zip(models, majors).compactMap { model, major -> TextModel? in
+            (major == nil || major == maxMajor) ? model : nil
+        }
+        return filtered.isEmpty ? models : filtered
+    }
+
+    public static func majorGeneration(_ id: String) -> Int? {
+        let tail = id.split(separator: "/").last.map(String.init)?.lowercased() ?? id.lowercased()
+        let cleaned = tail.replacingOccurrences(
+            of: #"(?i)(?:-\d{4}-\d{2}-\d{2}|-\d{8}|-\d+[bk]\b|\b\d+[bk]\b)"#,
+            with: "",
+            options: .regularExpression
+        )
+        guard let regex = try? NSRegularExpression(pattern: #"(?:^|[-_a-z])(?:v|k)?(\d+)(?:\.(\d+))?(?=$|[-_a-z])"#),
+              let match = regex.firstMatch(in: cleaned, range: NSRange(cleaned.startIndex..., in: cleaned)),
+              let range = Range(match.range(at: 1), in: cleaned),
+              let major = Int(cleaned[range]),
+              (1...20).contains(major) else {
+            return nil
+        }
+        return major
+    }
+
+    private static func stripSnapshotSuffix(_ id: String) -> String {
+        id.replacingOccurrences(
+            of: #"(?i)-(?:\d{4}-\d{2}-\d{2}|\d{8}|\d{4}|\d{3}|exp(?:-[0-9a-z]+)*|preview-\d+(?:-\d+)*)$"#,
+            with: "",
+            options: .regularExpression
+        )
     }
 
     public static func pick(_ models: [TextModel], current: String) -> String {

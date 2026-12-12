@@ -25,7 +25,10 @@ public final class ModelCatalogStore: @unchecked Sendable {
 
     public func models(providerId: String) async -> [TextModel] {
         let entry = await entryOf(providerId)
-        return ModelCatalog.visible(entry?.models ?? [])
+        return ModelCatalog.visible(
+            entry?.models ?? [],
+            latestGenerationOnly: providerId != TextProviderCatalog.customId
+        )
     }
 
     public func model(providerId: String, modelId: String) async -> TextModel? {
@@ -76,11 +79,12 @@ public final class ModelCatalogStore: @unchecked Sendable {
             endpoint: resolvedEndpoint,
             auth: resolvedAuth
         )
+        let latestOnly = provider.id != TextProviderCatalog.customId
         guard let live else {
             if previous != nil && sameKey == nil {
                 await clear(providerId: provider.id)
             }
-            return ModelCatalog.visible(sameKey?.models ?? [])
+            return ModelCatalog.visible(sameKey?.models ?? [], latestGenerationOnly: latestOnly)
         }
 
         let available = ModelCatalog.available(live)
@@ -96,7 +100,7 @@ public final class ModelCatalogStore: @unchecked Sendable {
         let merged = ModelCatalog.merged(available: available, directory: directory)
         let ordered = ModelCatalog.ordered(merged)
         await save(providerId: provider.id, models: ordered, apiKey: apiKey)
-        return ModelCatalog.visible(ordered)
+        return ModelCatalog.visible(ordered, latestGenerationOnly: latestOnly)
     }
 
     public func clear(providerId: String) async {
