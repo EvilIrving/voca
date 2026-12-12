@@ -1,5 +1,8 @@
 package com.voca.speaker.ui
 
+import com.voca.designsystem.*
+import com.voca.designsystem.icon.FluentIcons
+
 import android.Manifest
 import android.app.Activity
 import android.content.Context
@@ -81,12 +84,7 @@ import com.voca.speaker.ui.chat.ChatActions
 import com.voca.speaker.ui.chat.ChatPlayback
 import com.voca.speaker.ui.chat.ChatScreen
 import com.voca.speaker.ui.chat.ChatViewModel
-import com.voca.speaker.ui.component.NightButton
-import com.voca.speaker.ui.component.NightButtonKind
-import com.voca.speaker.ui.component.NightButtonSize
-import com.voca.speaker.ui.component.Pressable
-import com.voca.speaker.ui.icon.FluentIcons
-import com.voca.speaker.ui.navigation.NightEditorKind
+import com.voca.speaker.ui.navigation.TextEditorKind
 import com.voca.speaker.ui.navigation.VocaBottomSheetOverlay
 import com.voca.speaker.ui.navigation.VocaModalOverlay
 import com.voca.speaker.ui.navigation.VocaRoute
@@ -108,14 +106,9 @@ import com.voca.speaker.ui.session.NewSessionModeSheet
 import com.voca.speaker.ui.session.SessionDrawer
 import com.voca.speaker.ui.session.rememberDrawerState
 import com.voca.speaker.ui.settings.HostedActions
-import com.voca.speaker.ui.settings.NightTextEditorScreen
+import com.voca.speaker.ui.settings.VocaTextEditorScreen
 import com.voca.speaker.ui.settings.ProviderDetailScreen
 import com.voca.speaker.ui.settings.SettingsScreen
-import com.voca.speaker.ui.theme.Palette
-import com.voca.speaker.ui.theme.Radius
-import com.voca.speaker.ui.theme.Spacing
-import com.voca.speaker.ui.theme.Type
-import com.voca.speaker.ui.theme.VocaMotion
 import com.voca.speaker.ui.vocab.BlindTestScreen
 import com.voca.speaker.ui.vocab.VocabDetailScreen
 import com.voca.speaker.ui.vocab.VocabScreen
@@ -166,7 +159,6 @@ fun VocaRoot(
     val otpCooldownSec by vm.otpCooldownSec.collectAsStateWithLifecycle()
     val pendingTopupUrl by vm.pendingTopupUrl.collectAsStateWithLifecycle()
     val trialTopupAvailable by vm.trialTopupAvailable.collectAsStateWithLifecycle()
-    val billingState by vm.billingState.collectAsStateWithLifecycle()
     val lastTopupSuccess by vm.lastTopupSuccess.collectAsStateWithLifecycle()
     val isOnline by vm.isOnline.collectAsStateWithLifecycle()
     val remoteConfig by vm.remoteConfig.collectAsStateWithLifecycle()
@@ -247,7 +239,7 @@ fun VocaRoot(
     LaunchedEffect(lastTopupSuccess) {
         val info = lastTopupSuccess ?: return@LaunchedEffect
         vm.consumeTopupSuccess()
-        router.navigate(VocaRoute.TopupSuccess(info.addedCredits, info.totalCredits, info.kind, info.detail))
+        router.navigate(VocaRoute.TopupSuccess(info.addedCredits, info.totalCredits))
     }
 
     LaunchedEffect(initialDeepLink) {
@@ -454,7 +446,7 @@ fun VocaRoot(
         activeShadow == null &&
         !showFirstRunOnboarding
 
-    Box(modifier = Modifier.fillMaxSize().background(Palette.bg)) {
+    Box(modifier = Modifier.fillMaxSize().background(VocaTheme.colors.canvas)) {
         VocaRouteHost(
             backStack = router.backStack,
             rootContent = {
@@ -524,7 +516,7 @@ fun VocaRoot(
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
                                 .statusBarsPadding()
-                                .padding(top = 54.dp, start = Spacing.screen, end = Spacing.screen),
+                                .padding(top = 54.dp, start = VocaTheme.space.edge, end = VocaTheme.space.edge),
                         ) {
                             NoticeBanner(
                                 text = if (bannerText.isNotBlank()) bannerText else carriedBanner,
@@ -551,24 +543,24 @@ fun VocaRoot(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .background(Palette.s1)
-                                    .border(1.dp, Palette.amber.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
+                                    .clip(VocaTheme.shapes.control)
+                                    .background(VocaTheme.colors.surface)
+                                    .border(1.dp, VocaTheme.colors.warning.copy(alpha = 0.55f), VocaTheme.shapes.control)
                                     .padding(start = 16.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
                                     text = "额度已用完",
-                                    style = Type.uiStrong.copy(fontSize = 14.sp, color = Palette.amber),
+                                    style = VocaTheme.type.uiStrong.copy(fontSize = 14.sp, color = VocaTheme.colors.warning),
                                     modifier = Modifier.weight(1f),
                                     maxLines = 1,
                                 )
-                                NightButton(
+                                VocaButton(
                                     label = "补充额度",
                                     onClick = { router.navigate(VocaRoute.Topup) },
-                                    kind = NightButtonKind.Primary,
-                                    size = NightButtonSize.M,
+                                    kind = VocaButtonKind.Primary,
+                                    size = VocaButtonSize.M,
                                 )
                             }
                         }
@@ -638,12 +630,11 @@ fun VocaRoot(
                         sessions = sessions,
                         vocab = vocab,
                         settings = settings,
-                        billing = billingState,
                         memoryUpdatedAt = memoryUpdatedAt,
                         onDismiss = { router.pop() },
                         onOpenTopup = { router.navigate(VocaRoute.Topup) },
                         onOpenSettings = { router.navigate(VocaRoute.Settings) },
-                        onOpenMemory = { router.navigate(VocaRoute.TextEditor(NightEditorKind.Memory)) },
+                        onOpenMemory = { router.navigate(VocaRoute.TextEditor(TextEditorKind.Memory)) },
                         onOpenLogin = { router.navigate(VocaRoute.Onboarding) },
                     )
 
@@ -651,21 +642,14 @@ fun VocaRoot(
                         credits = settings.hosted.credits,
                         trialAvailable = trialTopupAvailable,
                         busy = hostedBusy,
-                        billing = billingState,
                         onDismiss = { router.pop() },
                         onCheckout = vm::requestHostedTopup,
                         onRedeem = vm::redeemHostedCode,
-                        onSubscribe = vm::requestHostedSubscription,
-                        onModifySubscription = vm::modifyHostedSubscription,
-                        onSignAutoRenewal = vm::signHostedAutoRenewal,
-                        onDisableAutoRenewal = vm::disableHostedAutoRenewal,
                     )
 
                     is VocaRoute.TopupSuccess -> TopupSuccessScreen(
                         addedCredits = route.addedCredits,
                         totalCredits = route.totalCredits,
-                        kind = route.kind,
-                        detail = route.detail,
                         onDone = { router.popToRoot() },
                     )
 
@@ -783,8 +767,8 @@ fun VocaRoot(
                     )
 
                     is VocaRoute.TextEditor -> {
-                        val isMemory = route.kind == NightEditorKind.Memory
-                        NightTextEditorScreen(
+                        val isMemory = route.kind == TextEditorKind.Memory
+                        VocaTextEditorScreen(
                             title = route.kind.title,
                             updatedAtLabel = if (isMemory) formatMemoryTimestamp(memoryUpdatedAt) else "",
                             initialText = if (isMemory) memory else settings.prompt,
@@ -949,9 +933,9 @@ private fun NoticeBanner(
     onDismiss: () -> Unit,
 ) {
     Surface(
-        color = Palette.s2,
-        shape = RoundedCornerShape(Radius.control),
-        border = BorderStroke(1.dp, Palette.lime.copy(alpha = 0.25f)),
+        color = VocaTheme.colors.surfaceRaised,
+        shape = VocaTheme.shapes.control,
+        border = BorderStroke(1.dp, VocaTheme.colors.you.copy(alpha = 0.25f)),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -962,7 +946,7 @@ private fun NoticeBanner(
         ) {
             Text(
                 text = text,
-                style = Type.nightBody.copy(color = Palette.text1),
+                style = VocaTheme.type.body.copy(color = VocaTheme.colors.text1),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -973,14 +957,14 @@ private fun NoticeBanner(
                     .size(28.dp)
                     .semantics { role = Role.Button },
                 shape = CircleShape,
-                pressing = Palette.s3,
+                pressing = VocaTheme.colors.surfaceElevated,
                 contentDescription = "关闭公告",
                 onClick = onDismiss,
             ) {
                 Icon(
                     imageVector = FluentIcons.Dismiss,
                     contentDescription = null,
-                    tint = Palette.text2,
+                    tint = VocaTheme.colors.text2,
                     modifier = Modifier.size(14.dp),
                 )
             }

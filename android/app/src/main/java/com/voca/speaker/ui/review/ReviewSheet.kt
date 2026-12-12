@@ -1,5 +1,8 @@
 package com.voca.speaker.ui.review
 
+import com.voca.designsystem.*
+import com.voca.designsystem.icon.FluentIcons
+
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -68,34 +71,10 @@ import com.voca.speaker.domain.Turn
 import com.voca.speaker.domain.WordScore
 import com.voca.speaker.domain.diffSentence
 import com.voca.speaker.ui.chat.formatClockShort
-import com.voca.speaker.ui.component.NightButton
-import com.voca.speaker.ui.component.NightButtonKind
-import com.voca.speaker.ui.component.NightButtonSize
-import com.voca.speaker.ui.component.NightCard
-import com.voca.speaker.ui.component.NightIconButton
-import com.voca.speaker.ui.component.NightIconButtonKind
-import com.voca.speaker.ui.component.NightPill
-import com.voca.speaker.ui.component.NightSegmented
-import com.voca.speaker.ui.component.NightSheetHeader
-import com.voca.speaker.ui.component.NightWaveBars
-import com.voca.speaker.ui.icon.FluentIcons
-import com.voca.speaker.ui.theme.Palette
-import com.voca.speaker.ui.theme.Radius
-import com.voca.speaker.ui.theme.Type
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
-
-private val OriginalChangedSpan = SpanStyle(
-    color = Palette.danger,
-    fontWeight = FontWeight.Medium,
-)
-
-private val RewriteChangedSpan = SpanStyle(
-    color = Palette.lime,
-    fontWeight = FontWeight.Bold,
-)
 
 private val WordExtractRegex = Regex("[A-Za-z]+(?:['’\\-][A-Za-z]+)*")
 
@@ -129,13 +108,15 @@ fun ReviewSheet(
     val diff = remember(review.original, rewrite?.text) {
         rewrite?.text?.let { diffSentence(review.original, it) }
     }
-    val originalText = remember(diff, review.original) {
-        if (diff != null && diff.hasDiff) diffAnnotated(diff.original, OriginalChangedSpan)
+    val originalChangedSpan = SpanStyle(color = VocaTheme.colors.danger, fontWeight = FontWeight.Medium)
+    val rewriteChangedSpan = SpanStyle(color = VocaTheme.colors.you, fontWeight = FontWeight.Bold)
+    val originalText = remember(diff, review.original, originalChangedSpan) {
+        if (diff != null && diff.hasDiff) diffAnnotated(diff.original, originalChangedSpan)
         else AnnotatedString(review.original)
     }
-    val rewriteText = remember(diff, rewrite?.text) {
+    val rewriteText = remember(diff, rewrite?.text, rewriteChangedSpan) {
         val text = rewrite?.text.orEmpty()
-        if (diff != null && diff.hasDiff) diffAnnotated(diff.rewrite, RewriteChangedSpan)
+        if (diff != null && diff.hasDiff) diffAnnotated(diff.rewrite, rewriteChangedSpan)
         else AnnotatedString(text)
     }
     val grammarNote = review.grammar.note.trim()
@@ -145,22 +126,23 @@ fun ReviewSheet(
     }
     val sheetTitle = if (roundNumber > 0) "第 $roundNumber 回合" else "本轮评测"
     val maxSheetHeight = LocalConfiguration.current.screenHeightDp.dp * 0.9f
-    val sheetShape = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet)
+    val sheetShape = VocaTheme.shapes.sheetTop
+    val topGlowColor = VocaTheme.colors.pronunciation
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(max = maxSheetHeight)
             .clip(sheetShape)
-            .background(Palette.bg)
+            .background(VocaTheme.colors.canvas)
             .drawBehind {
                 val radius = size.width * 0.62f
                 val center = Offset(size.width * 0.88f, 0f)
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            Palette.pink.copy(alpha = 0.16f),
-                            Palette.pink.copy(alpha = 0.05f),
+                            topGlowColor.copy(alpha = 0.16f),
+                            topGlowColor.copy(alpha = 0.05f),
                             Color.Transparent,
                         ),
                         center = center,
@@ -170,7 +152,7 @@ fun ReviewSheet(
                     center = center,
                 )
             }
-            .border(1.dp, Palette.strokeSubtle, sheetShape)
+            .border(1.dp, VocaTheme.colors.strokeSubtle, sheetShape)
             // 吞掉抽屉空白处的点击，避免透传到背后遮罩误关闭。
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -178,7 +160,7 @@ fun ReviewSheet(
                 onClick = {},
             ),
     ) {
-            NightSheetHeader(
+            VocaSheetHeader(
                 title = sheetTitle,
                 onClose = onDismiss,
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 10.dp),
@@ -206,17 +188,17 @@ fun ReviewSheet(
                 if (pronunciation != null &&
                     (pronunciation.accuracy != null || pronunciation.fluency != null || pronunciation.prosody != null)
                 ) {
-                    NightCard(
+                    VocaCard(
                         modifier = Modifier.fillMaxWidth(),
-                        fill = Palette.s1,
+                        fill = VocaTheme.colors.surface,
                         borderColor = null,
-                        radius = 22.dp,
+                        shape = VocaTheme.shapes.bubble,
                         padding = 16.dp,
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            pronunciation.accuracy?.let { NightMetricBar(label = "准确", value = it) }
-                            pronunciation.fluency?.let { NightMetricBar(label = "流利", value = it) }
-                            pronunciation.prosody?.let { NightMetricBar(label = "韵律", value = it) }
+                            pronunciation.accuracy?.let { MetricBar(label = "准确", value = it) }
+                            pronunciation.fluency?.let { MetricBar(label = "流利", value = it) }
+                            pronunciation.prosody?.let { MetricBar(label = "韵律", value = it) }
                         }
                     }
                 }
@@ -235,7 +217,7 @@ fun ReviewSheet(
                 )
 
                 if (rewrite != null) {
-                    NightSegmented(
+                    VocaSegmented(
                         leftLabel = Register.Idiomatic.label,
                         rightLabel = Register.Advanced.label,
                         leftSelected = register == Register.Idiomatic,
@@ -274,7 +256,7 @@ fun ReviewSheet(
  * 发音分项条（对应夜光组件 MetricBar）：左标签、粉进度条、等宽分值，跟读后追加青柠涨幅。
  */
 @Composable
-fun NightMetricBar(
+fun MetricBar(
     label: String,
     value: Int,
     delta: Int? = null,
@@ -296,11 +278,11 @@ fun NightMetricBar(
     ) {
         Text(
             text = label,
-            style = Type.nightLabel.copy(
+            style = VocaTheme.type.label.copy(
                 fontSize = 13.sp,
                 lineHeight = 18.sp,
                 fontWeight = FontWeight.Medium,
-                color = Palette.text3,
+                color = VocaTheme.colors.text3,
             ),
             modifier = Modifier.width(32.dp),
             maxLines = 1,
@@ -309,24 +291,24 @@ fun NightMetricBar(
             modifier = Modifier
                 .weight(1f)
                 .height(8.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(Palette.text1.copy(alpha = 0.07f)),
+                .clip(VocaTheme.shapes.xs)
+                .background(VocaTheme.colors.text1.copy(alpha = 0.07f)),
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxHeight()
                     .fillMaxWidth(fillFraction.value)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(Palette.pink),
+                    .clip(VocaTheme.shapes.xs)
+                    .background(VocaTheme.colors.pronunciation),
             )
         }
         Text(
             text = clamped.toString(),
-            style = Type.mono.copy(
+            style = VocaTheme.type.mono.copy(
                 fontSize = 13.sp,
                 lineHeight = 18.sp,
                 fontWeight = FontWeight.Bold,
-                color = Palette.text1,
+                color = VocaTheme.colors.text1,
             ),
             textAlign = TextAlign.End,
             modifier = Modifier.widthIn(min = 24.dp),
@@ -335,13 +317,13 @@ fun NightMetricBar(
         if (delta != null) {
             val deltaText = if (delta > 0) "+$delta" else delta.toString()
             val deltaColor = when {
-                delta > 0 -> Palette.lime
-                delta < 0 -> Palette.danger
-                else -> Palette.text3
+                delta > 0 -> VocaTheme.colors.you
+                delta < 0 -> VocaTheme.colors.danger
+                else -> VocaTheme.colors.text3
             }
             Text(
                 text = deltaText,
-                style = Type.nightLabel.copy(
+                style = VocaTheme.type.label.copy(
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
                     fontWeight = FontWeight.Bold,
@@ -361,11 +343,11 @@ private fun OriginalReplayCard(
     durationMs: Long,
     onReplay: () -> Unit,
 ) {
-    NightCard(
+    VocaCard(
         modifier = Modifier.fillMaxWidth(),
-        fill = Palette.s1,
+        fill = VocaTheme.colors.surface,
         borderColor = null,
-        radius = 22.dp,
+        shape = VocaTheme.shapes.bubble,
         padding = 14.dp,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -374,17 +356,17 @@ private fun OriginalReplayCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                NightIconButton(
+                VocaIconButton(
                     icon = FluentIcons.Play,
                     contentDescription = "复听原文",
-                    kind = NightIconButtonKind.Solid,
+                    kind = VocaIconButtonKind.Solid,
                     size = 40.dp,
                     iconSize = 18.dp,
                     onClick = onReplay,
                 )
-                NightWaveBars(
+                VocaWaveBars(
                     levels = StaticWave28,
-                    activeColor = Palette.lime,
+                    activeColor = VocaTheme.colors.you,
                     barWidth = 3.dp,
                     barGap = 2.dp,
                     modifier = Modifier
@@ -393,16 +375,16 @@ private fun OriginalReplayCard(
                 )
                 Text(
                     text = formatClockShort(durationMs),
-                    style = Type.mono.copy(fontSize = 12.sp, color = Palette.text3),
+                    style = VocaTheme.type.mono.copy(fontSize = 12.sp, color = VocaTheme.colors.text3),
                 )
             }
             Text(
                 text = originalText,
-                style = Type.nightChat.copy(
+                style = VocaTheme.type.chat.copy(
                     fontSize = 15.sp,
                     lineHeight = 22.sp,
                     fontWeight = FontWeight.Medium,
-                    color = Palette.text2,
+                    color = VocaTheme.colors.text2,
                 ),
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -423,20 +405,20 @@ private fun DualGaugeRow(
             ScoreGaugeCard(
                 label = "发音",
                 score = pronunciationScore,
-                accent = Palette.pink,
+                accent = VocaTheme.colors.pronunciation,
                 modifier = Modifier.weight(1f),
             )
             ScoreGaugeCard(
                 label = "语法",
                 score = grammarScore,
-                accent = Palette.lavender,
+                accent = VocaTheme.colors.grammar,
                 modifier = Modifier.weight(1f),
             )
         } else {
             ScoreGaugeCard(
                 label = "语法",
                 score = grammarScore,
-                accent = Palette.lavender,
+                accent = VocaTheme.colors.grammar,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -461,8 +443,8 @@ private fun ScoreGaugeCard(
 
     Surface(
         modifier = modifier,
-        color = Palette.s1,
-        shape = RoundedCornerShape(26.dp),
+        color = VocaTheme.colors.surface,
+        shape = VocaTheme.shapes.card,
     ) {
         Column(
             modifier = Modifier
@@ -475,12 +457,13 @@ private fun ScoreGaugeCard(
                 modifier = Modifier.size(96.dp),
                 contentAlignment = Alignment.Center,
             ) {
+                val trackColor = VocaTheme.colors.text1.copy(alpha = 0.07f)
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val strokePx = 8.dp.toPx()
                     val inset = strokePx / 2f
                     val arcSize = Size(size.width - strokePx, size.height - strokePx)
                     drawArc(
-                        color = Palette.text1.copy(alpha = 0.07f),
+                        color = trackColor,
                         startAngle = 0f,
                         sweepAngle = 360f,
                         useCenter = false,
@@ -503,18 +486,18 @@ private fun ScoreGaugeCard(
                 }
                 Text(
                     text = (animated.value * 100f).roundToInt().toString(),
-                    style = Type.nightMetric.copy(
+                    style = VocaTheme.type.metric.copy(
                         fontSize = 34.sp,
                         lineHeight = 38.sp,
                         letterSpacing = (-0.68).sp,
                         fontWeight = FontWeight.Bold,
-                        color = Palette.text1,
+                        color = VocaTheme.colors.text1,
                     ),
                 )
             }
             Text(
                 text = label,
-                style = Type.nightLabel.copy(
+                style = VocaTheme.type.label.copy(
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -532,11 +515,11 @@ private fun WordHeatmapCard(
     phonemes: List<PhonemeIssue>,
     onSpeak: (String) -> Unit,
 ) {
-    NightCard(
+    VocaCard(
         modifier = Modifier.fillMaxWidth(),
-        fill = Palette.s1,
+        fill = VocaTheme.colors.surface,
         borderColor = null,
-        radius = 22.dp,
+        shape = VocaTheme.shapes.bubble,
         padding = 16.dp,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -569,14 +552,14 @@ private fun WordHeatChip(
     onClick: () -> Unit,
 ) {
     val (fill, contentColor) = when {
-        score < 65 -> Palette.pink to Palette.bg
-        score < 75 -> Palette.pink.copy(alpha = 0.35f) to Palette.text1
-        else -> Palette.s3 to Palette.text2
+        score < 65 -> VocaTheme.colors.pronunciation to VocaTheme.colors.canvas
+        score < 75 -> VocaTheme.colors.pronunciation.copy(alpha = 0.35f) to VocaTheme.colors.text1
+        else -> VocaTheme.colors.surfaceElevated to VocaTheme.colors.text2
     }
     Box(
         modifier = Modifier
             .height(30.dp)
-            .clip(RoundedCornerShape(Radius.pill))
+            .clip(VocaTheme.shapes.pill)
             .background(fill)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -589,7 +572,7 @@ private fun WordHeatChip(
     ) {
         Text(
             text = word,
-            style = Type.nightChat.copy(
+            style = VocaTheme.type.chat.copy(
                 fontSize = 14.sp,
                 lineHeight = 18.sp,
                 fontWeight = FontWeight.Medium,
@@ -608,8 +591,8 @@ private fun PhonemeTipRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(Palette.pink.copy(alpha = 0.10f))
+            .clip(VocaTheme.shapes.correction)
+            .background(VocaTheme.colors.pronunciation.copy(alpha = 0.10f))
             .padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -617,26 +600,26 @@ private fun PhonemeTipRow(
         if (issue.phonetic.isNotBlank()) {
             Text(
                 text = issue.phonetic,
-                style = Type.nightIpa.copy(fontSize = 15.sp, color = Palette.pink),
+                style = VocaTheme.type.ipa.copy(fontSize = 15.sp, color = VocaTheme.colors.pronunciation),
             )
         }
         Text(
             text = issue.note,
-            style = Type.nightBody.copy(
+            style = VocaTheme.type.body.copy(
                 fontSize = 13.sp,
                 lineHeight = 18.sp,
                 fontWeight = FontWeight.Medium,
-                color = Palette.text2,
+                color = VocaTheme.colors.text2,
             ),
             modifier = Modifier.weight(1f),
         )
-        NightIconButton(
+        VocaIconButton(
             icon = FluentIcons.Speaker,
             contentDescription = "朗读 ${issue.word}",
             size = 32.dp,
             iconSize = 16.dp,
-            fillOverride = Palette.pink.copy(alpha = 0.18f),
-            tintOverride = Palette.pink,
+            fillOverride = VocaTheme.colors.pronunciation.copy(alpha = 0.18f),
+            tintOverride = VocaTheme.colors.pronunciation,
             onClick = onSpeak,
         )
     }
@@ -647,11 +630,11 @@ private fun GrammarCard(
     issues: List<GrammarFix>,
     note: String,
 ) {
-    NightCard(
+    VocaCard(
         modifier = Modifier.fillMaxWidth(),
-        fill = Palette.lavender.copy(alpha = 0.08f),
-        borderColor = Palette.lavender.copy(alpha = 0.25f),
-        radius = 22.dp,
+        fill = VocaTheme.colors.grammar.copy(alpha = 0.08f),
+        borderColor = VocaTheme.colors.grammar.copy(alpha = 0.25f),
+        shape = VocaTheme.shapes.bubble,
         padding = 16.dp,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -661,20 +644,20 @@ private fun GrammarCard(
             ) {
                 Text(
                     text = "语法",
-                    style = Type.uiStrong.copy(
+                    style = VocaTheme.type.uiStrong.copy(
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Palette.lavender,
+                        color = VocaTheme.colors.grammar,
                     ),
                     modifier = Modifier.weight(1f),
                 )
-                NightPill(
+                VocaPill(
                     label = if (issues.isNotEmpty()) "${issues.size} 处" else "✓",
                     height = 24.dp,
                     horizontalPadding = 10.dp,
-                    fill = Palette.lavender,
-                    contentColor = Palette.bg,
-                    textStyle = Type.nightLabel.copy(
+                    fill = VocaTheme.colors.grammar,
+                    contentColor = VocaTheme.colors.canvas,
+                    textStyle = VocaTheme.type.label.copy(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                     ),
@@ -684,17 +667,17 @@ private fun GrammarCard(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = buildAnnotatedString {
-                            withStyle(SpanStyle(color = Palette.danger, fontWeight = FontWeight.SemiBold)) {
+                            withStyle(SpanStyle(color = VocaTheme.colors.danger, fontWeight = FontWeight.SemiBold)) {
                                 append(fix.original)
                             }
-                            withStyle(SpanStyle(color = Palette.text3)) {
+                            withStyle(SpanStyle(color = VocaTheme.colors.text3)) {
                                 append("  →  ")
                             }
-                            withStyle(SpanStyle(color = Palette.lime, fontWeight = FontWeight.SemiBold)) {
+                            withStyle(SpanStyle(color = VocaTheme.colors.you, fontWeight = FontWeight.SemiBold)) {
                                 append(fix.fixed)
                             }
                         },
-                        style = Type.nightChat.copy(
+                        style = VocaTheme.type.chat.copy(
                             fontSize = 15.sp,
                             lineHeight = 21.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -703,10 +686,10 @@ private fun GrammarCard(
                     if (fix.reason.isNotBlank()) {
                         Text(
                             text = fix.reason,
-                            style = Type.nightBody.copy(
+                            style = VocaTheme.type.body.copy(
                                 fontSize = 13.sp,
                                 lineHeight = 19.sp,
-                                color = Palette.text3,
+                                color = VocaTheme.colors.text3,
                             ),
                         )
                     }
@@ -715,10 +698,10 @@ private fun GrammarCard(
             if (note.isNotEmpty()) {
                 Text(
                     text = note,
-                    style = Type.nightBody.copy(
+                    style = VocaTheme.type.body.copy(
                         fontSize = 13.sp,
                         lineHeight = 19.sp,
-                        color = Palette.text2,
+                        color = VocaTheme.colors.text2,
                     ),
                 )
             }
@@ -733,31 +716,31 @@ private fun RewriteCard(
     onSpeak: () -> Unit,
     onOpenShadow: () -> Unit,
 ) {
-    NightCard(
+    VocaCard(
         modifier = Modifier.fillMaxWidth(),
-        fill = Palette.s1,
-        borderColor = Palette.lime.copy(alpha = 0.30f),
-        radius = 22.dp,
+        fill = VocaTheme.colors.surface,
+        borderColor = VocaTheme.colors.you.copy(alpha = 0.30f),
+        shape = VocaTheme.shapes.bubble,
         padding = 16.dp,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
                 text = rewriteText,
-                style = Type.nightChat.copy(
+                style = VocaTheme.type.chat.copy(
                     fontSize = 17.sp,
                     lineHeight = 25.sp,
                     fontWeight = FontWeight.Medium,
-                    color = Palette.text1,
+                    color = VocaTheme.colors.text1,
                 ),
                 modifier = Modifier.fillMaxWidth(),
             )
             if (gloss.isNotBlank()) {
                 Text(
                     text = gloss,
-                    style = Type.nightBody.copy(
+                    style = VocaTheme.type.body.copy(
                         fontSize = 13.sp,
                         lineHeight = 19.sp,
-                        color = Palette.text3,
+                        color = VocaTheme.colors.text3,
                     ),
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -766,19 +749,19 @@ private fun RewriteCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                NightButton(
+                VocaButton(
                     label = "朗读",
                     onClick = onSpeak,
-                    kind = NightButtonKind.Secondary,
-                    size = NightButtonSize.M,
+                    kind = VocaButtonKind.Secondary,
+                    size = VocaButtonSize.M,
                     icon = FluentIcons.Speaker,
                     modifier = Modifier.weight(1f),
                 )
-                NightButton(
+                VocaButton(
                     label = "跟读",
                     onClick = onOpenShadow,
-                    kind = NightButtonKind.Tint,
-                    size = NightButtonSize.M,
+                    kind = VocaButtonKind.Tint,
+                    size = VocaButtonSize.M,
                     icon = FluentIcons.Mic,
                     modifier = Modifier.weight(1f),
                 )
@@ -799,30 +782,30 @@ private fun PinnedSheetFooter(
                 .height(12.dp)
                 .background(
                     Brush.verticalGradient(
-                        colors = listOf(Color.Transparent, Palette.bg),
+                        colors = listOf(Color.Transparent, VocaTheme.colors.canvas),
                     ),
                 ),
         )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Palette.bg)
+                .background(VocaTheme.colors.canvas)
                 .navigationBarsPadding()
                 .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            NightButton(
+            VocaButton(
                 label = "继续对话",
                 onClick = onContinue,
-                kind = NightButtonKind.Secondary,
-                size = NightButtonSize.L,
+                kind = VocaButtonKind.Secondary,
+                size = VocaButtonSize.L,
                 modifier = Modifier.weight(1f),
             )
-            NightButton(
+            VocaButton(
                 label = "收进语块",
                 onClick = onSaveToVocab,
-                kind = NightButtonKind.Primary,
-                size = NightButtonSize.L,
+                kind = VocaButtonKind.Primary,
+                size = VocaButtonSize.L,
                 icon = FluentIcons.Bookmark,
                 modifier = Modifier.weight(1f),
             )

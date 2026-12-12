@@ -1,5 +1,8 @@
 package com.voca.speaker.ui.chat
 
+import com.voca.designsystem.*
+import com.voca.designsystem.icon.FluentIcons
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -15,11 +18,8 @@ import androidx.compose.ui.unit.dp
 import com.voca.speaker.domain.AnalysisStatus
 import com.voca.speaker.domain.Speaker
 import com.voca.speaker.domain.Turn
-import com.voca.speaker.ui.component.NightScoreChip
-import com.voca.speaker.ui.component.Pressable
+import com.voca.speaker.ui.component.VocaScoreChip
 import com.voca.speaker.ui.component.ScoreChipKind
-import com.voca.speaker.ui.icon.FluentIcons
-import com.voca.speaker.ui.theme.Palette
 
 /** 动作条的六枚，顺序与核心交互保持一致。 */
 enum class MessageCommand { Speak, Translate, Save, Copy, Retry, Delete }
@@ -128,11 +128,11 @@ fun MessageActionBar(
             val activeSpeak = action.command == MessageCommand.Speak && reading
             val activeSave = action.command == MessageCommand.Save && saved
             val highlighted = activeSpeak || activeSave
-            val restingFill = if (highlighted) Palette.limeTint else Color.Transparent
+            val restingFill = if (highlighted) VocaTheme.colors.youTint else Color.Transparent
             val tint = when {
-                highlighted -> Palette.lime
-                action.command == MessageCommand.Delete -> Palette.text4
-                else -> Palette.text3
+                highlighted -> VocaTheme.colors.you
+                action.command == MessageCommand.Delete -> VocaTheme.colors.text4
+                else -> VocaTheme.colors.text3
             }
             Pressable(
                 modifier = Modifier.size(MessageActionsSpec.Button),
@@ -152,7 +152,7 @@ fun MessageActionBar(
         }
         if (onQuickSaveChunk != null) {
             chunks.forEach { chunk ->
-                NightScoreChip(
+                VocaScoreChip(
                     kind = ScoreChipKind.Chunk,
                     label = chunk,
                     onClick = { onQuickSaveChunk(chunk) },

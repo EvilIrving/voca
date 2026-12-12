@@ -146,7 +146,6 @@ class ChatViewModel @JvmOverloads constructor(
         container,
         ::showNotice,
         hostedAccount::updateCredits,
-        ::onHostedAutoRenewed,
     )
     private val vocabController = VocabController(viewModelScope, store, ::showNotice)
     private val segmentController = SegmentController(
@@ -192,7 +191,6 @@ class ChatViewModel @JvmOverloads constructor(
     val otpCooldownSec: StateFlow<Int> = hostedAccount.otpCooldownSec
     val pendingTopupUrl: StateFlow<String?> = hostedAccount.pendingTopupUrl
     val trialTopupAvailable: StateFlow<Boolean> = hostedAccount.trialTopupAvailable
-    val billingState: StateFlow<com.voca.speaker.domain.HostedBillingState> = hostedAccount.billingState
     val lastTopupSuccess: StateFlow<TopupSuccessInfo?> = hostedAccount.lastTopupSuccess
     val isOnline: StateFlow<Boolean> = container.networkMonitor.isOnline
     val sessions: StateFlow<List<SessionRecord>> = segmentController.sessions
@@ -1567,10 +1565,6 @@ class ChatViewModel @JvmOverloads constructor(
     fun verifyHostedOtp(email: String, code: String) = hostedAccount.verifyEmailOtp(email, code)
     fun refreshHostedAccount() = hostedAccount.refreshAccount()
     fun requestHostedTopup(pack: TopupPack = TopupPack.Standard) = hostedAccount.requestTopup(pack)
-    fun requestHostedSubscription(planId: String) = hostedAccount.requestSubscriptionCheckout(planId)
-    fun modifyHostedSubscription(action: String, targetPlanId: String = "") = hostedAccount.modifySubscription(action, targetPlanId)
-    fun signHostedAutoRenewal(packId: String, triggerCredits: Long) = hostedAccount.signAutoRenewal(packId, triggerCredits)
-    fun disableHostedAutoRenewal() = hostedAccount.disableAutoRenewal()
     fun consumePendingTopupUrl(url: String) = hostedAccount.consumePendingTopupUrl(url)
     fun consumeTopupSuccess() = hostedAccount.consumeTopupSuccess()
     fun onHostedForegroundResume() = hostedAccount.onForegroundResume()
@@ -1580,12 +1574,6 @@ class ChatViewModel @JvmOverloads constructor(
     fun logoutHosted() = hostedAccount.logout()
     fun deleteHostedAccount() = hostedAccount.deleteAccount()
     fun updateHostedCredits(credits: Long) = hostedAccount.updateCredits(credits)
-
-    private fun onHostedAutoRenewed(addedCredits: Long) {
-        if (addedCredits <= 0L) return
-        showNotice("已自动续购 +$addedCredits Credits")
-        hostedAccount.refreshAccount()
-    }
 
     fun dismissNotice(id: Long? = null) = noticeCenter.dismiss(id)
     fun showNotice(message: String) = noticeCenter.show(message)

@@ -167,7 +167,7 @@ class VocaRouterTest {
             VocaRoute.ProviderDetail(com.voca.speaker.domain.ProviderGroup.Text),
             VocaRoute.fromKey("provider_detail:text"),
         )
-        assertEquals(VocaRoute.TextEditor(NightEditorKind.Memory), VocaRoute.fromKey("editor:memory"))
+        assertEquals(VocaRoute.TextEditor(TextEditorKind.Memory), VocaRoute.fromKey("editor:memory"))
         assertNull(VocaRoute.fromKey(""))
         assertNull(VocaRoute.fromKey("review"))
     }

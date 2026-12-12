@@ -1,5 +1,8 @@
 package com.voca.speaker.ui.settings
 
+import com.voca.designsystem.*
+import com.voca.designsystem.icon.FluentIcons
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -49,21 +52,10 @@ import com.voca.speaker.domain.CheckInWeeks
 import com.voca.speaker.domain.LegalContent
 import com.voca.speaker.domain.ProviderGroup
 import com.voca.speaker.domain.ProviderLine
-import com.voca.speaker.ui.component.NightAmbientCanvas
-import com.voca.speaker.ui.component.NightButton
-import com.voca.speaker.ui.component.NightButtonKind
-import com.voca.speaker.ui.component.NightButtonSize
-import com.voca.speaker.ui.component.NightCard
-import com.voca.speaker.ui.component.NightDivider
-import com.voca.speaker.ui.component.NightTopBar
-import com.voca.speaker.ui.component.NightTopBarKind
-import com.voca.speaker.ui.icon.FluentIcons
-import com.voca.speaker.ui.navigation.NightEditorKind
+import com.voca.speaker.ui.navigation.TextEditorKind
 import com.voca.speaker.ui.overlay.OverlayController
 import com.voca.speaker.ui.overlay.VocaModal
 import com.voca.speaker.ui.profile.formatMemoryTimestamp
-import com.voca.speaker.ui.theme.Palette
-import com.voca.speaker.ui.theme.Type
 
 internal const val SettingsDisabledAlpha = 0.4f
 private const val HostedLockedNotice = "已启用托管服务，请先切回自带密钥"
@@ -93,7 +85,7 @@ fun SettingsScreen(
     isOnline: Boolean = true,
     memoryUpdatedAt: Long = 0L,
     onOpenProviderDetail: ((ProviderGroup) -> Unit)? = null,
-    onOpenEditor: ((NightEditorKind) -> Unit)? = null,
+    onOpenEditor: ((TextEditorKind) -> Unit)? = null,
     onOpenLogin: (() -> Unit)? = null,
     onOpenTopup: (() -> Unit)? = null,
     onOpenFeedback: (() -> Unit)? = null,
@@ -110,7 +102,7 @@ fun SettingsScreen(
     val hostedActive = settings.hosted.ready
     val memoryTimestamp = remember(memoryUpdatedAt) { formatMemoryTimestamp(memoryUpdatedAt) }
     var localProviderGroup by remember { mutableStateOf<ProviderGroup?>(null) }
-    var localEditorKind by remember { mutableStateOf<NightEditorKind?>(null) }
+    var localEditorKind by remember { mutableStateOf<TextEditorKind?>(null) }
 
     val activeLocalGroup = if (onOpenProviderDetail == null) localProviderGroup else null
     val activeLocalEditor = if (onOpenEditor == null) localEditorKind else null
@@ -136,8 +128,8 @@ fun SettingsScreen(
     }
 
     if (activeLocalEditor != null) {
-        val isMemory = activeLocalEditor == NightEditorKind.Memory
-        NightTextEditorScreen(
+        val isMemory = activeLocalEditor == TextEditorKind.Memory
+        VocaTextEditorScreen(
             title = activeLocalEditor.title,
             updatedAtLabel = if (isMemory) memoryTimestamp else "",
             initialText = if (isMemory) memory else settings.prompt,
@@ -151,7 +143,7 @@ fun SettingsScreen(
         return
     }
 
-    NightAmbientCanvas {
+    AmbientBackdrop {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -159,8 +151,8 @@ fun SettingsScreen(
                 .navigationBarsPadding()
                 .imePadding(),
         ) {
-            NightTopBar(
-                kind = NightTopBarKind.Back,
+            VocaTopBar(
+                kind = VocaTopBarKind.Back,
                 title = "设置",
                 onLeadingClick = onDismiss,
             )
@@ -201,28 +193,28 @@ fun SettingsScreen(
 
                 Spacer(Modifier.height(4.dp))
                 SettingsSectionHeader(title = "陪练")
-                NightCard(modifier = Modifier.fillMaxWidth(), padding = 0.dp) {
+                VocaCard(modifier = Modifier.fillMaxWidth(), padding = 0.dp) {
                     Column(modifier = Modifier.padding(vertical = 4.dp)) {
-                        NightSettingRow(
+                        VocaSettingRow(
                             icon = FluentIcons.Chats,
                             label = "系统提示词",
                             onClick = {
                                 if (onOpenEditor != null) {
-                                    onOpenEditor(NightEditorKind.Prompt)
+                                    onOpenEditor(TextEditorKind.Prompt)
                                 } else {
-                                    localEditorKind = NightEditorKind.Prompt
+                                    localEditorKind = TextEditorKind.Prompt
                                 }
                             },
                         )
-                        NightSettingRow(
+                        VocaSettingRow(
                             icon = FluentIcons.Brain,
                             label = "全局记忆",
                             value = memoryTimestamp,
                             onClick = {
                                 if (onOpenEditor != null) {
-                                    onOpenEditor(NightEditorKind.Memory)
+                                    onOpenEditor(TextEditorKind.Memory)
                                 } else {
-                                    localEditorKind = NightEditorKind.Memory
+                                    localEditorKind = TextEditorKind.Memory
                                 }
                             },
                         )
@@ -231,29 +223,29 @@ fun SettingsScreen(
 
                 Spacer(Modifier.height(4.dp))
                 SettingsSectionHeader(title = "关于")
-                NightCard(modifier = Modifier.fillMaxWidth(), padding = 0.dp) {
+                VocaCard(modifier = Modifier.fillMaxWidth(), padding = 0.dp) {
                     Column(modifier = Modifier.padding(vertical = 4.dp)) {
                         if (onOpenFeedback != null) {
-                            NightSettingRow(
+                            VocaSettingRow(
                                 icon = FluentIcons.Edit,
                                 label = "意见反馈",
                                 onClick = onOpenFeedback,
                             )
                         }
                         if (onUploadDiagLog != null) {
-                            NightSettingRow(
+                            VocaSettingRow(
                                 icon = FluentIcons.Cloud,
                                 label = "上传诊断日志",
                                 onClick = onUploadDiagLog,
                             )
                         }
-                        NightSettingRow(
+                        VocaSettingRow(
                             icon = FluentIcons.Sync,
                             label = if (onCheckUpdate != null) "检查更新" else "版本",
                             value = "v${BuildConfig.VERSION_NAME}",
                             onClick = onCheckUpdate,
                         )
-                        NightSettingRow(
+                        VocaSettingRow(
                             icon = FluentIcons.Book,
                             label = LegalContent.UserAgreementTitle,
                             onClick = {
@@ -265,7 +257,7 @@ fun SettingsScreen(
                                 )
                             },
                         )
-                        NightSettingRow(
+                        VocaSettingRow(
                             icon = FluentIcons.Shield,
                             label = LegalContent.PrivacyPolicyTitle,
                             onClick = {
@@ -278,14 +270,14 @@ fun SettingsScreen(
                             },
                         )
                         if (settings.hosted.signedIn) {
-                            NightDivider(modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp))
-                            NightSettingRow(
+                            VocaDivider(modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp))
+                            VocaSettingRow(
                                 icon = FluentIcons.Signout,
                                 label = "退出账号",
                                 enabled = !hostedBusy,
                                 onClick = hostedActions.onLogout,
                             )
-                            NightSettingRow(
+                            VocaSettingRow(
                                 icon = FluentIcons.Delete,
                                 label = "删除账号",
                                 danger = true,
@@ -334,7 +326,7 @@ private fun SettingsSectionHeader(
 ) {
     Text(
         text = title,
-        style = Type.sectionLabel,
+        style = VocaTheme.type.sectionLabel,
         modifier = Modifier
             .padding(horizontal = 4.dp)
             .then(if (dimmed) Modifier.alpha(SettingsDisabledAlpha) else Modifier),
@@ -342,7 +334,7 @@ private fun SettingsSectionHeader(
 }
 
 @Composable
-private fun NightSettingRow(
+private fun VocaSettingRow(
     icon: ImageVector,
     label: String,
     value: String? = null,
@@ -350,9 +342,9 @@ private fun NightSettingRow(
     enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
 ) {
-    val tileFill = if (danger) Palette.dangerTint else Palette.s3
-    val tileTint = if (danger) Palette.danger else Palette.text2
-    val labelColor = if (danger) Palette.danger else Palette.text1
+    val tileFill = if (danger) VocaTheme.colors.dangerTint else VocaTheme.colors.surfaceElevated
+    val tileTint = if (danger) VocaTheme.colors.danger else VocaTheme.colors.text2
+    val labelColor = if (danger) VocaTheme.colors.danger else VocaTheme.colors.text1
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -391,7 +383,7 @@ private fun NightSettingRow(
         }
         Text(
             text = label,
-            style = Type.uiStrong.copy(
+            style = VocaTheme.type.uiStrong.copy(
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Medium,
                 color = labelColor,
@@ -403,10 +395,10 @@ private fun NightSettingRow(
         if (!value.isNullOrBlank()) {
             Text(
                 text = value,
-                style = Type.nightLabel.copy(
+                style = VocaTheme.type.label.copy(
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
-                    color = Palette.text3,
+                    color = VocaTheme.colors.text3,
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -416,7 +408,7 @@ private fun NightSettingRow(
             Icon(
                 imageVector = FluentIcons.ChevR,
                 contentDescription = null,
-                tint = Palette.text4,
+                tint = VocaTheme.colors.text4,
                 modifier = Modifier.size(18.dp),
             )
         }
@@ -427,7 +419,7 @@ private fun NightSettingRow(
  * 全屏文本编辑器（F6）：用于编辑「全局记忆」与「系统提示词」，支持恢复默认与保存。
  */
 @Composable
-fun NightTextEditorScreen(
+fun VocaTextEditorScreen(
     title: String,
     updatedAtLabel: String,
     initialText: String,
@@ -436,9 +428,9 @@ fun NightTextEditorScreen(
     onSave: (String) -> Unit,
 ) {
     var text by rememberSaveable(title, initialText) { mutableStateOf(initialText) }
-    val editorShape = RoundedCornerShape(24.dp)
+    val editorShape = VocaTheme.shapes.card
 
-    NightAmbientCanvas {
+    AmbientBackdrop {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -446,8 +438,8 @@ fun NightTextEditorScreen(
                 .navigationBarsPadding()
                 .imePadding(),
         ) {
-            NightTopBar(
-                kind = NightTopBarKind.Back,
+            VocaTopBar(
+                kind = VocaTopBarKind.Back,
                 title = title,
                 onLeadingClick = onDismiss,
             )
@@ -460,10 +452,10 @@ fun NightTextEditorScreen(
                 if (updatedAtLabel.isNotBlank()) {
                     Text(
                         text = updatedAtLabel,
-                        style = Type.nightLabel.copy(
+                        style = VocaTheme.type.label.copy(
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
-                            color = Palette.text3,
+                            color = VocaTheme.colors.text3,
                         ),
                         modifier = Modifier.padding(start = 4.dp, bottom = 10.dp),
                     )
@@ -475,20 +467,20 @@ fun NightTextEditorScreen(
                         .fillMaxWidth()
                         .weight(1f)
                         .clip(editorShape)
-                        .background(Palette.s1)
-                        .border(1.dp, Palette.lime.copy(alpha = 0.50f), editorShape)
+                        .background(VocaTheme.colors.surface)
+                        .border(1.dp, VocaTheme.colors.you.copy(alpha = 0.50f), editorShape)
                         .padding(18.dp),
                 ) {
                     BasicTextField(
                         value = text,
                         onValueChange = { text = it },
-                        textStyle = Type.nightChatCn.copy(
+                        textStyle = VocaTheme.type.chatCn.copy(
                             fontSize = 15.sp,
                             lineHeight = 26.sp,
                             fontWeight = FontWeight.Normal,
-                            color = Palette.text2,
+                            color = VocaTheme.colors.text2,
                         ),
-                        cursorBrush = SolidColor(Palette.lime),
+                        cursorBrush = SolidColor(VocaTheme.colors.you),
                         modifier = Modifier
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState()),
@@ -501,18 +493,18 @@ fun NightTextEditorScreen(
                     .padding(horizontal = 20.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                NightButton(
+                VocaButton(
                     label = "恢复默认",
                     onClick = { text = defaultText },
-                    kind = NightButtonKind.Secondary,
-                    size = NightButtonSize.M,
+                    kind = VocaButtonKind.Secondary,
+                    size = VocaButtonSize.M,
                     modifier = Modifier.weight(1f),
                 )
-                NightButton(
+                VocaButton(
                     label = "保存",
                     onClick = { onSave(text) },
-                    kind = NightButtonKind.Primary,
-                    size = NightButtonSize.M,
+                    kind = VocaButtonKind.Primary,
+                    size = VocaButtonSize.M,
                     modifier = Modifier.weight(1f),
                 )
             }

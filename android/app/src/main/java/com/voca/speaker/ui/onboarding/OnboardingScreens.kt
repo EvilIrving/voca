@@ -1,5 +1,8 @@
 package com.voca.speaker.ui.onboarding
 
+import com.voca.designsystem.*
+import com.voca.designsystem.icon.FluentIcons
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
@@ -69,20 +72,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.voca.speaker.domain.LegalContent
-import com.voca.speaker.ui.component.NightAmbientCanvas
-import com.voca.speaker.ui.component.NightButton
-import com.voca.speaker.ui.component.NightButtonKind
-import com.voca.speaker.ui.component.NightButtonSize
-import com.voca.speaker.ui.component.NightCheck
-import com.voca.speaker.ui.component.NightField
-import com.voca.speaker.ui.component.NightPill
-import com.voca.speaker.ui.component.NightTopBar
-import com.voca.speaker.ui.component.NightTopBarKind
-import com.voca.speaker.ui.component.nightGlow
-import com.voca.speaker.ui.icon.FluentIcons
-import com.voca.speaker.ui.theme.Palette
-import com.voca.speaker.ui.theme.Type
-import com.voca.speaker.ui.theme.VocaMotion
 import kotlin.math.roundToInt
 import java.util.Locale
 
@@ -215,10 +204,10 @@ private fun WelcomeStep(
     onStart: () -> Unit,
     onLogin: () -> Unit,
 ) {
-    NightAmbientCanvas(
-        topGlowColor = Palette.violet,
+    AmbientBackdrop(
+        topGlowColor = VocaTheme.colors.coachAccent,
         topGlowAlpha = 0.36f,
-        bottomGlowColor = Palette.lime,
+        bottomGlowColor = VocaTheme.colors.you,
         bottomGlowAlpha = 0.16f,
     ) {
         Column(
@@ -230,11 +219,11 @@ private fun WelcomeStep(
         ) {
             Text(
                 text = "Voca",
-                style = Type.nightDisplay.copy(
+                style = VocaTheme.type.display.copy(
                     fontSize = 24.sp,
                     lineHeight = 28.sp,
                     letterSpacing = (-0.24).sp,
-                    color = Palette.text1,
+                    color = VocaTheme.colors.text1,
                 ),
             )
 
@@ -247,23 +236,23 @@ private fun WelcomeStep(
                 Box(
                     modifier = Modifier
                         .size(104.dp)
-                        .nightGlow(Palette.lime, alpha = 0.65f, radius = 34.dp)
+                        .elevate(VocaTheme.colors.you, alpha = 0.65f, radius = 34.dp)
                         .clip(CircleShape)
-                        .background(Palette.lime),
+                        .background(VocaTheme.colors.you),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = FluentIcons.Mic,
                         contentDescription = null,
-                        tint = Palette.bg,
+                        tint = VocaTheme.colors.canvas,
                         modifier = Modifier.size(40.dp),
                     )
                 }
 
                 StickerPill(
                     label = "I slept badly",
-                    fill = Palette.lime,
-                    contentColor = Palette.bg,
+                    fill = VocaTheme.colors.you,
+                    contentColor = VocaTheme.colors.canvas,
                     rotation = -8f,
                     modifier = Modifier
                         .align(Alignment.Center)
@@ -271,8 +260,8 @@ private fun WelcomeStep(
                 )
                 StickerPill(
                     label = "发音 92",
-                    fill = Palette.pink,
-                    contentColor = Palette.bg,
+                    fill = VocaTheme.colors.pronunciation,
+                    contentColor = VocaTheme.colors.canvas,
                     icon = FluentIcons.Sparkle,
                     rotation = 10f,
                     modifier = Modifier
@@ -281,10 +270,10 @@ private fun WelcomeStep(
                 )
                 StickerPill(
                     label = "12 天",
-                    fill = Palette.s2,
-                    contentColor = Palette.text1,
+                    fill = VocaTheme.colors.surfaceRaised,
+                    contentColor = VocaTheme.colors.text1,
                     icon = FluentIcons.Fire,
-                    iconTint = Palette.amber,
+                    iconTint = VocaTheme.colors.warning,
                     rotation = 7f,
                     modifier = Modifier
                         .align(Alignment.Center)
@@ -292,8 +281,8 @@ private fun WelcomeStep(
                 )
                 StickerPill(
                     label = "get a chance to",
-                    fill = Palette.lavender,
-                    contentColor = Palette.bg,
+                    fill = VocaTheme.colors.grammar,
+                    contentColor = VocaTheme.colors.canvas,
                     icon = FluentIcons.Add,
                     rotation = -6f,
                     modifier = Modifier
@@ -305,33 +294,33 @@ private fun WelcomeStep(
             Text(
                 text = buildAnnotatedString {
                     append("Talk.\nMess up.\n")
-                    withStyle(SpanStyle(color = Palette.lime, fontStyle = FontStyle.Italic)) {
+                    withStyle(SpanStyle(color = VocaTheme.colors.you, fontStyle = FontStyle.Italic)) {
                         append("Get better.")
                     }
                 },
-                style = Type.nightDisplay.copy(
+                style = VocaTheme.type.display.copy(
                     fontSize = 44.sp,
                     lineHeight = 48.sp,
                     letterSpacing = (-0.88).sp,
-                    color = Palette.text1,
+                    color = VocaTheme.colors.text1,
                 ),
             )
 
             Spacer(Modifier.height(24.dp))
 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                NightButton(
+                VocaButton(
                     label = "开始说话",
                     onClick = onStart,
-                    kind = NightButtonKind.Primary,
-                    size = NightButtonSize.L,
+                    kind = VocaButtonKind.Primary,
+                    size = VocaButtonSize.L,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                NightButton(
+                VocaButton(
                     label = "登录",
                     onClick = onLogin,
-                    kind = NightButtonKind.Secondary,
-                    size = NightButtonSize.L,
+                    kind = VocaButtonKind.Secondary,
+                    size = VocaButtonSize.L,
                     transparent = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -350,7 +339,7 @@ private fun StickerPill(
     icon: ImageVector? = null,
     iconTint: Color = contentColor,
 ) {
-    NightPill(
+    VocaPill(
         label = label,
         fill = fill,
         contentColor = contentColor,
@@ -359,7 +348,7 @@ private fun StickerPill(
         icon = icon,
         iconTint = iconTint,
         iconSize = 16.dp,
-        textStyle = Type.nightLabel.copy(
+        textStyle = VocaTheme.type.label.copy(
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
             color = contentColor,
@@ -375,15 +364,15 @@ private fun ChooseServiceStep(
     onBack: () -> Unit,
     onContinue: () -> Unit,
 ) {
-    NightAmbientCanvas {
+    AmbientBackdrop {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding(),
         ) {
-            NightTopBar(
-                kind = NightTopBarKind.Back,
+            VocaTopBar(
+                kind = VocaTopBarKind.Back,
                 title = "",
                 onLeadingClick = onBack,
             )
@@ -394,7 +383,7 @@ private fun ChooseServiceStep(
                     .padding(horizontal = 24.dp),
             ) {
                 Spacer(Modifier.height(14.dp))
-                Text(text = "选择服务", style = Type.nightTitle)
+                Text(text = "选择服务", style = VocaTheme.type.title)
                 Spacer(Modifier.height(24.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     ServiceOptionCard(
@@ -429,11 +418,11 @@ private fun ChooseServiceStep(
                     .fillMaxWidth()
                     .padding(horizontal = 24.dp, vertical = 16.dp),
             ) {
-                NightButton(
+                VocaButton(
                     label = "继续",
                     onClick = onContinue,
-                    kind = NightButtonKind.Primary,
-                    size = NightButtonSize.L,
+                    kind = VocaButtonKind.Primary,
+                    size = VocaButtonSize.L,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -450,16 +439,16 @@ private fun ServiceOptionCard(
     rows: List<Pair<String, String>>,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(28.dp)
-    val fill = if (selected) Palette.lime.copy(alpha = 0.08f) else Palette.s1
-    val borderColor = if (selected) Palette.lime.copy(alpha = 0.9f) else Palette.text1.copy(alpha = 0.07f)
+    val shape = VocaTheme.shapes.card
+    val fill = if (selected) VocaTheme.colors.you.copy(alpha = 0.08f) else VocaTheme.colors.surface
+    val borderColor = if (selected) VocaTheme.colors.you.copy(alpha = 0.9f) else VocaTheme.colors.text1.copy(alpha = 0.07f)
     val borderWidth = if (selected) 1.5.dp else 1.dp
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .then(
-                if (selected) Modifier.nightGlow(Palette.lime, alpha = 0.16f, radius = 20.dp) else Modifier,
+                if (selected) Modifier.elevate(VocaTheme.colors.you, alpha = 0.16f, radius = 20.dp) else Modifier,
             )
             .clip(shape)
             .background(fill)
@@ -482,29 +471,29 @@ private fun ServiceOptionCard(
                 modifier = Modifier
                     .size(48.dp)
                     .clip(CircleShape)
-                    .background(if (selected) Palette.lime else Palette.s3),
+                    .background(if (selected) VocaTheme.colors.you else VocaTheme.colors.surfaceElevated),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = if (selected) Palette.bg else Palette.text2,
+                    tint = if (selected) VocaTheme.colors.canvas else VocaTheme.colors.text2,
                     modifier = Modifier.size(24.dp),
                 )
             }
             Text(
                 text = title,
-                style = Type.nightHeading.copy(fontSize = 20.sp),
+                style = VocaTheme.type.heading.copy(fontSize = 20.sp),
                 modifier = Modifier.weight(1f),
             )
-            NightCheck(checked = selected, onToggle = onClick)
+            VocaCheck(checked = selected, onToggle = onClick)
         }
 
         if (tag != null) {
-            NightPill(
+            VocaPill(
                 label = tag,
-                fill = Palette.pink,
-                contentColor = Palette.bg,
+                fill = VocaTheme.colors.pronunciation,
+                contentColor = VocaTheme.colors.canvas,
                 height = 28.dp,
                 icon = FluentIcons.Gift,
                 iconSize = 14.dp,
@@ -520,13 +509,13 @@ private fun ServiceOptionCard(
                 ) {
                     Text(
                         text = label,
-                        style = Type.nightBody.copy(color = Palette.text3),
+                        style = VocaTheme.type.body.copy(color = VocaTheme.colors.text3),
                     )
                     Text(
                         text = value,
-                        style = Type.nightBody.copy(
+                        style = VocaTheme.type.body.copy(
                             fontWeight = FontWeight.SemiBold,
-                            color = Palette.text2,
+                            color = VocaTheme.colors.text2,
                         ),
                     )
                 }
@@ -562,7 +551,7 @@ private fun EmailLoginStep(
         }
     }
 
-    NightAmbientCanvas {
+    AmbientBackdrop {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -570,8 +559,8 @@ private fun EmailLoginStep(
                 .navigationBarsPadding()
                 .imePadding(),
         ) {
-            NightTopBar(
-                kind = NightTopBarKind.Back,
+            VocaTopBar(
+                kind = VocaTopBarKind.Back,
                 title = "",
                 onLeadingClick = onBack,
             )
@@ -582,10 +571,10 @@ private fun EmailLoginStep(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Spacer(Modifier.height(10.dp))
-                Text(text = "登录", style = Type.nightTitle)
+                Text(text = "登录", style = VocaTheme.type.title)
                 Spacer(Modifier.height(6.dp))
 
-                NightField(
+                VocaField(
                     value = email,
                     onValueChange = {
                         onEmailChange(it)
@@ -608,7 +597,7 @@ private fun EmailLoginStep(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    NightCheck(
+                    VocaCheck(
                         checked = agreed,
                         onToggle = {
                             onToggleAgreed()
@@ -616,10 +605,10 @@ private fun EmailLoginStep(
                         },
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        val baseColor = if (consentError) Palette.danger else Palette.text3
+                        val baseColor = if (consentError) VocaTheme.colors.danger else VocaTheme.colors.text3
                         Text(
                             text = "同意 ",
-                            style = Type.nightBody.copy(fontSize = 13.sp, color = baseColor),
+                            style = VocaTheme.type.body.copy(fontSize = 13.sp, color = baseColor),
                             modifier = Modifier.clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
@@ -631,10 +620,10 @@ private fun EmailLoginStep(
                         )
                         Text(
                             text = LegalContent.UserAgreementTitle,
-                            style = Type.nightBody.copy(
+                            style = VocaTheme.type.body.copy(
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = Palette.lime,
+                                color = VocaTheme.colors.you,
                             ),
                             modifier = Modifier.clickable(
                                 interactionSource = remember { MutableInteractionSource() },
@@ -645,14 +634,14 @@ private fun EmailLoginStep(
                         )
                         Text(
                             text = " 与 ",
-                            style = Type.nightBody.copy(fontSize = 13.sp, color = baseColor),
+                            style = VocaTheme.type.body.copy(fontSize = 13.sp, color = baseColor),
                         )
                         Text(
                             text = LegalContent.PrivacyPolicyTitle,
-                            style = Type.nightBody.copy(
+                            style = VocaTheme.type.body.copy(
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = Palette.lime,
+                                color = VocaTheme.colors.you,
                             ),
                             modifier = Modifier.clickable(
                                 interactionSource = remember { MutableInteractionSource() },
@@ -664,15 +653,15 @@ private fun EmailLoginStep(
                     }
                 }
 
-                NightButton(
+                VocaButton(
                     label = when {
                         !isOnline -> "离线"
                         busy -> "发送中"
                         else -> "发送验证码"
                     },
                     onClick = ::submit,
-                    kind = NightButtonKind.Primary,
-                    size = NightButtonSize.L,
+                    kind = VocaButtonKind.Primary,
+                    size = VocaButtonSize.L,
                     enabled = !busy && isOnline,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -708,7 +697,7 @@ private fun VerifyCodeStep(
         }
     }
 
-    NightAmbientCanvas {
+    AmbientBackdrop {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -716,8 +705,8 @@ private fun VerifyCodeStep(
                 .navigationBarsPadding()
                 .imePadding(),
         ) {
-            NightTopBar(
-                kind = NightTopBarKind.Back,
+            VocaTopBar(
+                kind = VocaTopBarKind.Back,
                 title = "",
                 onLeadingClick = onBack,
             )
@@ -727,14 +716,14 @@ private fun VerifyCodeStep(
                     .padding(horizontal = 24.dp),
             ) {
                 Spacer(Modifier.height(10.dp))
-                Text(text = "输入验证码", style = Type.nightTitle)
+                Text(text = "输入验证码", style = VocaTheme.type.title)
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text = email,
-                    style = Type.nightBody.copy(
+                    style = VocaTheme.type.body.copy(
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Medium,
-                        color = Palette.text3,
+                        color = VocaTheme.colors.text3,
                     ),
                 )
                 Spacer(Modifier.height(28.dp))
@@ -795,22 +784,22 @@ private fun VerifyCodeStep(
                 if (otpCooldownSec > 0) {
                     Text(
                         text = buildAnnotatedString {
-                            withStyle(SpanStyle(color = Palette.text3)) {
+                            withStyle(SpanStyle(color = VocaTheme.colors.text3)) {
                                 append("重新发送 ")
                             }
-                            withStyle(SpanStyle(color = Palette.text2)) {
+                            withStyle(SpanStyle(color = VocaTheme.colors.text2)) {
                                 append(formatOtpCooldown(otpCooldownSec))
                             }
                         },
-                        style = Type.nightBody.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
+                        style = VocaTheme.type.body.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
                     )
                 } else {
                     Text(
                         text = if (!isOnline) "离线" else "重新发送",
-                        style = Type.nightBody.copy(
+                        style = VocaTheme.type.body.copy(
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (isOnline && !busy) Palette.lime else Palette.text4,
+                            color = if (isOnline && !busy) VocaTheme.colors.you else VocaTheme.colors.text4,
                         ),
                         modifier = Modifier.clickable(
                             interactionSource = remember { MutableInteractionSource() },
@@ -833,16 +822,16 @@ private fun CodeCell(
     modifier: Modifier = Modifier,
 ) {
     val filled = digit.isNotEmpty()
-    val shape = RoundedCornerShape(16.dp)
-    val bg = if (filled) Palette.s2 else Palette.s1
-    val borderColor = if (focused) Palette.lime else Palette.strokeSoft
+    val shape = VocaTheme.shapes.correction
+    val bg = if (filled) VocaTheme.colors.surfaceRaised else VocaTheme.colors.surface
+    val borderColor = if (focused) VocaTheme.colors.you else VocaTheme.colors.strokeSoft
     val borderWidth = if (focused) 1.5.dp else 1.dp
 
     Box(
         modifier = modifier
             .height(58.dp)
             .then(
-                if (focused) Modifier.nightGlow(Palette.lime, alpha = 0.25f, radius = 14.dp) else Modifier,
+                if (focused) Modifier.elevate(VocaTheme.colors.you, alpha = 0.25f, radius = 14.dp) else Modifier,
             )
             .clip(shape)
             .background(bg)
@@ -852,8 +841,8 @@ private fun CodeCell(
         if (filled) {
             Text(
                 text = digit,
-                style = Type.monoLarge.copy(
-                    color = Palette.text1,
+                style = VocaTheme.type.monoLarge.copy(
+                    color = VocaTheme.colors.text1,
                 ),
             )
         } else if (focused) {
@@ -871,8 +860,8 @@ private fun CodeCell(
                 modifier = Modifier
                     .width(2.dp)
                     .height(24.dp)
-                    .clip(RoundedCornerShape(1.dp))
-                    .background(Palette.lime.copy(alpha = caretAlpha)),
+                    .clip(VocaTheme.shapes.chip)
+                    .background(VocaTheme.colors.you.copy(alpha = caretAlpha)),
             )
         }
     }

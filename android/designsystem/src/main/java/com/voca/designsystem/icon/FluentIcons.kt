@@ -1,4 +1,4 @@
-package com.voca.speaker.ui.icon
+package com.voca.designsystem.icon
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor

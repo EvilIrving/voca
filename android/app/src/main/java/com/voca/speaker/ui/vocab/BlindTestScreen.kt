@@ -1,5 +1,8 @@
 package com.voca.speaker.ui.vocab
 
+import com.voca.designsystem.*
+import com.voca.designsystem.icon.FluentIcons
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -72,23 +75,6 @@ import com.voca.speaker.domain.BlindOutcome
 import com.voca.speaker.domain.BlindTestItem
 import com.voca.speaker.domain.BlindTestState
 import com.voca.speaker.domain.ScaffoldStep
-import com.voca.speaker.ui.component.NightAmbientCanvas
-import com.voca.speaker.ui.component.NightButton
-import com.voca.speaker.ui.component.NightButtonKind
-import com.voca.speaker.ui.component.NightButtonSize
-import com.voca.speaker.ui.component.NightField
-import com.voca.speaker.ui.component.NightIconButton
-import com.voca.speaker.ui.component.NightIconButtonKind
-import com.voca.speaker.ui.component.NightPill
-import com.voca.speaker.ui.component.NightTopBar
-import com.voca.speaker.ui.component.NightTopBarKind
-import com.voca.speaker.ui.component.NightWaveBars
-import com.voca.speaker.ui.component.nightGlow
-import com.voca.speaker.ui.icon.FluentIcons
-import com.voca.speaker.ui.theme.Palette
-import com.voca.speaker.ui.theme.Spacing
-import com.voca.speaker.ui.theme.Type
-import com.voca.speaker.ui.theme.VocaMotion
 
 // 区分轻点启停与按住松手结束的时间边界：超过阈值视为按住说话，松手直接提交。
 private const val HOLD_THRESHOLD_MS = 380L
@@ -137,15 +123,15 @@ fun BlindTestScreen(
 
 @Composable
 private fun BlindTestLoadingView(onDismiss: () -> Unit) {
-    NightAmbientCanvas(topGlowColor = Palette.pink, topGlowAlpha = 0.25f) {
+    AmbientBackdrop(topGlowColor = VocaTheme.colors.pronunciation, topGlowAlpha = 0.25f) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .navigationBarsPadding(),
         ) {
-            NightTopBar(
-                kind = NightTopBarKind.Close,
+            VocaTopBar(
+                kind = VocaTopBarKind.Close,
                 title = "盲测",
                 onLeadingClick = onDismiss,
             )
@@ -155,7 +141,7 @@ private fun BlindTestLoadingView(onDismiss: () -> Unit) {
                     .fillMaxWidth(),
                 contentAlignment = Alignment.Center,
             ) {
-                StatusStrip(dotColor = Palette.pink, label = "正在准备场景…")
+                StatusStrip(dotColor = VocaTheme.colors.pronunciation, label = "正在准备场景…")
             }
         }
     }
@@ -163,15 +149,15 @@ private fun BlindTestLoadingView(onDismiss: () -> Unit) {
 
 @Composable
 private fun BlindTestEmptyView(onDismiss: () -> Unit) {
-    NightAmbientCanvas(topGlowColor = Palette.pink, topGlowAlpha = 0.25f) {
+    AmbientBackdrop(topGlowColor = VocaTheme.colors.pronunciation, topGlowAlpha = 0.25f) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .navigationBarsPadding(),
         ) {
-            NightTopBar(
-                kind = NightTopBarKind.Close,
+            VocaTopBar(
+                kind = VocaTopBarKind.Close,
                 title = "盲测",
                 onLeadingClick = onDismiss,
             )
@@ -179,18 +165,18 @@ private fun BlindTestEmptyView(onDismiss: () -> Unit) {
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(horizontal = Spacing.screen),
+                    .padding(horizontal = VocaTheme.space.edge),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically),
             ) {
                 Text(
                     text = "还没有可盲测的语块",
-                    style = Type.nightBody.copy(color = Palette.text3),
+                    style = VocaTheme.type.body.copy(color = VocaTheme.colors.text3),
                 )
-                NightButton(
+                VocaButton(
                     label = "返回",
-                    kind = NightButtonKind.Secondary,
-                    size = NightButtonSize.M,
+                    kind = VocaButtonKind.Secondary,
+                    size = VocaButtonSize.M,
                     onClick = onDismiss,
                 )
             }
@@ -229,8 +215,8 @@ private fun BlindTestActiveView(
 
     val activeHintStep = previewStep ?: item.revealedStep
 
-    NightAmbientCanvas(
-        topGlowColor = Palette.pink,
+    AmbientBackdrop(
+        topGlowColor = VocaTheme.colors.pronunciation,
         topGlowAlpha = 0.25f,
     ) {
         Column(
@@ -240,8 +226,8 @@ private fun BlindTestActiveView(
                 .navigationBarsPadding()
                 .imePadding(),
         ) {
-            NightTopBar(
-                kind = NightTopBarKind.Close,
+            VocaTopBar(
+                kind = VocaTopBarKind.Close,
                 title = "盲测 ${safeIndex + 1} / ${state.items.size.coerceAtLeast(1)}",
                 onLeadingClick = onDismiss,
             )
@@ -263,7 +249,7 @@ private fun BlindTestActiveView(
                 ScenarioCard(item = item)
 
                 Spacer(Modifier.height(24.dp))
-                Text(text = "提示", style = Type.sectionLabel)
+                Text(text = "提示", style = VocaTheme.type.sectionLabel)
                 Spacer(Modifier.height(10.dp))
                 ScaffoldRow(
                     revealedStep = item.revealedStep,
@@ -307,7 +293,7 @@ private fun BlindTestActiveView(
                         .padding(vertical = 8.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    StatusStrip(dotColor = Palette.lime, label = "正在转写…")
+                    StatusStrip(dotColor = VocaTheme.colors.you, label = "正在转写…")
                 }
             }
 
@@ -356,8 +342,8 @@ private fun ProgressSegments(
                 modifier = Modifier
                     .weight(1f)
                     .height(6.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(if (lit) Palette.pink else Palette.text1.copy(alpha = 0.10f)),
+                    .clip(VocaTheme.shapes.xs)
+                    .background(if (lit) VocaTheme.colors.pronunciation else VocaTheme.colors.text1.copy(alpha = 0.10f)),
             )
         }
     }
@@ -365,42 +351,42 @@ private fun ProgressSegments(
 
 @Composable
 private fun ScenarioCard(item: BlindTestItem) {
-    val shape = RoundedCornerShape(28.dp)
+    val shape = VocaTheme.shapes.card
     val words = remember(item.card.word) {
         item.card.word.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
     }
     val revealed = item.revealedStep == ScaffoldStep.Full
 
     Surface(
-        color = Palette.s1,
+        color = VocaTheme.colors.surface,
         shape = shape,
-        border = BorderStroke(1.5.dp, Palette.violet.copy(alpha = 0.50f)),
+        border = BorderStroke(1.5.dp, VocaTheme.colors.coachAccent.copy(alpha = 0.50f)),
         modifier = Modifier
             .fillMaxWidth()
-            .nightGlow(Palette.violet, alpha = 0.25f, radius = 28.dp),
+            .elevate(VocaTheme.colors.coachAccent, alpha = 0.25f, radius = 28.dp),
     ) {
         Column(
             modifier = Modifier.padding(22.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            NightPill(
+            VocaPill(
                 label = "场景",
                 height = 26.dp,
                 horizontalPadding = 12.dp,
-                fill = Palette.violet.copy(alpha = 0.25f),
-                contentColor = Palette.lavender,
-                textStyle = Type.nightLabel.copy(
+                fill = VocaTheme.colors.coachAccent.copy(alpha = 0.25f),
+                contentColor = VocaTheme.colors.grammar,
+                textStyle = VocaTheme.type.label.copy(
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                 ),
             )
             Text(
                 text = item.scenario,
-                style = Type.nightChat.copy(
+                style = VocaTheme.type.chat.copy(
                     fontSize = 18.sp,
                     lineHeight = 27.sp,
                     fontWeight = FontWeight.Medium,
-                    color = Palette.text1,
+                    color = VocaTheme.colors.text1,
                 ),
             )
             if (words.isNotEmpty()) {
@@ -413,17 +399,17 @@ private fun ScenarioCard(item: BlindTestItem) {
                             Box(
                                 modifier = Modifier
                                     .height(24.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(Palette.pink.copy(alpha = 0.25f))
+                                    .clip(VocaTheme.shapes.sm)
+                                    .background(VocaTheme.colors.pronunciation.copy(alpha = 0.25f))
                                     .padding(horizontal = 8.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
                                     text = word,
-                                    style = Type.nightLabel.copy(
+                                    style = VocaTheme.type.label.copy(
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = Palette.text1,
+                                        color = VocaTheme.colors.text1,
                                     ),
                                 )
                             }
@@ -432,8 +418,8 @@ private fun ScenarioCard(item: BlindTestItem) {
                             Box(
                                 modifier = Modifier
                                     .size(width = blockWidth, height = 22.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(Palette.pink.copy(alpha = 0.25f)),
+                                    .clip(VocaTheme.shapes.sm)
+                                    .background(VocaTheme.colors.pronunciation.copy(alpha = 0.25f)),
                             )
                         }
                     }
@@ -485,14 +471,14 @@ private fun ScaffoldChip(
     state: ScaffoldChipState,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(20.dp)
+    val shape = VocaTheme.shapes.control
     val fill = when (state) {
-        ScaffoldChipState.Used -> Palette.lavender.copy(alpha = 0.16f)
-        ScaffoldChipState.Next, ScaffoldChipState.Locked -> Palette.s2
+        ScaffoldChipState.Used -> VocaTheme.colors.grammar.copy(alpha = 0.16f)
+        ScaffoldChipState.Next, ScaffoldChipState.Locked -> VocaTheme.colors.surfaceRaised
     }
     val tint = when (state) {
-        ScaffoldChipState.Used, ScaffoldChipState.Next -> Palette.lavender
-        ScaffoldChipState.Locked -> Palette.text3
+        ScaffoldChipState.Used, ScaffoldChipState.Next -> VocaTheme.colors.grammar
+        ScaffoldChipState.Locked -> VocaTheme.colors.text3
     }
     val icon = when (state) {
         ScaffoldChipState.Used -> FluentIcons.Check
@@ -500,7 +486,7 @@ private fun ScaffoldChip(
         ScaffoldChipState.Locked -> FluentIcons.Lock
     }
     val borderMod = if (state == ScaffoldChipState.Next) {
-        Modifier.border(1.dp, Palette.lavender.copy(alpha = 0.60f), shape)
+        Modifier.border(1.dp, VocaTheme.colors.grammar.copy(alpha = 0.60f), shape)
     } else {
         Modifier
     }
@@ -530,7 +516,7 @@ private fun ScaffoldChip(
         )
         Text(
             text = label,
-            style = Type.nightLabel.copy(
+            style = VocaTheme.type.label.copy(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = tint,
@@ -548,8 +534,8 @@ private fun HintCard(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(Palette.lavender.copy(alpha = 0.10f))
+            .clip(VocaTheme.shapes.control)
+            .background(VocaTheme.colors.grammar.copy(alpha = 0.10f))
             .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -557,16 +543,16 @@ private fun HintCard(
         Icon(
             imageVector = FluentIcons.Lightbulb,
             contentDescription = null,
-            tint = Palette.lavender,
+            tint = VocaTheme.colors.grammar,
             modifier = Modifier.size(18.dp),
         )
         Text(
             text = text,
-            style = Type.nightBody.copy(
+            style = VocaTheme.type.body.copy(
                 fontSize = 14.sp,
                 lineHeight = 20.sp,
                 fontWeight = FontWeight.Medium,
-                color = Palette.lavender,
+                color = VocaTheme.colors.grammar,
             ),
             modifier = Modifier.weight(1f),
         )
@@ -602,13 +588,13 @@ private fun LiveRecordingBar(
             }
         }
     }
-    val shape = RoundedCornerShape(20.dp)
+    val shape = VocaTheme.shapes.control
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(Palette.s2)
-            .border(1.dp, Palette.strokeSoft, shape)
+            .background(VocaTheme.colors.surfaceRaised)
+            .border(1.dp, VocaTheme.colors.strokeSoft, shape)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -616,32 +602,32 @@ private fun LiveRecordingBar(
         Box(
             modifier = Modifier
                 .size(8.dp)
-                .nightGlow(Palette.danger, alpha = 0.80f, radius = 6.dp)
+                .elevate(VocaTheme.colors.danger, alpha = 0.80f, radius = 6.dp)
                 .clip(CircleShape)
-                .background(Palette.danger),
+                .background(VocaTheme.colors.danger),
         )
         Text(
             text = formatElapsed(elapsedMs),
-            style = Type.mono.copy(
+            style = VocaTheme.type.mono.copy(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
-                color = Palette.text1,
+                color = VocaTheme.colors.text1,
             ),
         )
-        NightWaveBars(
+        VocaWaveBars(
             levels = waveLevels,
-            activeColor = Palette.lime,
+            activeColor = VocaTheme.colors.you,
             modifier = Modifier
                 .weight(1f)
                 .height(24.dp),
         )
-        NightIconButton(
+        VocaIconButton(
             icon = FluentIcons.Dismiss,
             contentDescription = "取消录音",
             size = 28.dp,
             iconSize = 14.dp,
-            fillOverride = Palette.dangerTint,
-            tintOverride = Palette.danger,
+            fillOverride = VocaTheme.colors.dangerTint,
+            tintOverride = VocaTheme.colors.danger,
             onClick = onCancel,
         )
     }
@@ -652,13 +638,13 @@ private fun StatusStrip(
     dotColor: Color,
     label: String,
 ) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = VocaTheme.shapes.control
     Row(
         modifier = Modifier
             .height(36.dp)
             .clip(shape)
-            .background(Palette.s2)
-            .border(1.dp, Palette.strokeSoft, shape)
+            .background(VocaTheme.colors.surfaceRaised)
+            .border(1.dp, VocaTheme.colors.strokeSoft, shape)
             .padding(horizontal = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -666,16 +652,16 @@ private fun StatusStrip(
         Box(
             modifier = Modifier
                 .size(8.dp)
-                .nightGlow(dotColor, alpha = 0.85f, radius = 6.dp)
+                .elevate(dotColor, alpha = 0.85f, radius = 6.dp)
                 .clip(CircleShape)
                 .background(dotColor),
         )
         Text(
             text = label,
-            style = Type.nightBody.copy(
+            style = VocaTheme.type.body.copy(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
-                color = Palette.text2,
+                color = VocaTheme.colors.text2,
             ),
         )
     }
@@ -696,15 +682,15 @@ private fun InlineTextAnswerBar(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        NightIconButton(
+        VocaIconButton(
             icon = FluentIcons.Mic,
             contentDescription = "语音输入",
-            kind = NightIconButtonKind.Surface,
+            kind = VocaIconButtonKind.Surface,
             size = 44.dp,
             iconSize = 20.dp,
             onClick = onSwitchToVoice,
         )
-        NightField(
+        VocaField(
             value = draft,
             onValueChange = onDraftChange,
             placeholder = "输入地道表达…",
@@ -714,10 +700,10 @@ private fun InlineTextAnswerBar(
             keyboardActions = KeyboardActions(onSend = { onSubmit() }),
             modifier = Modifier.weight(1f),
         )
-        NightIconButton(
+        VocaIconButton(
             icon = FluentIcons.Up,
             contentDescription = "提交回答",
-            kind = NightIconButtonKind.Solid,
+            kind = VocaIconButtonKind.Solid,
             size = 44.dp,
             iconSize = 20.dp,
             enabled = enabled && draft.isNotBlank(),
@@ -752,35 +738,35 @@ private fun BlindVoiceDock(
             .padding(horizontal = 16.dp, vertical = 12.dp)
             .height(98.dp),
     ) {
-        val barShape = RoundedCornerShape(34.dp)
+        val barShape = VocaTheme.shapes.dock
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .height(68.dp)
                 .clip(barShape)
-                .background(Palette.dockFill)
-                .border(1.dp, Palette.strokeSubtle, barShape)
+                .background(VocaTheme.colors.dockFill)
+                .border(1.dp, VocaTheme.colors.strokeSubtle, barShape)
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            NightIconButton(
+            VocaIconButton(
                 icon = FluentIcons.Keyboard,
                 contentDescription = "文字输入",
                 size = 44.dp,
                 iconSize = 22.dp,
-                tintOverride = Palette.text2,
+                tintOverride = VocaTheme.colors.text2,
                 enabled = !recording && !transcribing,
                 onClick = onOpenKeyboard,
             )
-            NightPill(
+            VocaPill(
                 label = "跳过",
                 height = 36.dp,
                 horizontalPadding = 14.dp,
-                fill = Palette.s2,
-                contentColor = Palette.text2,
-                textStyle = Type.nightLabel.copy(
+                fill = VocaTheme.colors.surfaceRaised,
+                contentColor = VocaTheme.colors.text2,
+                textStyle = VocaTheme.type.label.copy(
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                 ),
@@ -825,13 +811,13 @@ private fun BlindVoiceDock(
             Box(
                 modifier = Modifier
                     .size(orbSize)
-                    .nightGlow(
-                        color = Palette.lime,
+                    .elevate(
+                        color = VocaTheme.colors.you,
                         alpha = if (recording) 0.70f else 0.55f,
                         radius = if (recording) 28.dp else 23.dp,
                     )
                     .clip(CircleShape)
-                    .background(Palette.lime)
+                    .background(VocaTheme.colors.you)
                     .alpha(if (transcribing) 0.45f else 1f),
                 contentAlignment = Alignment.Center,
             ) {
@@ -839,14 +825,14 @@ private fun BlindVoiceDock(
                     Box(
                         modifier = Modifier
                             .size(24.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Palette.bg),
+                            .clip(VocaTheme.shapes.sm)
+                            .background(VocaTheme.colors.canvas),
                     )
                 } else {
                     Icon(
                         imageVector = FluentIcons.Mic,
                         contentDescription = null,
-                        tint = Palette.bg,
+                        tint = VocaTheme.colors.canvas,
                         modifier = Modifier.size(32.dp),
                     )
                 }
@@ -865,10 +851,10 @@ private fun BlindTestResultScreen(
         items.count { it.outcome == BlindOutcome.Active || it.outcome == BlindOutcome.Hinted }
     }
 
-    NightAmbientCanvas(
-        topGlowColor = Palette.lime,
+    AmbientBackdrop(
+        topGlowColor = VocaTheme.colors.you,
         topGlowAlpha = 0.25f,
-        bottomGlowColor = Palette.lime,
+        bottomGlowColor = VocaTheme.colors.you,
         bottomGlowAlpha = 0.20f,
     ) {
         Column(
@@ -877,8 +863,8 @@ private fun BlindTestResultScreen(
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .navigationBarsPadding(),
         ) {
-            NightTopBar(
-                kind = NightTopBarKind.Close,
+            VocaTopBar(
+                kind = VocaTopBarKind.Close,
                 title = "盲测",
                 onLeadingClick = onDismiss,
             )
@@ -891,8 +877,8 @@ private fun BlindTestResultScreen(
             LazyColumn(
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(
-                    start = Spacing.screen,
-                    end = Spacing.screen,
+                    start = VocaTheme.space.edge,
+                    end = VocaTheme.space.edge,
                     top = 8.dp,
                     bottom = 12.dp,
                 ),
@@ -909,21 +895,21 @@ private fun BlindTestResultScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = Spacing.screen, vertical = 16.dp),
+                    .padding(horizontal = VocaTheme.space.edge, vertical = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                NightButton(
+                VocaButton(
                     label = "再测一轮",
-                    kind = NightButtonKind.Secondary,
-                    size = NightButtonSize.L,
+                    kind = VocaButtonKind.Secondary,
+                    size = VocaButtonSize.L,
                     icon = FluentIcons.Retry,
                     onClick = onRestart,
                     modifier = Modifier.weight(1f),
                 )
-                NightButton(
+                VocaButton(
                     label = "完成",
-                    kind = NightButtonKind.Primary,
-                    size = NightButtonSize.L,
+                    kind = VocaButtonKind.Primary,
+                    size = VocaButtonSize.L,
                     onClick = onDismiss,
                     modifier = Modifier.weight(1f),
                 )
@@ -945,7 +931,7 @@ private fun ResultHeroHeader(
     ) {
         ConfettiDot(
             size = 10.dp,
-            color = Palette.lime,
+            color = VocaTheme.colors.you,
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .offset(x = 50.dp, y = 44.dp),
@@ -956,26 +942,26 @@ private fun ResultHeroHeader(
                 .offset(x = (-94).dp, y = 24.dp)
                 .size(16.dp)
                 .rotate(25f)
-                .clip(RoundedCornerShape(4.dp))
-                .background(Palette.pink),
+                .clip(VocaTheme.shapes.xs)
+                .background(VocaTheme.colors.pronunciation),
         )
         ConfettiDot(
             size = 12.dp,
-            color = Palette.pink,
+            color = VocaTheme.colors.pronunciation,
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .offset(x = (-48).dp, y = 54.dp),
         )
         ConfettiDot(
             size = 8.dp,
-            color = Palette.lavender,
+            color = VocaTheme.colors.grammar,
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .offset(x = 86.dp, y = (-26).dp),
         )
         ConfettiDot(
             size = 9.dp,
-            color = Palette.amber,
+            color = VocaTheme.colors.warning,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .offset(x = (-70).dp, y = (-34).dp),
@@ -987,21 +973,21 @@ private fun ResultHeroHeader(
         ) {
             Text(
                 text = "$recalledCount/$totalCount",
-                style = Type.nightMetric.copy(
+                style = VocaTheme.type.metric.copy(
                     fontSize = 96.sp,
                     lineHeight = 96.sp,
                     letterSpacing = (-3.84).sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = Palette.lime,
+                    color = VocaTheme.colors.you,
                 ),
             )
             Text(
                 text = "叫得出来",
-                style = Type.uiStrong.copy(
+                style = VocaTheme.type.uiStrong.copy(
                     fontSize = 15.sp,
                     lineHeight = 20.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = Palette.text3,
+                    color = VocaTheme.colors.text3,
                 ),
             )
         }
@@ -1017,7 +1003,7 @@ private fun ConfettiDot(
     Box(
         modifier = modifier
             .size(size)
-            .nightGlow(color, alpha = 0.60f, radius = 8.dp)
+            .elevate(color, alpha = 0.60f, radius = 8.dp)
             .clip(CircleShape)
             .background(color),
     )
@@ -1026,16 +1012,16 @@ private fun ConfettiDot(
 @Composable
 private fun ResultRow(item: BlindTestItem) {
     val (accent, statusLabel) = when (item.outcome) {
-        BlindOutcome.Active -> Palette.lime to "主动用出"
-        BlindOutcome.Hinted -> Palette.lavender to "提示后"
-        BlindOutcome.Missed, BlindOutcome.Pending -> Palette.pink to "没用出"
+        BlindOutcome.Active -> VocaTheme.colors.you to "主动用出"
+        BlindOutcome.Hinted -> VocaTheme.colors.grammar to "提示后"
+        BlindOutcome.Missed, BlindOutcome.Pending -> VocaTheme.colors.pronunciation to "没用出"
     }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(64.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(Palette.s1)
+            .clip(VocaTheme.shapes.control)
+            .background(VocaTheme.colors.surface)
             .padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1043,29 +1029,29 @@ private fun ResultRow(item: BlindTestItem) {
         Box(
             modifier = Modifier
                 .size(10.dp)
-                .nightGlow(accent, alpha = 0.80f, radius = 8.dp)
+                .elevate(accent, alpha = 0.80f, radius = 8.dp)
                 .clip(CircleShape)
                 .background(accent),
         )
         Text(
             text = item.card.word,
-            style = Type.nightChat.copy(
+            style = VocaTheme.type.chat.copy(
                 fontSize = 16.sp,
                 lineHeight = 22.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = Palette.text1,
+                color = VocaTheme.colors.text1,
             ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        NightPill(
+        VocaPill(
             label = statusLabel,
             height = 28.dp,
             horizontalPadding = 12.dp,
             fill = accent.copy(alpha = 0.16f),
             contentColor = accent,
-            textStyle = Type.nightLabel.copy(
+            textStyle = VocaTheme.type.label.copy(
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
             ),

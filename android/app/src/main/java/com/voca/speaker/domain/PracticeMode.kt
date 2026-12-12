@@ -1,23 +1,25 @@
 package com.voca.speaker.domain
 
 import androidx.compose.runtime.Immutable
+import com.voca.designsystem.Tone
 
 /**
  * 六种口语练习模式：自由对练为默认路径，其余五种各自携带运行时教练协议与开场触发语，
- * 落库使用稳定 wire 标识，界面展示与时长元数据统一从此处读取。
+ * 落库使用稳定 wire 标识，界面展示、时长与语气元数据统一从此处读取。
  */
 enum class PracticeMode(
     val wire: String,
     val label: String,
     val meta: String,
     val durationMinutes: Int?,
+    val tone: Tone,
 ) {
-    Free("free", "自由对练", "不限时", null),
-    ChunkDrill("chunk_drill", "语块特训", "15 分钟", 15),
-    BlindRecall("blind_recall", "盲测复习", "3 条", null),
-    Diagnostic("diagnostic", "诊断提炼", "5 分钟", 5),
-    Ielts("ielts", "雅思迁移", "Part 1–3", null),
-    ScriptPause("script_pause", "台词半句", "贴台词", null),
+    Free("free", "自由对练", "不限时", null, Tone.You),
+    ChunkDrill("chunk_drill", "语块特训", "15 分钟", 15, Tone.Grammar),
+    BlindRecall("blind_recall", "盲测复习", "3 条", null, Tone.Pronunciation),
+    Diagnostic("diagnostic", "诊断提炼", "5 分钟", 5, Tone.Warning),
+    Ielts("ielts", "雅思迁移", "Part 1–3", null, Tone.Grammar),
+    ScriptPause("script_pause", "台词半句", "贴台词", null, Tone.Pronunciation),
     ;
 
     companion object {

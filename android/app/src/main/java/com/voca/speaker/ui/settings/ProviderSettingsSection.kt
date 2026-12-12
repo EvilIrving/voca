@@ -1,5 +1,8 @@
 package com.voca.speaker.ui.settings
 
+import com.voca.designsystem.*
+import com.voca.designsystem.icon.FluentIcons
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -25,7 +28,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +43,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -45,6 +51,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.voca.speaker.audio.VoiceAuditionPlayer
 import com.voca.speaker.data.analysis.TextProvider
 import com.voca.speaker.data.analysis.TextProviderCatalog
 import com.voca.speaker.domain.AppSettings
@@ -55,21 +62,6 @@ import com.voca.speaker.domain.ProviderGroup
 import com.voca.speaker.domain.ProviderLine
 import com.voca.speaker.domain.TtsVendor
 import com.voca.speaker.domain.TtsVoiceCatalog
-import com.voca.speaker.ui.component.NightAmbientCanvas
-import com.voca.speaker.ui.component.NightButton
-import com.voca.speaker.ui.component.NightButtonKind
-import com.voca.speaker.ui.component.NightButtonSize
-import com.voca.speaker.ui.component.NightCard
-import com.voca.speaker.ui.component.NightField
-import com.voca.speaker.ui.component.NightIconButton
-import com.voca.speaker.ui.component.NightPill
-import com.voca.speaker.ui.component.NightTopBar
-import com.voca.speaker.ui.component.NightTopBarKind
-import com.voca.speaker.ui.component.nightGlow
-import com.voca.speaker.ui.icon.FluentIcons
-import com.voca.speaker.ui.theme.MonoFamily
-import com.voca.speaker.ui.theme.Palette
-import com.voca.speaker.ui.theme.Type
 
 internal fun ProviderGroup.displayTitle(): String = when (this) {
     ProviderGroup.Asr -> "语音识别"
@@ -109,7 +101,7 @@ internal fun ProviderSummaryCard(
     onOpenGroup: (ProviderGroup) -> Unit,
 ) {
     val byGroup = remember(providers) { providers.groupBy { it.group } }
-    NightCard(
+    VocaCard(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (hostedActive) Modifier.alpha(SettingsDisabledAlpha) else Modifier),
@@ -134,7 +126,7 @@ internal fun ProviderSummaryCard(
                 } else {
                     Unpicked
                 }
-                NightProviderRow(
+                VocaProviderRow(
                     icon = group.displayIcon(),
                     groupTitle = group.displayTitle(),
                     value = summary,
@@ -149,7 +141,7 @@ internal fun ProviderSummaryCard(
 }
 
 @Composable
-private fun NightProviderRow(
+private fun VocaProviderRow(
     icon: ImageVector,
     groupTitle: String,
     value: String,
@@ -174,13 +166,13 @@ private fun NightProviderRow(
             modifier = Modifier
                 .size(40.dp)
                 .clip(CircleShape)
-                .background(if (ready) Palette.limeTint else Palette.s3),
+                .background(if (ready) VocaTheme.colors.youTint else VocaTheme.colors.surfaceElevated),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (ready) Palette.lime else Palette.text3,
+                tint = if (ready) VocaTheme.colors.you else VocaTheme.colors.text3,
                 modifier = Modifier.size(20.dp),
             )
         }
@@ -190,13 +182,13 @@ private fun NightProviderRow(
         ) {
             Text(
                 text = groupTitle,
-                style = Type.uiStrong.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
+                style = VocaTheme.type.uiStrong.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = value,
-                style = Type.mono.copy(fontSize = 12.sp, color = Palette.text3),
+                style = VocaTheme.type.mono.copy(fontSize = 12.sp, color = VocaTheme.colors.text3),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -208,16 +200,16 @@ private fun NightProviderRow(
             Box(
                 modifier = Modifier
                     .size(6.dp)
-                    .then(if (ready) Modifier.nightGlow(Palette.lime, alpha = 0.7f, radius = 6.dp) else Modifier)
+                    .then(if (ready) Modifier.elevate(VocaTheme.colors.you, alpha = 0.7f, radius = 6.dp) else Modifier)
                     .clip(CircleShape)
-                    .background(if (ready) Palette.lime else Palette.text4),
+                    .background(if (ready) VocaTheme.colors.you else VocaTheme.colors.text4),
             )
             Text(
                 text = if (ready) "已配置" else "未配置",
-                style = Type.nightLabel.copy(
+                style = VocaTheme.type.label.copy(
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
-                    color = Palette.text3,
+                    color = VocaTheme.colors.text3,
                 ),
                 maxLines = 1,
             )
@@ -339,8 +331,8 @@ private fun AsrDetailScreen(
             )
         }
 
-        Text(text = "模型", style = Type.sectionLabel)
-        NightCard(modifier = Modifier.fillMaxWidth(), padding = 6.dp) {
+        Text(text = "模型", style = VocaTheme.type.sectionLabel)
+        VocaCard(modifier = Modifier.fillMaxWidth(), padding = 6.dp) {
             SelectionListRow(
                 primary = selected.defaultModel,
                 secondary = selected.label,
@@ -489,8 +481,8 @@ private fun TextDetailScreen(
                 )
             }
         } else if (provider.models.isNotEmpty()) {
-            Text(text = "模型", style = Type.sectionLabel)
-            NightCard(modifier = Modifier.fillMaxWidth(), padding = 6.dp) {
+            Text(text = "模型", style = VocaTheme.type.sectionLabel)
+            VocaCard(modifier = Modifier.fillMaxWidth(), padding = 6.dp) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     provider.models.forEach { item ->
                         SelectionListRow(
@@ -535,6 +527,11 @@ private fun TtsDetailScreen(
     }
     val voices = remember(selected) { TtsVoiceCatalog.voices(selected) }
     val configured = settings.tts.ready(selected)
+    val context = LocalContext.current
+    val audition = remember { VoiceAuditionPlayer(context) }
+    val auditionState by audition.state.collectAsState()
+    DisposableEffect(Unit) { onDispose { audition.release() } }
+    LaunchedEffect(selected) { audition.stop() }
 
     fun persist(): Boolean {
         val next = settings.tts.apply(selected, drafts, selectedVoice)
@@ -578,16 +575,42 @@ private fun TtsDetailScreen(
             )
         }
 
-        Text(text = "音色", style = Type.sectionLabel)
-        NightCard(modifier = Modifier.fillMaxWidth(), padding = 6.dp) {
+        Text(text = "音色", style = VocaTheme.type.sectionLabel)
+        VocaCard(modifier = Modifier.fillMaxWidth(), padding = 6.dp) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 voices.forEach { voice ->
+                    val key = VoiceAuditionPlayer.keyOf(selected.key, voice.id)
+                    val active = auditionState.activeKey == key
+                    val loading = active && auditionState.loading
                     SelectionListRow(
                         primary = voice.name,
                         secondary = voice.style.ifBlank { null },
                         selected = voice.id == selectedVoice,
                         monospacePrimary = false,
                         onClick = { selectedVoice = voice.id },
+                        trailing = {
+                            VocaIconButton(
+                                icon = if (active) FluentIcons.Stop else FluentIcons.Speaker,
+                                contentDescription = if (active) "停止试听" else "试听",
+                                size = 34.dp,
+                                iconSize = 18.dp,
+                                tintOverride = when {
+                                    loading -> VocaTheme.colors.text3
+                                    active -> VocaTheme.colors.you
+                                    else -> VocaTheme.colors.text2
+                                },
+                                onClick = {
+                                    val candidate = settings.tts.apply(selected, drafts, voice.id)
+                                    val fallback = candidate.takeIf { it.ready(selected) }
+                                    audition.toggle(
+                                        vendorKey = selected.key,
+                                        voiceId = voice.id,
+                                        fallbackSettings = fallback,
+                                        onNotice = onNotice,
+                                    )
+                                },
+                            )
+                        },
                     )
                 }
             }
@@ -689,7 +712,7 @@ private fun ProviderDetailScaffold(
     onSave: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    NightAmbientCanvas {
+    AmbientBackdrop {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -697,8 +720,8 @@ private fun ProviderDetailScaffold(
                 .navigationBarsPadding()
                 .imePadding(),
         ) {
-            NightTopBar(
-                kind = NightTopBarKind.Back,
+            VocaTopBar(
+                kind = VocaTopBarKind.Back,
                 title = title,
                 onLeadingClick = onDismiss,
             )
@@ -719,20 +742,20 @@ private fun ProviderDetailScaffold(
                     .padding(horizontal = 20.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                NightButton(
+                VocaButton(
                     label = if (probing) "测试中" else "测试连接",
                     onClick = onProbe,
-                    kind = NightButtonKind.Secondary,
-                    size = NightButtonSize.L,
+                    kind = VocaButtonKind.Secondary,
+                    size = VocaButtonSize.L,
                     icon = FluentIcons.Plug,
                     enabled = !probing,
                     modifier = Modifier.weight(1f),
                 )
-                NightButton(
+                VocaButton(
                     label = "保存",
                     onClick = onSave,
-                    kind = NightButtonKind.Primary,
-                    size = NightButtonSize.L,
+                    kind = VocaButtonKind.Primary,
+                    size = VocaButtonSize.L,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -758,19 +781,19 @@ private fun ProviderChoicePill(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    NightPill(
+    VocaPill(
         label = label,
         height = 36.dp,
         horizontalPadding = 14.dp,
-        fill = if (selected) Palette.lime else Palette.s1,
-        contentColor = if (selected) Palette.bg else Palette.text2,
-        borderColor = if (selected) null else Palette.strokeSoft,
+        fill = if (selected) VocaTheme.colors.you else VocaTheme.colors.surface,
+        contentColor = if (selected) VocaTheme.colors.canvas else VocaTheme.colors.text2,
+        borderColor = if (selected) null else VocaTheme.colors.strokeSoft,
         icon = if (selected) FluentIcons.Check else null,
         iconSize = 14.dp,
-        textStyle = Type.nightLabel.copy(
+        textStyle = VocaTheme.type.label.copy(
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
-            color = if (selected) Palette.bg else Palette.text2,
+            color = if (selected) VocaTheme.colors.canvas else VocaTheme.colors.text2,
         ),
         onClick = onClick,
     )
@@ -786,7 +809,7 @@ private fun CredentialInput(
 ) {
     var focused by remember { mutableStateOf(false) }
     var revealed by remember { mutableStateOf(false) }
-    NightField(
+    VocaField(
         value = value,
         onValueChange = onValueChange,
         placeholder = label,
@@ -800,12 +823,12 @@ private fun CredentialInput(
         },
         trailing = if (secret) {
             {
-                NightIconButton(
+                VocaIconButton(
                     icon = FluentIcons.Eye,
                     contentDescription = if (revealed) "隐藏密钥" else "显示密钥",
                     size = 32.dp,
                     iconSize = 18.dp,
-                    tintOverride = if (revealed) Palette.lime else Palette.text3,
+                    tintOverride = if (revealed) VocaTheme.colors.you else VocaTheme.colors.text3,
                     onClick = { revealed = !revealed },
                 )
             }
@@ -823,14 +846,15 @@ private fun SelectionListRow(
     selected: Boolean,
     monospacePrimary: Boolean,
     onClick: () -> Unit,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = VocaTheme.shapes.control
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(56.dp)
             .clip(shape)
-            .background(if (selected) Palette.lime.copy(alpha = 0.10f) else Color.Transparent)
+            .background(if (selected) VocaTheme.colors.you.copy(alpha = 0.10f) else Color.Transparent)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -847,11 +871,11 @@ private fun SelectionListRow(
         ) {
             Text(
                 text = primary,
-                style = Type.uiStrong.copy(
-                    fontFamily = if (monospacePrimary) MonoFamily else Type.uiStrong.fontFamily,
+                style = VocaTheme.type.uiStrong.copy(
+                    fontFamily = if (monospacePrimary) MonoFamily else VocaTheme.type.uiStrong.fontFamily,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
-                    color = if (selected) Palette.lime else Palette.text1,
+                    color = if (selected) VocaTheme.colors.you else VocaTheme.colors.text1,
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -859,10 +883,10 @@ private fun SelectionListRow(
             if (!secondary.isNullOrBlank()) {
                 Text(
                     text = secondary,
-                    style = Type.nightLabel.copy(
+                    style = VocaTheme.type.label.copy(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
-                        color = Palette.text3,
+                        color = VocaTheme.colors.text3,
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -873,20 +897,21 @@ private fun SelectionListRow(
             Icon(
                 imageVector = FluentIcons.Check,
                 contentDescription = null,
-                tint = Palette.lime,
+                tint = VocaTheme.colors.you,
                 modifier = Modifier.size(18.dp),
             )
         }
+        trailing?.invoke()
     }
 }
 
 @Composable
 private fun ClearProviderButton(onClick: () -> Unit) {
-    NightButton(
+    VocaButton(
         label = "清除配置",
         onClick = onClick,
-        kind = NightButtonKind.Danger,
-        size = NightButtonSize.M,
+        kind = VocaButtonKind.Danger,
+        size = VocaButtonSize.M,
         icon = FluentIcons.Delete,
         modifier = Modifier.fillMaxWidth(),
     )

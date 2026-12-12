@@ -1,5 +1,8 @@
 package com.voca.speaker.ui.settings
 
+import com.voca.designsystem.*
+import com.voca.designsystem.icon.FluentIcons
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -10,9 +13,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -21,30 +28,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.voca.speaker.audio.VoiceAuditionPlayer
 import com.voca.speaker.data.hosted.TopupPack
 import com.voca.speaker.domain.HostedSettings
 import com.voca.speaker.domain.HostedVoiceCatalog
 import com.voca.speaker.domain.LegalContent
-import com.voca.speaker.ui.component.NightButton
-import com.voca.speaker.ui.component.NightButtonKind
-import com.voca.speaker.ui.component.NightButtonSize
-import com.voca.speaker.ui.component.NightCard
-import com.voca.speaker.ui.component.NightCheck
-import com.voca.speaker.ui.component.NightField
-import com.voca.speaker.ui.component.NightPill
-import com.voca.speaker.ui.component.NightSegmented
-import com.voca.speaker.ui.icon.FluentIcons
 import com.voca.speaker.ui.overlay.OverlayController
 import com.voca.speaker.ui.overlay.VocaModal
-import com.voca.speaker.ui.profile.formatNightCredits
-import com.voca.speaker.ui.theme.Palette
-import com.voca.speaker.ui.theme.Type
+import com.voca.speaker.ui.profile.formatCredits
 
 /** 账号与托管额度动作集合：保持 SettingsScreen 参数紧凑，不含手动刷新等冗余入口。 */
 data class HostedActions(
@@ -82,8 +80,12 @@ internal fun HostedCard(
     onNotice: ((String) -> Unit)? = null,
 ) {
     var inlineSignInOpen by rememberSaveable(hosted.signedIn) { mutableStateOf(false) }
+    val context = LocalContext.current
+    val audition = remember { VoiceAuditionPlayer(context) }
+    val auditionState by audition.state.collectAsState()
+    DisposableEffect(Unit) { onDispose { audition.release() } }
 
-    NightCard(modifier = Modifier.fillMaxWidth()) {
+    VocaCard(modifier = Modifier.fillMaxWidth()) {
         if (!hosted.signedIn) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -92,12 +94,12 @@ internal fun HostedCard(
             ) {
                 Text(
                     text = "Voca 账号",
-                    style = Type.uiStrong.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
+                    style = VocaTheme.type.uiStrong.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                NightButton(
+                VocaButton(
                     label = if (!isOnline) "离线" else "登录",
                     onClick = {
                         if (onOpenLogin != null) {
@@ -106,8 +108,8 @@ internal fun HostedCard(
                             inlineSignInOpen = !inlineSignInOpen
                         }
                     },
-                    kind = NightButtonKind.Primary,
-                    size = NightButtonSize.M,
+                    kind = VocaButtonKind.Primary,
+                    size = VocaButtonSize.M,
                     enabled = isOnline && !busy,
                 )
             }
@@ -132,7 +134,7 @@ internal fun HostedCard(
                 ) {
                     Text(
                         text = hosted.email.ifBlank { "Voca 账号" },
-                        style = Type.uiStrong.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
+                        style = VocaTheme.type.uiStrong.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
@@ -140,16 +142,16 @@ internal fun HostedCard(
                     if (!isOnline) {
                         Text(
                             text = "离线",
-                            style = Type.nightLabel.copy(color = Palette.danger),
+                            style = VocaTheme.type.label.copy(color = VocaTheme.colors.danger),
                             maxLines = 1,
                         )
                     }
                     Text(
-                        text = formatNightCredits(hosted.credits),
-                        style = Type.uiStrong.copy(
+                        text = formatCredits(hosted.credits),
+                        style = VocaTheme.type.uiStrong.copy(
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Palette.lime,
+                            color = VocaTheme.colors.you,
                         ),
                         maxLines = 1,
                         modifier = if (onOpenTopup != null) {
@@ -165,7 +167,7 @@ internal fun HostedCard(
                     )
                 }
 
-                NightSegmented(
+                VocaSegmented(
                     leftLabel = "官方托管",
                     rightLabel = "自带密钥",
                     leftSelected = hosted.enabled,
@@ -174,27 +176,72 @@ internal fun HostedCard(
                 )
 
                 if (hosted.enabled) {
+                    val activeKey = VoiceAuditionPlayer.keyOf("doubao", hosted.resolvedVoice)
+                    val playingCurrent = auditionState.activeKey == activeKey
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "音色",
-                            style = Type.sectionLabel,
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "音色",
+                                style = VocaTheme.type.sectionLabel,
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        role = Role.Button,
+                                        onClick = {
+                                            audition.toggle(
+                                                vendorKey = "doubao",
+                                                voiceId = hosted.resolvedVoice,
+                                                onNotice = { msg -> onNotice?.invoke(msg) },
+                                            )
+                                        },
+                                    ),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = if (playingCurrent) FluentIcons.Stop else FluentIcons.Speaker,
+                                    contentDescription = if (playingCurrent) "停止试听" else "试听",
+                                    tint = if (playingCurrent) VocaTheme.colors.you else VocaTheme.colors.text2,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = if (playingCurrent) "停止" else "试听",
+                                    style = VocaTheme.type.label.copy(
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (playingCurrent) VocaTheme.colors.you else VocaTheme.colors.text2,
+                                    ),
+                                )
+                            }
+                        }
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             HostedVoiceCatalog.voices.forEach { voice ->
                                 val selected = voice.id == hosted.resolvedVoice
-                                NightPill(
+                                VocaPill(
                                     label = voice.name,
                                     height = 34.dp,
                                     horizontalPadding = 12.dp,
-                                    fill = if (selected) Palette.lime else Palette.s2,
-                                    contentColor = if (selected) Palette.bg else Palette.text2,
-                                    borderColor = if (selected) null else Palette.strokeSoft,
+                                    fill = if (selected) VocaTheme.colors.you else VocaTheme.colors.surfaceRaised,
+                                    contentColor = if (selected) VocaTheme.colors.canvas else VocaTheme.colors.text2,
+                                    borderColor = if (selected) null else VocaTheme.colors.strokeSoft,
                                     icon = if (selected) FluentIcons.Check else null,
                                     iconSize = 14.dp,
-                                    onClick = { if (!busy) actions.onSelectVoice(voice.id) },
+                                    onClick = {
+                                        if (!busy) {
+                                            if (auditionState.activeKey != null) audition.stop()
+                                            actions.onSelectVoice(voice.id)
+                                        }
+                                    },
                                 )
                             }
                         }
@@ -222,7 +269,7 @@ private fun InlineHostedSignIn(
     var codeFocused by remember { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        NightField(
+        VocaField(
             value = email,
             onValueChange = { email = it },
             placeholder = "邮箱",
@@ -231,7 +278,7 @@ private fun InlineHostedSignIn(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
             modifier = Modifier.onFocusChanged { emailFocused = it.hasFocus },
         )
-        NightField(
+        VocaField(
             value = code,
             onValueChange = { code = it.filter(Char::isDigit).take(6) },
             placeholder = "验证码",
@@ -246,12 +293,12 @@ private fun InlineHostedSignIn(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            NightCheck(checked = agreed, onToggle = { agreed = !agreed })
+            VocaCheck(checked = agreed, onToggle = { agreed = !agreed })
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("同意 ", style = Type.nightBody.copy(fontSize = 13.sp, color = Palette.text3))
+                Text("同意 ", style = VocaTheme.type.body.copy(fontSize = 13.sp, color = VocaTheme.colors.text3))
                 Text(
                     text = LegalContent.UserAgreementTitle,
-                    style = Type.nightBody.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Palette.lime),
+                    style = VocaTheme.type.body.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = VocaTheme.colors.you),
                     modifier = Modifier.clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -266,10 +313,10 @@ private fun InlineHostedSignIn(
                         },
                     ),
                 )
-                Text(" 与 ", style = Type.nightBody.copy(fontSize = 13.sp, color = Palette.text3))
+                Text(" 与 ", style = VocaTheme.type.body.copy(fontSize = 13.sp, color = VocaTheme.colors.text3))
                 Text(
                     text = LegalContent.PrivacyPolicyTitle,
-                    style = Type.nightBody.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Palette.lime),
+                    style = VocaTheme.type.body.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = VocaTheme.colors.you),
                     modifier = Modifier.clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -290,23 +337,23 @@ private fun InlineHostedSignIn(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            NightButton(
+            VocaButton(
                 label = if (otpCooldownSec > 0) "${otpCooldownSec}s" else "发送验证码",
                 onClick = {
                     if (!agreed) onNotice?.invoke(ConsentRequiredNotice) else actions.onSendOtp(email)
                 },
-                kind = NightButtonKind.Secondary,
-                size = NightButtonSize.M,
+                kind = VocaButtonKind.Secondary,
+                size = VocaButtonSize.M,
                 enabled = !busy && isOnline && otpCooldownSec <= 0,
                 modifier = Modifier.weight(1f),
             )
-            NightButton(
+            VocaButton(
                 label = "登录",
                 onClick = {
                     if (!agreed) onNotice?.invoke(ConsentRequiredNotice) else actions.onVerifyOtp(email, code)
                 },
-                kind = NightButtonKind.Primary,
-                size = NightButtonSize.M,
+                kind = VocaButtonKind.Primary,
+                size = VocaButtonSize.M,
                 enabled = !busy && isOnline,
                 modifier = Modifier.weight(1f),
             )

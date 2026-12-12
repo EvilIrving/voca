@@ -1,4 +1,4 @@
-package com.voca.speaker.ui.theme
+package com.voca.designsystem
 
 import android.content.Context
 import android.provider.Settings

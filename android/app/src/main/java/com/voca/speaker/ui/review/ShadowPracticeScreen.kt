@@ -1,5 +1,8 @@
 package com.voca.speaker.ui.review
 
+import com.voca.designsystem.*
+import com.voca.designsystem.icon.FluentIcons
+
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -66,23 +69,7 @@ import com.voca.speaker.domain.PhonemeIssue
 import com.voca.speaker.domain.PronunciationReview
 import com.voca.speaker.domain.ShadowState
 import com.voca.speaker.ui.chat.formatClockShort
-import com.voca.speaker.ui.component.NightAmbientCanvas
-import com.voca.speaker.ui.component.NightButton
-import com.voca.speaker.ui.component.NightButtonKind
-import com.voca.speaker.ui.component.NightButtonSize
-import com.voca.speaker.ui.component.NightCard
-import com.voca.speaker.ui.component.NightIconButton
-import com.voca.speaker.ui.component.NightIconButtonKind
-import com.voca.speaker.ui.component.NightPill
-import com.voca.speaker.ui.component.NightTopBar
-import com.voca.speaker.ui.component.NightTopBarKind
-import com.voca.speaker.ui.component.NightWaveBars
 import com.voca.speaker.ui.component.SpeechTiming
-import com.voca.speaker.ui.component.nightGlow
-import com.voca.speaker.ui.icon.FluentIcons
-import com.voca.speaker.ui.theme.Palette
-import com.voca.speaker.ui.theme.Type
-import com.voca.speaker.ui.theme.VocaMotion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
@@ -110,18 +97,18 @@ private data class ConfettiSquare(
     val degrees: Float,
 )
 
-private val ResultDots = listOf(
-    ConfettiDot(0.17f, 0.22f, Palette.lime, 10.dp),
-    ConfettiDot(0.82f, 0.28f, Palette.pink, 12.dp),
-    ConfettiDot(0.22f, 0.78f, Palette.lavender, 8.dp),
-    ConfettiDot(0.79f, 0.78f, Palette.amber, 9.dp),
-    ConfettiDot(0.11f, 0.52f, Palette.pink, 6.dp),
-    ConfettiDot(0.89f, 0.56f, Palette.lime, 6.dp),
+private fun resultDots(colors: RoleColors) = listOf(
+    ConfettiDot(0.17f, 0.22f, colors.you, 10.dp),
+    ConfettiDot(0.82f, 0.28f, colors.pronunciation, 12.dp),
+    ConfettiDot(0.22f, 0.78f, colors.grammar, 8.dp),
+    ConfettiDot(0.79f, 0.78f, colors.warning, 9.dp),
+    ConfettiDot(0.11f, 0.52f, colors.pronunciation, 6.dp),
+    ConfettiDot(0.89f, 0.56f, colors.you, 6.dp),
 )
 
-private val ResultSquares = listOf(
-    ConfettiSquare(0.34f, 0.14f, Palette.lavender, 18.dp, 4.dp, 30f),
-    ConfettiSquare(0.70f, 0.88f, Palette.lime, 14.dp, 3.dp, -20f),
+private fun resultSquares(colors: RoleColors) = listOf(
+    ConfettiSquare(0.34f, 0.14f, colors.grammar, 18.dp, 4.dp, 30f),
+    ConfettiSquare(0.70f, 0.88f, colors.you, 14.dp, 3.dp, -20f),
 )
 
 @Composable
@@ -186,13 +173,15 @@ private fun ShadowActiveView(
         // 跟读语速略慢于合成朗读，放宽估计时长让高亮点亮更贴合真实开口节奏。
         (SpeechTiming.estimateDurationMs(total) * 1.25f).toLong().coerceAtLeast(1600L)
     }
-    val highlightedSentence = remember(displayText, cumulative, estimatedMs, elapsedMs, shadowState) {
+    val colors = VocaTheme.colors
+    val highlightedSentence = remember(displayText, cumulative, estimatedMs, elapsedMs, shadowState, colors) {
         buildProgressiveSentence(
             text = displayText,
             cumulative = cumulative,
             estimatedMs = estimatedMs,
             elapsedMs = elapsedMs,
             shadowState = shadowState,
+            colors = colors,
         )
     }
 
@@ -233,10 +222,10 @@ private fun ShadowActiveView(
         else -> 0f
     }
 
-    NightAmbientCanvas(
-        topGlowColor = Palette.lime,
+    AmbientBackdrop(
+        topGlowColor = VocaTheme.colors.you,
         topGlowAlpha = 0.20f,
-        bottomGlowColor = Palette.lime,
+        bottomGlowColor = VocaTheme.colors.you,
         bottomGlowAlpha = 0.20f,
     ) {
         Column(
@@ -245,8 +234,8 @@ private fun ShadowActiveView(
                 .statusBarsPadding()
                 .navigationBarsPadding(),
         ) {
-            NightTopBar(
-                kind = NightTopBarKind.Close,
+            VocaTopBar(
+                kind = VocaTopBarKind.Close,
                 title = "跟读",
                 onLeadingClick = onDismiss,
             )
@@ -261,7 +250,7 @@ private fun ShadowActiveView(
 
                 Text(
                     text = highlightedSentence,
-                    style = Type.nightTitle.copy(
+                    style = VocaTheme.type.title.copy(
                         fontSize = 28.sp,
                         lineHeight = 40.sp,
                         fontWeight = FontWeight.Medium,
@@ -271,10 +260,10 @@ private fun ShadowActiveView(
 
                 Spacer(Modifier.height(18.dp))
 
-                NightIconButton(
+                VocaIconButton(
                     icon = FluentIcons.Speaker,
                     contentDescription = "朗读示范",
-                    kind = NightIconButtonKind.Surface,
+                    kind = VocaIconButtonKind.Surface,
                     size = 40.dp,
                     iconSize = 20.dp,
                     onClick = { onSpeak(targetText) },
@@ -289,20 +278,20 @@ private fun ShadowActiveView(
                     if (isAssessing) {
                         Text(
                             text = "正在评测…",
-                            style = Type.uiStrong.copy(
+                            style = VocaTheme.type.uiStrong.copy(
                                 fontSize = 16.sp,
-                                color = Palette.lime,
+                                color = VocaTheme.colors.you,
                             ),
                             modifier = Modifier.alpha(assessAlpha),
                         )
                     } else {
                         Text(
                             text = formatClockShort(if (isRecording) elapsedMs else 0L),
-                            style = Type.mono.copy(
+                            style = VocaTheme.type.mono.copy(
                                 fontSize = 18.sp,
                                 lineHeight = 24.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = Palette.text2,
+                                color = VocaTheme.colors.text2,
                             ),
                         )
                     }
@@ -310,10 +299,10 @@ private fun ShadowActiveView(
 
                 Spacer(Modifier.height(16.dp))
 
-                NightWaveBars(
+                VocaWaveBars(
                     levels = waveLevels,
-                    activeColor = if (isAssessing) Palette.lime.copy(alpha = 0.55f) else Palette.lime,
-                    inactiveColor = Palette.text4,
+                    activeColor = if (isAssessing) VocaTheme.colors.you.copy(alpha = 0.55f) else VocaTheme.colors.you,
+                    inactiveColor = VocaTheme.colors.text4,
                     progressRatio = waveProgress,
                     barWidth = 4.dp,
                     barGap = 4.dp,
@@ -370,13 +359,13 @@ private fun ShadowOrb(
             modifier = Modifier
                 .offset(y = sink)
                 .size(104.dp)
-                .nightGlow(
-                    color = Palette.lime,
+                .elevate(
+                    color = VocaTheme.colors.you,
                     alpha = if (isRecording) 0.65f else 0.48f,
                     radius = 27.dp,
                 )
                 .clip(CircleShape)
-                .background(Palette.lime)
+                .background(VocaTheme.colors.you)
                 .alpha(if (isAssessing) assessAlpha else 1f)
                 .semantics {
                     contentDescription = when {
@@ -398,14 +387,14 @@ private fun ShadowOrb(
                 Box(
                     modifier = Modifier
                         .size(30.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Palette.bg),
+                        .clip(VocaTheme.shapes.sm)
+                        .background(VocaTheme.colors.canvas),
                 )
             } else {
                 Icon(
                     imageVector = FluentIcons.Mic,
                     contentDescription = null,
-                    tint = Palette.bg,
+                    tint = VocaTheme.colors.canvas,
                     modifier = Modifier.size(40.dp),
                 )
             }
@@ -421,10 +410,10 @@ private fun ShadowResultView(
     onRetry: () -> Unit,
     onSpeak: (String) -> Unit,
 ) {
-    NightAmbientCanvas(
-        topGlowColor = Palette.pink,
+    AmbientBackdrop(
+        topGlowColor = VocaTheme.colors.pronunciation,
         topGlowAlpha = 0.30f,
-        bottomGlowColor = Palette.lime,
+        bottomGlowColor = VocaTheme.colors.you,
         bottomGlowAlpha = 0.20f,
     ) {
         Column(
@@ -433,8 +422,8 @@ private fun ShadowResultView(
                 .statusBarsPadding()
                 .navigationBarsPadding(),
         ) {
-            NightTopBar(
-                kind = NightTopBarKind.Close,
+            VocaTopBar(
+                kind = VocaTopBarKind.Close,
                 title = "跟读",
                 onLeadingClick = onDismiss,
             )
@@ -454,30 +443,30 @@ private fun ShadowResultView(
                 )
 
                 if (result.accuracy != null || result.fluency != null || result.prosody != null) {
-                    NightCard(
+                    VocaCard(
                         modifier = Modifier.fillMaxWidth(),
-                        fill = Palette.s1,
+                        fill = VocaTheme.colors.surface,
                         borderColor = null,
-                        radius = 22.dp,
+                        shape = VocaTheme.shapes.bubble,
                         padding = 16.dp,
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             result.accuracy?.let { value ->
-                                NightMetricBar(
+                                MetricBar(
                                     label = "准确",
                                     value = value,
                                     delta = baseline?.accuracy?.let { value - it },
                                 )
                             }
                             result.fluency?.let { value ->
-                                NightMetricBar(
+                                MetricBar(
                                     label = "流利",
                                     value = value,
                                     delta = baseline?.fluency?.let { value - it },
                                 )
                             }
                             result.prosody?.let { value ->
-                                NightMetricBar(
+                                MetricBar(
                                     label = "韵律",
                                     value = value,
                                     delta = baseline?.prosody?.let { value - it },
@@ -494,20 +483,20 @@ private fun ShadowResultView(
                         onSpeak = { onSpeak(firstIssue.word) },
                     )
                 } else if (result.note.isNotBlank()) {
-                    NightCard(
+                    VocaCard(
                         modifier = Modifier.fillMaxWidth(),
-                        fill = Palette.s1,
+                        fill = VocaTheme.colors.surface,
                         borderColor = null,
-                        radius = 20.dp,
+                        shape = VocaTheme.shapes.control,
                         padding = 14.dp,
                     ) {
                         Text(
                             text = result.note,
-                            style = Type.nightBody.copy(
+                            style = VocaTheme.type.body.copy(
                                 fontSize = 13.sp,
                                 lineHeight = 19.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = Palette.text2,
+                                color = VocaTheme.colors.text2,
                             ),
                         )
                     }
@@ -522,19 +511,19 @@ private fun ShadowResultView(
                     .padding(horizontal = 20.dp, vertical = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                NightButton(
+                VocaButton(
                     label = "再来一次",
                     onClick = onRetry,
-                    kind = NightButtonKind.Secondary,
-                    size = NightButtonSize.L,
+                    kind = VocaButtonKind.Secondary,
+                    size = VocaButtonSize.L,
                     icon = FluentIcons.Retry,
                     modifier = Modifier.weight(1f),
                 )
-                NightButton(
+                VocaButton(
                     label = "完成",
                     onClick = onDismiss,
-                    kind = NightButtonKind.Primary,
-                    size = NightButtonSize.L,
+                    kind = VocaButtonKind.Primary,
+                    size = VocaButtonSize.L,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -604,12 +593,12 @@ private fun ShadowResultHero(
             ) {
                 Text(
                     text = scoreAnim.value.roundToInt().toString(),
-                    style = Type.nightMetric.copy(
+                    style = VocaTheme.type.metric.copy(
                         fontSize = 116.sp,
                         lineHeight = 120.sp,
                         letterSpacing = (-4).sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = Palette.pink,
+                        color = VocaTheme.colors.pronunciation,
                     ),
                     modifier = Modifier.graphicsLayer {
                         scaleX = scoreScale.value
@@ -625,42 +614,42 @@ private fun ShadowResultHero(
                             alpha = deltaScale.value.coerceIn(0f, 1f)
                         }
                     when {
-                        delta > 0 -> NightPill(
+                        delta > 0 -> VocaPill(
                             label = "+$delta",
                             height = 34.dp,
                             horizontalPadding = 12.dp,
-                            fill = Palette.lime,
-                            contentColor = Palette.bg,
+                            fill = VocaTheme.colors.you,
+                            contentColor = VocaTheme.colors.canvas,
                             icon = FluentIcons.Up,
-                            iconTint = Palette.bg,
+                            iconTint = VocaTheme.colors.canvas,
                             iconSize = 16.dp,
-                            textStyle = Type.uiStrong.copy(
+                            textStyle = VocaTheme.type.uiStrong.copy(
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
                             ),
                             modifier = pillModifier,
                         )
 
-                        delta < 0 -> NightPill(
+                        delta < 0 -> VocaPill(
                             label = "$delta",
                             height = 30.dp,
                             horizontalPadding = 12.dp,
-                            fill = Palette.dangerTint,
-                            contentColor = Palette.danger,
-                            textStyle = Type.uiStrong.copy(
+                            fill = VocaTheme.colors.dangerTint,
+                            contentColor = VocaTheme.colors.danger,
+                            textStyle = VocaTheme.type.uiStrong.copy(
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
                             ),
                             modifier = pillModifier,
                         )
 
-                        else -> NightPill(
+                        else -> VocaPill(
                             label = "持平",
                             height = 30.dp,
                             horizontalPadding = 12.dp,
-                            fill = Palette.s2,
-                            contentColor = Palette.text2,
-                            textStyle = Type.nightLabel.copy(
+                            fill = VocaTheme.colors.surfaceRaised,
+                            contentColor = VocaTheme.colors.text2,
+                            textStyle = VocaTheme.type.label.copy(
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                             ),
@@ -671,10 +660,10 @@ private fun ShadowResultHero(
             }
             Text(
                 text = "发音",
-                style = Type.uiStrong.copy(
+                style = VocaTheme.type.uiStrong.copy(
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = Palette.text3,
+                    color = VocaTheme.colors.text3,
                 ),
             )
         }
@@ -686,13 +675,16 @@ private fun ConfettiCanvas(
     progress: Float,
     modifier: Modifier = Modifier,
 ) {
+    val colors = VocaTheme.colors
+    val dots = remember(colors) { resultDots(colors) }
+    val squares = remember(colors) { resultSquares(colors) }
     Canvas(modifier = modifier) {
         if (progress <= 0f) return@Canvas
         val origin = Offset(size.width * 0.5f, size.height * 0.45f)
         val alpha = (progress * 1.4f).coerceIn(0f, 1f)
         val scale = 0.35f + 0.65f * progress
 
-        ResultDots.forEach { dot ->
+        dots.forEach { dot ->
             val target = Offset(size.width * dot.nx, size.height * dot.ny)
             val center = Offset(
                 x = origin.x + (target.x - origin.x) * progress,
@@ -719,7 +711,7 @@ private fun ConfettiCanvas(
             )
         }
 
-        ResultSquares.forEach { sq ->
+        squares.forEach { sq ->
             val target = Offset(size.width * sq.nx, size.height * sq.ny)
             val center = Offset(
                 x = origin.x + (target.x - origin.x) * progress,
@@ -747,8 +739,8 @@ private fun ShadowPhonemeTipCard(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = Palette.s1,
-        shape = RoundedCornerShape(20.dp),
+        color = VocaTheme.colors.surface,
+        shape = VocaTheme.shapes.control,
     ) {
         Row(
             modifier = Modifier
@@ -760,26 +752,26 @@ private fun ShadowPhonemeTipCard(
             if (issue.phonetic.isNotBlank()) {
                 Text(
                     text = issue.phonetic,
-                    style = Type.nightIpa.copy(fontSize = 18.sp, color = Palette.pink),
+                    style = VocaTheme.type.ipa.copy(fontSize = 18.sp, color = VocaTheme.colors.pronunciation),
                 )
             }
             Text(
                 text = issue.note,
-                style = Type.nightBody.copy(
+                style = VocaTheme.type.body.copy(
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
                     fontWeight = FontWeight.Medium,
-                    color = Palette.text2,
+                    color = VocaTheme.colors.text2,
                 ),
                 modifier = Modifier.weight(1f),
             )
-            NightIconButton(
+            VocaIconButton(
                 icon = FluentIcons.Speaker,
                 contentDescription = "朗读 ${issue.word}",
                 size = 32.dp,
                 iconSize = 16.dp,
-                fillOverride = Palette.pink.copy(alpha = 0.18f),
-                tintOverride = Palette.pink,
+                fillOverride = VocaTheme.colors.pronunciation.copy(alpha = 0.18f),
+                tintOverride = VocaTheme.colors.pronunciation,
                 onClick = onSpeak,
             )
         }
@@ -792,11 +784,12 @@ private fun buildProgressiveSentence(
     estimatedMs: Long,
     elapsedMs: Long,
     shadowState: ShadowState,
+    colors: RoleColors,
 ): AnnotatedString {
     if (text.isEmpty()) return AnnotatedString("")
     if (shadowState !is ShadowState.Recording) {
         return buildAnnotatedString {
-            withStyle(SpanStyle(color = Palette.text1)) { append(text) }
+            withStyle(SpanStyle(color = colors.text1)) { append(text) }
         }
     }
     val cursor = SpeechTiming.cursorFor(
@@ -816,10 +809,10 @@ private fun buildProgressiveSentence(
             }
             val token = text.substring(idx, end)
             val color = when {
-                isSpace -> if (cursor >= end) Palette.text1 else Palette.text4
-                cursor >= end -> Palette.text1
-                cursor >= idx -> Palette.lime
-                else -> Palette.text4
+                isSpace -> if (cursor >= end) colors.text1 else colors.text4
+                cursor >= end -> colors.text1
+                cursor >= idx -> colors.you
+                else -> colors.text4
             }
             withStyle(SpanStyle(color = color)) { append(token) }
             idx = end

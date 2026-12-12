@@ -144,6 +144,7 @@ class SettingsStore internal constructor(
             hosted = readHosted(prefs, BuildConfig.VOCA_HOSTED_URL),
             // 既有安装缺少该键时默认视为已完成引导，升级用户不被拉回首启页。
             onboardingCompleted = prefs.getBoolean(KEY_ONBOARDING_COMPLETED, true),
+            skin = prefs.getString(KEY_SKIN, "night").orEmpty().ifBlank { "night" },
         )
         val merged = if (BuildConfig.DEBUG) mergeDevDefaults(loaded) else settleProviders(loaded)
         if (merged != loaded ||
@@ -313,6 +314,7 @@ class SettingsStore internal constructor(
             .putString(KEY_PROMPT, settings.prompt)
             .putHosted(settings.hosted)
             .putBoolean(KEY_ONBOARDING_COMPLETED, settings.onboardingCompleted)
+            .putString(KEY_SKIN, settings.skin)
             .apply()
     }
 
@@ -328,6 +330,7 @@ class SettingsStore internal constructor(
     private companion object {
         const val KEY_SEEDED = "seeded"
         const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
+        const val KEY_SKIN = "skin"
 
         val AsrDefaultOrder = listOf(AsrVendor.Qwen, AsrVendor.Doubao, AsrVendor.Tencent, AsrVendor.Gemini, AsrVendor.OpenAi)
         val TtsDefaultOrder = listOf(TtsVendor.Qwen, TtsVendor.Doubao, TtsVendor.Tencent, TtsVendor.Gemini, TtsVendor.OpenAi, TtsVendor.Azure)

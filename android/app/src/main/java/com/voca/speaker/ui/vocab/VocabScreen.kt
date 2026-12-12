@@ -1,5 +1,8 @@
 package com.voca.speaker.ui.vocab
 
+import com.voca.designsystem.*
+import com.voca.designsystem.icon.FluentIcons
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
@@ -71,19 +74,6 @@ import com.voca.speaker.data.startOfLocalDay
 import com.voca.speaker.domain.VocabCard
 import com.voca.speaker.domain.VocabFilter
 import com.voca.speaker.domain.vocabPage
-import com.voca.speaker.ui.component.NightAmbientCanvas
-import com.voca.speaker.ui.component.NightField
-import com.voca.speaker.ui.component.NightIconButton
-import com.voca.speaker.ui.component.NightMasteryBars
-import com.voca.speaker.ui.component.NightPill
-import com.voca.speaker.ui.component.NightTopBar
-import com.voca.speaker.ui.component.NightTopBarKind
-import com.voca.speaker.ui.icon.FluentIcons
-import com.voca.speaker.ui.theme.Palette
-import com.voca.speaker.ui.theme.Radius
-import com.voca.speaker.ui.theme.Spacing
-import com.voca.speaker.ui.theme.Type
-import com.voca.speaker.ui.theme.VocaMotion
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -150,7 +140,7 @@ fun VocabScreen(
         )
     }
 
-    NightAmbientCanvas {
+    AmbientBackdrop {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -158,8 +148,8 @@ fun VocabScreen(
                 .navigationBarsPadding()
                 .imePadding(),
         ) {
-            NightTopBar(
-                kind = NightTopBarKind.Back,
+            VocaTopBar(
+                kind = VocaTopBarKind.Back,
                 title = "语块",
                 onLeadingClick = onDismiss,
                 trailingIcon = FluentIcons.Search,
@@ -179,7 +169,7 @@ fun VocabScreen(
                 enter = expandVertically(VocaMotion.popupSizeSpec) + fadeIn(VocaMotion.popupProgressSpec),
                 exit = shrinkVertically(VocaMotion.popupSizeSpec) + fadeOut(VocaMotion.popupProgressSpec),
             ) {
-                NightField(
+                VocaField(
                     value = query,
                     onValueChange = { query = it },
                     placeholder = "搜索词或音标",
@@ -187,12 +177,12 @@ fun VocabScreen(
                     singleLine = true,
                     trailing = if (query.isNotEmpty()) {
                         {
-                            NightIconButton(
+                            VocaIconButton(
                                 icon = FluentIcons.Dismiss,
                                 contentDescription = "清空搜索",
                                 size = 32.dp,
                                 iconSize = 16.dp,
-                                tintOverride = Palette.text3,
+                                tintOverride = VocaTheme.colors.text3,
                                 onClick = { query = "" },
                             )
                         }
@@ -200,8 +190,8 @@ fun VocabScreen(
                         null
                     },
                     modifier = Modifier.padding(
-                        start = Spacing.screen,
-                        end = Spacing.screen,
+                        start = VocaTheme.space.edge,
+                        end = VocaTheme.space.edge,
                         top = 6.dp,
                         bottom = 6.dp,
                     ),
@@ -213,24 +203,24 @@ fun VocabScreen(
                 BlindTestHeroBanner(
                     dueCount = page.counts.due,
                     onStartBlindTest = onStartBlindTest,
-                    modifier = Modifier.padding(horizontal = Spacing.screen),
+                    modifier = Modifier.padding(horizontal = VocaTheme.space.edge),
                 )
             }
 
             Spacer(Modifier.height(12.dp))
             Row(
-                modifier = Modifier.padding(horizontal = Spacing.screen),
+                modifier = Modifier.padding(horizontal = VocaTheme.space.edge),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 FilterOrder.forEach { option ->
                     val selected = filter == option
-                    NightPill(
+                    VocaPill(
                         label = "${option.label} ${page.counts[option]}",
-                        fill = if (selected) Palette.text1 else Palette.s1,
-                        contentColor = if (selected) Palette.bg else Palette.text2,
+                        fill = if (selected) VocaTheme.colors.text1 else VocaTheme.colors.surface,
+                        contentColor = if (selected) VocaTheme.colors.canvas else VocaTheme.colors.text2,
                         height = 34.dp,
                         horizontalPadding = 14.dp,
-                        textStyle = Type.nightLabel.copy(
+                        textStyle = VocaTheme.type.label.copy(
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                         ),
@@ -242,10 +232,10 @@ fun VocabScreen(
             LazyColumn(
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(
-                    start = Spacing.screen,
-                    end = Spacing.screen,
+                    start = VocaTheme.space.edge,
+                    end = VocaTheme.space.edge,
                     top = 12.dp,
-                    bottom = Spacing.screen,
+                    bottom = VocaTheme.space.edge,
                 ),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -253,14 +243,14 @@ fun VocabScreen(
                     item(key = "empty", contentType = "empty") {
                         Text(
                             text = emptyHint(query, filter),
-                            style = Type.nightBody.copy(color = Palette.text3),
-                            modifier = Modifier.padding(top = Spacing.screen),
+                            style = VocaTheme.type.body.copy(color = VocaTheme.colors.text3),
+                            modifier = Modifier.padding(top = VocaTheme.space.edge),
                         )
                     }
                 }
                 page.sections.forEach { section ->
                     item(key = "label-${section.bucket.name}", contentType = "label") {
-                        Text(section.bucket.label, style = Type.sectionLabel)
+                        Text(section.bucket.label, style = VocaTheme.type.sectionLabel)
                     }
                     items(
                         items = section.cards,
@@ -292,7 +282,8 @@ internal fun emptyHint(query: String, filter: VocabFilter): String = when {
 }
 
 /** 例句中把目标语块标为青柠高亮，不区分大小写。 */
-internal fun nightHighlighted(
+@Composable
+internal fun vocaHighlighted(
     text: String,
     highlight: String,
     weight: FontWeight = FontWeight.Medium,
@@ -304,7 +295,7 @@ internal fun nightHighlighted(
         return@buildAnnotatedString
     }
     append(text.substring(0, start))
-    withStyle(SpanStyle(color = Palette.lime, fontWeight = weight)) {
+    withStyle(SpanStyle(color = VocaTheme.colors.you, fontWeight = weight)) {
         append(text.substring(start, start + needle.length))
     }
     append(text.substring(start + needle.length))
@@ -316,14 +307,14 @@ private fun BlindTestHeroBanner(
     onStartBlindTest: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(Radius.card)
+    val shape = VocaTheme.shapes.card
     val title = if (dueCount > 0) "待复习 $dueCount" else "语块盲测"
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(Palette.pink.copy(alpha = 0.10f))
-            .border(1.dp, Palette.pink.copy(alpha = 0.35f), shape)
+            .background(VocaTheme.colors.pronunciation.copy(alpha = 0.10f))
+            .border(1.dp, VocaTheme.colors.pronunciation.copy(alpha = 0.35f), shape)
             .padding(start = 18.dp, top = 14.dp, end = 14.dp, bottom = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -331,16 +322,16 @@ private fun BlindTestHeroBanner(
         Icon(
             imageVector = FluentIcons.Flash,
             contentDescription = null,
-            tint = Palette.pink,
+            tint = VocaTheme.colors.pronunciation,
             modifier = Modifier.size(22.dp),
         )
         Text(
             text = title,
-            style = Type.uiStrong.copy(
+            style = VocaTheme.type.uiStrong.copy(
                 fontSize = 16.sp,
                 lineHeight = 20.sp,
                 fontWeight = FontWeight.Bold,
-                color = Palette.text1,
+                color = VocaTheme.colors.text1,
             ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -363,19 +354,19 @@ private fun PinkMediumButton(
         label = "pinkBtnSink",
     )
     val fill = if (pressed) {
-        Palette.pink.copy(
-            red = Palette.pink.red * 0.92f,
-            green = Palette.pink.green * 0.92f,
-            blue = Palette.pink.blue * 0.92f,
+        VocaTheme.colors.pronunciation.copy(
+            red = VocaTheme.colors.pronunciation.red * 0.92f,
+            green = VocaTheme.colors.pronunciation.green * 0.92f,
+            blue = VocaTheme.colors.pronunciation.blue * 0.92f,
         )
     } else {
-        Palette.pink
+        VocaTheme.colors.pronunciation
     }
     Box(
         modifier = Modifier
             .offset(y = sink)
             .height(40.dp)
-            .clip(RoundedCornerShape(Radius.pill))
+            .clip(VocaTheme.shapes.pill)
             .background(fill)
             .clickable(
                 interactionSource = interaction,
@@ -388,10 +379,10 @@ private fun PinkMediumButton(
     ) {
         Text(
             text = label,
-            style = Type.uiStrong.copy(
+            style = VocaTheme.type.uiStrong.copy(
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
-                color = Palette.bg,
+                color = VocaTheme.colors.canvas,
             ),
             maxLines = 1,
         )
@@ -426,7 +417,7 @@ private fun SwipeableChunkCard(
         }
     }
 
-    val shape = RoundedCornerShape(Radius.vocabCard)
+    val shape = VocaTheme.shapes.card
 
     Box(
         modifier = Modifier
@@ -516,7 +507,7 @@ private fun SwipeableChunkCard(
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .background(Palette.danger),
+                .background(VocaTheme.colors.danger),
             contentAlignment = Alignment.CenterEnd,
         ) {
             Column(
@@ -535,15 +526,15 @@ private fun SwipeableChunkCard(
                 Icon(
                     imageVector = FluentIcons.Delete,
                     contentDescription = "删除",
-                    tint = Palette.bg,
+                    tint = VocaTheme.colors.canvas,
                     modifier = Modifier.size(22.dp),
                 )
                 Text(
                     text = "删除",
-                    style = Type.nightLabel.copy(
+                    style = VocaTheme.type.label.copy(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = Palette.bg,
+                        color = VocaTheme.colors.canvas,
                     ),
                 )
             }
@@ -556,9 +547,9 @@ private fun SwipeableChunkCard(
         }
 
         Surface(
-            color = Palette.s1,
+            color = VocaTheme.colors.surface,
             shape = shape,
-            border = BorderStroke(1.dp, Palette.strokeSubtle),
+            border = BorderStroke(1.dp, VocaTheme.colors.strokeSubtle),
             modifier = Modifier
                 .fillMaxWidth()
                 .offset { IntOffset(displayOffset.roundToInt(), 0) }
@@ -595,11 +586,11 @@ private fun ChunkCardContent(
             ) {
                 Text(
                     text = card.word,
-                    style = Type.nightHeading.copy(
+                    style = VocaTheme.type.heading.copy(
                         fontSize = 20.sp,
                         lineHeight = 26.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = Palette.text1,
+                        color = VocaTheme.colors.text1,
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -607,11 +598,11 @@ private fun ChunkCardContent(
                 if (card.phonetic.isNotBlank()) {
                     Text(
                         text = card.phonetic,
-                        style = Type.nightIpa.copy(
+                        style = VocaTheme.type.ipa.copy(
                             fontSize = 12.sp,
                             lineHeight = 16.sp,
                             fontWeight = FontWeight.Normal,
-                            color = Palette.text3,
+                            color = VocaTheme.colors.text3,
                         ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -619,24 +610,24 @@ private fun ChunkCardContent(
                     )
                 }
             }
-            NightIconButton(
+            VocaIconButton(
                 icon = FluentIcons.Speaker,
                 contentDescription = "朗读",
                 size = 32.dp,
                 iconSize = 16.dp,
-                fillOverride = Palette.s3,
-                tintOverride = Palette.text2,
+                fillOverride = VocaTheme.colors.surfaceElevated,
+                tintOverride = VocaTheme.colors.text2,
                 onClick = { onSpeak(card) },
             )
         }
         if (card.meaning.isNotBlank()) {
             Text(
                 text = card.meaning,
-                style = Type.nightBody.copy(
+                style = VocaTheme.type.body.copy(
                     fontSize = 13.5.sp,
                     lineHeight = 20.sp,
                     fontWeight = FontWeight.Normal,
-                    color = Palette.text2,
+                    color = VocaTheme.colors.text2,
                 ),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -644,21 +635,21 @@ private fun ChunkCardContent(
         }
         if (card.example.isNotBlank()) {
             Text(
-                text = nightHighlighted(
+                text = vocaHighlighted(
                     text = card.example,
                     highlight = card.highlight.ifBlank { card.word },
                     weight = FontWeight.Medium,
                 ),
-                style = Type.nightBody.copy(
+                style = VocaTheme.type.body.copy(
                     fontSize = 14.sp,
                     lineHeight = 21.sp,
-                    color = Palette.text3,
+                    color = VocaTheme.colors.text3,
                 ),
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
         }
         Spacer(Modifier.height(2.dp))
-        NightMasteryBars(mastery = card.mastery)
+        VocaMasteryBars(lit = card.mastery.ordinal + 1)
     }
 }

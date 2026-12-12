@@ -1,5 +1,7 @@
 package com.voca.speaker
 
+import com.voca.designsystem.*
+
 import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
@@ -16,7 +18,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.voca.speaker.data.DiagLog
 import com.voca.speaker.data.Telemetry
 import com.voca.speaker.ui.VocaRoot
-import com.voca.speaker.ui.theme.VocaTheme
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.flow.MutableStateFlow

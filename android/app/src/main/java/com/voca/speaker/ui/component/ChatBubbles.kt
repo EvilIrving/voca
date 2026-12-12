@@ -1,5 +1,8 @@
 package com.voca.speaker.ui.component
 
+import com.voca.designsystem.*
+import com.voca.designsystem.icon.FluentIcons
+
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -71,11 +74,6 @@ import com.voca.speaker.domain.AnalysisStatus
 import com.voca.speaker.domain.DiffMark
 import com.voca.speaker.domain.Turn
 import com.voca.speaker.domain.diffSentence
-import com.voca.speaker.ui.icon.FluentIcons
-import com.voca.speaker.ui.theme.Palette
-import com.voca.speaker.ui.theme.Radius
-import com.voca.speaker.ui.theme.Spacing
-import com.voca.speaker.ui.theme.Type
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlin.math.floor
@@ -98,20 +96,6 @@ private const val MaxIlluminatedWordLen = 18
 /** GestureGuide 的 DEFAULT 弹簧：k=290、b=24，换成 Compose 的刚度与阻尼比。 */
 private const val BubbleSpringStiffness = 290f
 private const val BubbleSpringRatio = 0.705f
-
-private val CoachBubbleShape = RoundedCornerShape(
-    topStart = Radius.bubble,
-    topEnd = Radius.bubble,
-    bottomEnd = Radius.bubble,
-    bottomStart = Radius.bubbleTail,
-)
-
-private val UserBubbleShape = RoundedCornerShape(
-    topStart = Radius.bubble,
-    topEnd = Radius.bubble,
-    bottomEnd = Radius.bubbleTail,
-    bottomStart = Radius.bubble,
-)
 
 /**
  * 气泡正文。文字以固定速率柔和放出，只占已经出来的那几行，未出现的字不占位置；
@@ -226,10 +210,11 @@ fun StreamingProse(
             }
             val heightDp = with(density) { shownBottomPx.toDp() }
             val stillRevealing = shown < activeText.length
+            val colors = VocaTheme.colors
             val paintLayout = if (lit) {
-                remember(activeText, light, style, maxWidthPx) {
+                remember(activeText, light, style, maxWidthPx, colors) {
                     textMeasurer.measure(
-                        text = litProse(activeText, light),
+                        text = litProse(activeText, light, colors),
                         style = style,
                         constraints = Constraints(maxWidth = maxWidthPx),
                     )
@@ -290,20 +275,24 @@ fun StreamingProse(
  * 夜光朗读点亮：读过的词停在亮白 text1，当前词以青柠高亮加下划线，未读到的词呈弱灰 text4。
  * 遇到超长无空格串时退回单字游标，避免整段误亮。
  */
-internal fun litProse(text: String, head: Float): AnnotatedString {
+internal fun litProse(
+    text: String,
+    head: Float,
+    colors: RoleColors = SkinRegistry.default.colors,
+): AnnotatedString {
     if (text.isEmpty()) return AnnotatedString("")
     val idx = head.toInt().coerceIn(0, text.lastIndex)
     val (wordStart, wordEnd) = currentWordRange(text, idx)
     return buildAnnotatedString {
         if (wordStart > 0) {
-            withStyle(SpanStyle(color = Palette.text1)) {
+            withStyle(SpanStyle(color = colors.text1)) {
                 append(text.substring(0, wordStart))
             }
         }
         if (wordEnd > wordStart) {
             withStyle(
                 SpanStyle(
-                    color = Palette.lime,
+                    color = colors.you,
                     fontWeight = FontWeight.SemiBold,
                     textDecoration = TextDecoration.Underline,
                 ),
@@ -312,7 +301,7 @@ internal fun litProse(text: String, head: Float): AnnotatedString {
             }
         }
         if (wordEnd < text.length) {
-            withStyle(SpanStyle(color = Palette.text4)) {
+            withStyle(SpanStyle(color = colors.text4)) {
                 append(text.substring(wordEnd))
             }
         }
@@ -369,10 +358,13 @@ internal class RevealClock(private val charsPerSecond: Float = RevealCharsPerSec
 }
 
 /** 已经放出来的那截加一道尾巴：末几个字从四成淡上来，最后一个字就是实色。 */
-internal fun fadingTail(text: String, shown: Int): AnnotatedString {
+internal fun fadingTail(
+    text: String,
+    shown: Int,
+    base: Color = SkinRegistry.default.colors.text1,
+): AnnotatedString {
     val tailStart = (shown - StreamFadeChars).coerceAtLeast(0)
     val span = (shown - tailStart).coerceAtLeast(1)
-    val base = Palette.ink
     return buildAnnotatedString {
         append(text.substring(0, tailStart))
         for (index in tailStart until shown) {
@@ -424,18 +416,18 @@ fun EchoTurn(
                 .widthIn(max = BubbleWidth)
                 .then(
                     if (live) {
-                        Modifier.nightGlow(Palette.violet, alpha = liveGlowAlpha, radius = 24.dp)
+                        Modifier.elevate(VocaTheme.colors.coachAccent, alpha = liveGlowAlpha, radius = 24.dp)
                     } else {
                         Modifier
                     },
                 ),
-            shape = CoachBubbleShape,
-            color = Palette.s1,
-            border = if (live) BorderStroke(1.5.dp, Palette.violet.copy(alpha = 0.7f)) else null,
+            shape = VocaTheme.shapes.bubbleCoach,
+            color = VocaTheme.colors.surface,
+            border = if (live) BorderStroke(1.5.dp, VocaTheme.colors.coachAccent.copy(alpha = 0.7f)) else null,
         ) {
             StreamingProse(
                 text = turn.text,
-                style = Type.nightChat,
+                style = VocaTheme.type.chat,
                 // 高度按弹簧追：换行那 23 的高度差不再硬跳，底边钉在动作条上方，上沿连续抬。
                 modifier = Modifier
                     .padding(horizontal = 16.dp, vertical = 12.dp)
@@ -452,19 +444,19 @@ fun EchoTurn(
             )
         }
         if (expanded && translation != null) {
-            Spacer(Modifier.height(Spacing.iconText))
+            Spacer(Modifier.height(VocaTheme.space.inline))
             Surface(
-                color = Palette.s2,
-                shape = RoundedCornerShape(Radius.chip),
-                border = BorderStroke(1.dp, Palette.strokeSubtle),
+                color = VocaTheme.colors.surfaceRaised,
+                shape = VocaTheme.shapes.chip,
+                border = BorderStroke(1.dp, VocaTheme.colors.strokeSubtle),
                 modifier = Modifier.widthIn(max = BubbleWidth),
             ) {
                 Text(
                     translation,
-                    style = Type.nightChatCn.copy(
+                    style = VocaTheme.type.chatCn.copy(
                         fontSize = 14.sp,
                         lineHeight = 22.sp,
-                        color = Palette.text2,
+                        color = VocaTheme.colors.text2,
                     ),
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                 )
@@ -488,10 +480,10 @@ fun CoachTypingBubble(modifier: Modifier = Modifier) {
     )
     Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
         Surface(
-            modifier = Modifier.nightGlow(Palette.violet, alpha = 0.35f, radius = 24.dp),
-            shape = CoachBubbleShape,
-            color = Palette.s1,
-            border = BorderStroke(1.dp, Palette.violet.copy(alpha = 0.6f)),
+            modifier = Modifier.elevate(VocaTheme.colors.coachAccent, alpha = 0.35f, radius = 24.dp),
+            shape = VocaTheme.shapes.bubbleCoach,
+            color = VocaTheme.colors.surface,
+            border = BorderStroke(1.dp, VocaTheme.colors.coachAccent.copy(alpha = 0.6f)),
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
@@ -506,7 +498,7 @@ fun CoachTypingBubble(modifier: Modifier = Modifier) {
                         modifier = Modifier
                             .size(9.dp)
                             .clip(CircleShape)
-                            .background(Palette.lavender.copy(alpha = dotAlpha)),
+                            .background(VocaTheme.colors.grammar.copy(alpha = dotAlpha)),
                     )
                 }
             }
@@ -529,8 +521,8 @@ fun YouPendingBubble(modifier: Modifier = Modifier) {
     )
     Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
         Surface(
-            shape = UserBubbleShape,
-            color = Palette.lime.copy(alpha = 0.18f),
+            shape = VocaTheme.shapes.bubbleYou,
+            color = VocaTheme.colors.you.copy(alpha = 0.18f),
         ) {
             Column(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -539,14 +531,14 @@ fun YouPendingBubble(modifier: Modifier = Modifier) {
                 Box(
                     modifier = Modifier
                         .size(width = 200.dp, height = 10.dp)
-                        .clip(RoundedCornerShape(5.dp))
-                        .background(Palette.lime.copy(alpha = 0.6f * pulse)),
+                        .clip(VocaTheme.shapes.xs)
+                        .background(VocaTheme.colors.you.copy(alpha = 0.6f * pulse)),
                 )
                 Box(
                     modifier = Modifier
                         .size(width = 130.dp, height = 10.dp)
-                        .clip(RoundedCornerShape(5.dp))
-                        .background(Palette.lime.copy(alpha = 0.35f * pulse)),
+                        .clip(VocaTheme.shapes.xs)
+                        .background(VocaTheme.colors.you.copy(alpha = 0.35f * pulse)),
                 )
             }
         }
@@ -557,19 +549,19 @@ fun YouPendingBubble(modifier: Modifier = Modifier) {
 enum class ScoreChipKind { Sound, Grammar, Retry, Chunk }
 
 @Composable
-fun NightScoreChip(
+fun VocaScoreChip(
     kind: ScoreChipKind,
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val (fill, contentColor, icon) = when (kind) {
-        ScoreChipKind.Sound -> Triple(Palette.pink, Palette.bg, FluentIcons.Sparkle)
-        ScoreChipKind.Grammar -> Triple(Palette.lavender.copy(alpha = 0.16f), Palette.lavender, null)
-        ScoreChipKind.Retry -> Triple(Palette.danger.copy(alpha = 0.16f), Palette.danger, FluentIcons.Retry)
-        ScoreChipKind.Chunk -> Triple(Palette.lime.copy(alpha = 0.12f), Palette.lime, FluentIcons.Add)
+        ScoreChipKind.Sound -> Triple(VocaTheme.colors.pronunciation, VocaTheme.colors.canvas, FluentIcons.Sparkle)
+        ScoreChipKind.Grammar -> Triple(VocaTheme.colors.grammar.copy(alpha = 0.16f), VocaTheme.colors.grammar, null)
+        ScoreChipKind.Retry -> Triple(VocaTheme.colors.danger.copy(alpha = 0.16f), VocaTheme.colors.danger, FluentIcons.Retry)
+        ScoreChipKind.Chunk -> Triple(VocaTheme.colors.you.copy(alpha = 0.12f), VocaTheme.colors.you, FluentIcons.Add)
     }
-    NightPill(
+    VocaPill(
         label = label,
         fill = fill,
         contentColor = contentColor,
@@ -578,7 +570,7 @@ fun NightScoreChip(
         icon = icon,
         iconTint = contentColor,
         iconSize = 13.dp,
-        textStyle = Type.nightLabel.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+        textStyle = VocaTheme.type.label.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
         onClick = onClick,
         modifier = modifier,
     )
@@ -609,17 +601,17 @@ fun UserBubble(
         horizontalAlignment = Alignment.End,
     ) {
         Surface(
-            color = Palette.lime,
-            shape = UserBubbleShape,
+            color = VocaTheme.colors.you,
+            shape = VocaTheme.shapes.bubbleYou,
             modifier = Modifier.widthIn(max = 268.dp),
         ) {
             Text(
                 text = turn.text,
-                style = Type.nightChat.copy(
+                style = VocaTheme.type.chat.copy(
                     lineHeight = 24.sp,
                     letterSpacing = 0.sp,
                     fontWeight = FontWeight.Medium,
-                    color = Palette.bg,
+                    color = VocaTheme.colors.canvas,
                 ),
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             )
@@ -633,7 +625,7 @@ fun UserBubble(
             ) {
                 if (review != null) {
                     review.pronunciation?.let { pron ->
-                        NightScoreChip(
+                        VocaScoreChip(
                             kind = ScoreChipKind.Sound,
                             label = "发音 ${pron.score}",
                             onClick = onOpenReview,
@@ -645,13 +637,13 @@ fun UserBubble(
                         review.grammar.score >= 90 -> "语法 ✓"
                         else -> "语法 ${review.grammar.score}"
                     }
-                    NightScoreChip(
+                    VocaScoreChip(
                         kind = ScoreChipKind.Grammar,
                         label = grammarLabel,
                         onClick = onOpenReview,
                     )
                 } else if (analysisFailed) {
-                    NightScoreChip(
+                    VocaScoreChip(
                         kind = ScoreChipKind.Retry,
                         label = "重试评测",
                         onClick = onRetryAnalysis,
@@ -671,11 +663,11 @@ fun UserBubble(
 
         if (replyFailed) {
             Spacer(Modifier.height(8.dp))
-            NightButton(
+            VocaButton(
                 label = "重试回复",
                 onClick = onRetryReply,
-                kind = NightButtonKind.Secondary,
-                size = NightButtonSize.M,
+                kind = VocaButtonKind.Secondary,
+                size = VocaButtonSize.M,
                 icon = FluentIcons.Retry,
             )
         }
@@ -689,16 +681,18 @@ private fun InlineRecastCard(
     rewrite: String,
     onShadow: () -> Unit,
 ) {
-    val styled = remember(original, rewrite) {
+    val changedColor = VocaTheme.colors.you
+    val baseColor = VocaTheme.colors.text2
+    val styled = remember(original, rewrite, changedColor, baseColor) {
         val diff = diffSentence(original, rewrite)
         buildAnnotatedString {
             for (span in diff.rewrite) {
                 if (span.mark == DiffMark.Changed) {
-                    withStyle(SpanStyle(color = Palette.lime, fontWeight = FontWeight.SemiBold)) {
+                    withStyle(SpanStyle(color = changedColor, fontWeight = FontWeight.SemiBold)) {
                         append(span.text)
                     }
                 } else {
-                    withStyle(SpanStyle(color = Palette.text2)) {
+                    withStyle(SpanStyle(color = baseColor)) {
                         append(span.text)
                     }
                 }
@@ -706,9 +700,9 @@ private fun InlineRecastCard(
         }
     }
     Surface(
-        color = Palette.lime.copy(alpha = 0.07f),
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, Palette.lime.copy(alpha = 0.30f)),
+        color = VocaTheme.colors.you.copy(alpha = 0.07f),
+        shape = VocaTheme.shapes.correction,
+        border = BorderStroke(1.dp, VocaTheme.colors.you.copy(alpha = 0.30f)),
         modifier = Modifier.widthIn(max = 280.dp),
     ) {
         Row(
@@ -718,16 +712,16 @@ private fun InlineRecastCard(
         ) {
             Text(
                 text = styled,
-                style = Type.nightBody,
+                style = VocaTheme.type.body,
                 modifier = Modifier.weight(1f, fill = false),
             )
-            NightIconButton(
+            VocaIconButton(
                 icon = FluentIcons.Mic,
                 contentDescription = "跟读改写",
                 size = 30.dp,
                 iconSize = 15.dp,
-                fillOverride = Palette.lime.copy(alpha = 0.16f),
-                tintOverride = Palette.lime,
+                fillOverride = VocaTheme.colors.you.copy(alpha = 0.16f),
+                tintOverride = VocaTheme.colors.you,
                 onClick = onShadow,
             )
         }
@@ -737,9 +731,9 @@ private fun InlineRecastCard(
 @Composable
 fun HintCard(text: String) {
     Surface(
-        color = Palette.lavenderTint,
-        shape = RoundedCornerShape(Radius.card),
-        border = BorderStroke(1.dp, Palette.lavender.copy(alpha = 0.25f)),
+        color = VocaTheme.colors.grammarTint,
+        shape = VocaTheme.shapes.card,
+        border = BorderStroke(1.dp, VocaTheme.colors.grammar.copy(alpha = 0.25f)),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -749,13 +743,13 @@ fun HintCard(text: String) {
                 FluentIcons.Lightbulb,
                 contentDescription = null,
                 modifier = Modifier.size(16.dp),
-                tint = Palette.lavender,
+                tint = VocaTheme.colors.grammar,
             )
-            Spacer(Modifier.width(Spacing.iconText))
+            Spacer(Modifier.width(VocaTheme.space.inline))
             Text(
                 text,
-                style = Type.nightBody.copy(
-                    color = Palette.text1,
+                style = VocaTheme.type.body.copy(
+                    color = VocaTheme.colors.text1,
                     fontStyle = FontStyle.Italic,
                 ),
                 maxLines = 2,
@@ -770,21 +764,21 @@ fun WordChip(word: String, onClick: (() -> Unit)? = null) {
     val label: @Composable () -> Unit = {
         Text(
             text = word,
-            style = Type.mono.copy(fontSize = 13.sp, color = Palette.text2),
+            style = VocaTheme.type.mono.copy(fontSize = 13.sp, color = VocaTheme.colors.text2),
             modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
         )
     }
     if (onClick == null) {
         Surface(
-            color = Palette.s3,
-            shape = RoundedCornerShape(Radius.pill),
+            color = VocaTheme.colors.surfaceElevated,
+            shape = VocaTheme.shapes.pill,
         ) {
             label()
         }
     } else {
         Pressable(
-            shape = RoundedCornerShape(Radius.pill),
-            resting = Palette.s3,
+            shape = VocaTheme.shapes.pill,
+            resting = VocaTheme.colors.surfaceElevated,
             onClick = onClick,
         ) {
             label()

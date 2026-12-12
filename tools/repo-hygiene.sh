@@ -45,4 +45,12 @@ else
   pass "核心文档无过期界面与旧建稿脚本残留"
 fi
 
+# 设计系统边界守门：:app 主源集不得绕开 :designsystem 直接写色值、圆角、旧 Palette 或 Night 前缀组件。
+ds_violations=$(grep -rnE "Color\(0x|RoundedCornerShape\(|\bPalette\.|MaterialTheme\.colorScheme|\bNight[A-Z]" android/app/src/main/java 2>/dev/null || true)
+if [ -n "$ds_violations" ]; then
+  fail ":app 主源集违反设计系统隔离约束（请改用 :designsystem 令牌与 Voca* 组件）："$'\n'"$ds_violations"
+else
+  pass ":app 主源集无色值字面量、圆角字面量、Palette 或 Night 前缀残留"
+fi
+
 exit "$failed"

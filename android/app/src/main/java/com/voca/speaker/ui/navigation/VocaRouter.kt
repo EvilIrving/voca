@@ -10,14 +10,13 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import com.voca.speaker.domain.ProviderGroup
-import com.voca.speaker.ui.chat.TopupSuccessKind
 
-enum class NightEditorKind(val wire: String, val title: String) {
+enum class TextEditorKind(val wire: String, val title: String) {
     Prompt("prompt", "系统提示词"),
     Memory("memory", "全局记忆");
 
     companion object {
-        fun of(wire: String?): NightEditorKind? = entries.firstOrNull { it.wire == wire }
+        fun of(wire: String?): TextEditorKind? = entries.firstOrNull { it.wire == wire }
     }
 }
 
@@ -56,14 +55,8 @@ sealed interface VocaRoute {
     data class TopupSuccess(
         val addedCredits: Long,
         val totalCredits: Long,
-        val kind: TopupSuccessKind = TopupSuccessKind.Pack,
-        val detail: String = "",
     ) : VocaRoute {
-        override val key: String = if (kind == TopupSuccessKind.Pack && detail.isEmpty()) {
-            "topup_success:$addedCredits:$totalCredits"
-        } else {
-            "topup_success:$addedCredits:$totalCredits:${kind.wire}:$detail"
-        }
+        override val key: String = "topup_success:$addedCredits:$totalCredits"
     }
 
     data object Settings : VocaRoute {
@@ -74,7 +67,7 @@ sealed interface VocaRoute {
         override val key: String = "provider_detail:${group.name.lowercase()}"
     }
 
-    data class TextEditor(val kind: NightEditorKind) : VocaRoute {
+    data class TextEditor(val kind: TextEditorKind) : VocaRoute {
         override val key: String = "editor:${kind.wire}"
     }
 
@@ -97,19 +90,17 @@ sealed interface VocaRoute {
                     if (word.isNotBlank()) VocabDetail(word) else null
                 }
                 raw.startsWith("topup_success:") -> {
-                    val parts = raw.removePrefix("topup_success:").split(":", limit = 4)
+                    val parts = raw.removePrefix("topup_success:").split(":")
                     val added = parts.getOrNull(0)?.toLongOrNull() ?: return null
                     val total = parts.getOrNull(1)?.toLongOrNull() ?: return null
-                    val kind = TopupSuccessKind.of(parts.getOrNull(2))
-                    val detail = parts.getOrNull(3).orEmpty()
-                    TopupSuccess(added, total, kind, detail)
+                    TopupSuccess(added, total)
                 }
                 lower.startsWith("provider_detail:") -> {
                     val gName = lower.removePrefix("provider_detail:")
                     ProviderGroup.entries.firstOrNull { it.name.lowercase() == gName }?.let(::ProviderDetail)
                 }
                 lower.startsWith("editor:") -> {
-                    NightEditorKind.of(lower.removePrefix("editor:"))?.let(::TextEditor)
+                    TextEditorKind.of(lower.removePrefix("editor:"))?.let(::TextEditor)
                 }
                 else -> null
             }

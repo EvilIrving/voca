@@ -1,0 +1,103 @@
+{
+  "id": "night",
+  "name": "夜光",
+  "isLight": false,
+  "colors": {
+    "canvas": "#0F0F14",
+    "surface": "#1D1C25",
+    "surfaceRaised": "#26252F",
+    "surfaceElevated": "#34323F",
+    "line": "#2E2C3A",
+    "text1": "#F4F3F8",
+    "text2": "#C5C3D0",
+    "text3": "#8C8A99",
+    "text4": "#5E5C6B",
+    "you": "#C8FF2E",
+    "youEnd": "#C8FF2E",
+    "coach": "#7C5CFF",
+    "coachEnd": "#7C5CFF",
+    "coachAccent": "#7C5CFF",
+    "accent": "#C8FF2E",
+    "pronunciation": "#FF6FB5",
+    "grammar": "#C9B8FF",
+    "danger": "#FF5A5F",
+    "warning": "#FFC94D",
+    "onYou": "#08080B",
+    "onCoach": "#F4F3F8",
+    "onAccent": "#08080B",
+    "onDanger": "#0F0F14",
+    "youTint": "#C8FF2E@0.14",
+    "youTintSoft": "#C8FF2E@0.08",
+    "coachTint": "#7C5CFF@0.18",
+    "pronunciationTint": "#FF6FB5@0.14",
+    "grammarTint": "#C9B8FF@0.14",
+    "dangerTint": "#FF5A5F@0.14",
+    "warningTint": "#FFC94D@0.16",
+    "accentSoft": "#C8FF2E@0.14",
+    "strokeSubtle": "#F4F3F8@0.06",
+    "strokeSoft": "#F4F3F8@0.08",
+    "strokeMuted": "#F4F3F8@0.12",
+    "scrim": "#000000@0.55",
+    "dockFill": "#1D1C25@0.92",
+    "ambient1": "#7C5CFF@0.28",
+    "ambient2": "#C8FF2E@0.11",
+    "ambient3": "#FF6FB5@0.00",
+    "shadowYou": "#C8FF2E@0.55",
+    "shadowCoach": "#7C5CFF@0.40",
+    "shadowSound": "#FF6FB5@0.45",
+    "shadowFloat": "#000000@0.50",
+    "heat": [
+      "#F4F3F8@0.06",
+      "#C8FF2E@0.25",
+      "#C8FF2E@0.50",
+      "#C8FF2E@0.75",
+      "#C8FF2E@1.00"
+    ]
+  },
+  "shapes": {
+    "xs": 4,
+    "sm": 8,
+    "md": 12,
+    "chip": 14,
+    "correction": 16,
+    "control": 20,
+    "bubble": 22,
+    "bubbleTail": 6,
+    "card": 24,
+    "sheet": 32,
+    "dock": 34,
+    "pill": 999
+  },
+  "space": {
+    "edge": 20,
+    "stack": 12,
+    "inline": 8
+  },
+  "size": {
+    "orb": 76,
+    "orbLive": 104,
+    "dock": 68
+  },
+  "effects": {
+    "elevationKind": "glow",
+    "glowBlur": 27,
+    "coachBlur": 28,
+    "floatBlur": 32,
+    "glowOffsetY": 0,
+    "coachOffsetY": 0,
+    "floatOffsetY": 12
+  },
+  "press": {
+    "dim": 0.08,
+    "scale": 1.0,
+    "sinkDp": 2.0
+  },
+  "fonts": {
+    "display": "Newsreader",
+    "heading": "Noto Serif SC",
+    "chat": "Inter",
+    "chatCn": "Noto Sans SC",
+    "label": "Inter",
+    "mono": "IBM Plex Mono"
+  }
+}

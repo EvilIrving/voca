@@ -16,7 +16,7 @@ class VocaRouteHostTest {
         assertEquals(RoutePresentation.Horizontal, VocaRoute.Vocab.presentation())
         assertEquals(RoutePresentation.Horizontal, VocaRoute.VocabDetail("snowed under").presentation())
         assertEquals(RoutePresentation.Horizontal, VocaRoute.ProviderDetail(ProviderGroup.Text).presentation())
-        assertEquals(RoutePresentation.Horizontal, VocaRoute.TextEditor(NightEditorKind.Prompt).presentation())
+        assertEquals(RoutePresentation.Horizontal, VocaRoute.TextEditor(TextEditorKind.Prompt).presentation())
 
         assertEquals(RoutePresentation.Vertical, VocaRoute.BlindTest.presentation())
         assertEquals(RoutePresentation.Vertical, VocaRoute.Onboarding.presentation())
@@ -28,7 +28,7 @@ class VocaRouteHostTest {
         val step1 = reconcileRouteEntries(emptyList(), listOf(VocaRoute.Settings))
         assertEquals(listOf(RouteRenderEntry(VocaRoute.Settings, RoutePresentation.Horizontal, false)), step1)
 
-        val promptRoute = VocaRoute.TextEditor(NightEditorKind.Prompt)
+        val promptRoute = VocaRoute.TextEditor(TextEditorKind.Prompt)
         val step2 = reconcileRouteEntries(step1, listOf(VocaRoute.Settings, promptRoute))
         assertEquals(2, step2.size)
         assertEquals(VocaRoute.Settings, step2[0].route)
@@ -47,7 +47,7 @@ class VocaRouteHostTest {
 
     @Test
     fun `退场中途再次点入同一路由原地复用并取消退场`() {
-        val promptRoute = VocaRoute.TextEditor(NightEditorKind.Prompt)
+        val promptRoute = VocaRoute.TextEditor(TextEditorKind.Prompt)
         val exiting = listOf(
             RouteRenderEntry(VocaRoute.Settings, RoutePresentation.Horizontal, false),
             RouteRenderEntry(promptRoute, RoutePresentation.Horizontal, true),
@@ -76,8 +76,8 @@ class VocaRouteHostTest {
     @Test
     fun `多层同时过渡时背景视差取同轴最大进度避免跳变`() {
         val entries = listOf(
-            RouteRenderEntry(VocaRoute.TextEditor(NightEditorKind.Prompt), RoutePresentation.Horizontal, true),
-            RouteRenderEntry(VocaRoute.TextEditor(NightEditorKind.Memory), RoutePresentation.Horizontal, false),
+            RouteRenderEntry(VocaRoute.TextEditor(TextEditorKind.Prompt), RoutePresentation.Horizontal, true),
+            RouteRenderEntry(VocaRoute.TextEditor(TextEditorKind.Memory), RoutePresentation.Horizontal, false),
             RouteRenderEntry(VocaRoute.BlindTest, RoutePresentation.Vertical, false),
         )
         val progress = mapOf(

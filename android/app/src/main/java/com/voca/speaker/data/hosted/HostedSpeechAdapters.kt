@@ -84,7 +84,6 @@ class HostedSpeechTranscriber(
     private val token: String,
     private val client: OkHttpClient = HostedHttp.client,
     private val turnId: String? = null,
-    private val onAutoRenewed: (Long) -> Unit = {},
     private val onCredits: (Long) -> Unit = {},
 ) : SpeechTranscriber {
 
@@ -106,7 +105,6 @@ class HostedSpeechTranscriber(
         try {
             client.newCall(request).useCancellable { response ->
                 val headerCredits = response.header(HostedHttp.HEADER_CREDITS)?.toLongOrNull()
-                response.header(HostedHttp.HEADER_AUTO_RENEWED)?.toLongOrNull()?.takeIf { it > 0L }?.let(onAutoRenewed)
                 val raw = response.body.string()
                 if (!response.isSuccessful) {
                     headerCredits?.let(onCredits)
@@ -145,7 +143,6 @@ internal class HostedSpeechSynthesizer(
     private val voice: String = HostedVoiceCatalog.DefaultId,
     private val client: OkHttpClient = HostedHttp.client,
     private val turnId: String? = null,
-    private val onAutoRenewed: (Long) -> Unit = {},
     private val onCredits: (Long) -> Unit = {},
 ) : SentencePipelinedTts() {
 
@@ -171,7 +168,6 @@ internal class HostedSpeechSynthesizer(
         try {
             call.useCancellable { response ->
                 response.header(HostedHttp.HEADER_CREDITS)?.toLongOrNull()?.let(onCredits)
-                response.header(HostedHttp.HEADER_AUTO_RENEWED)?.toLongOrNull()?.takeIf { it > 0L }?.let(onAutoRenewed)
                 if (!response.isSuccessful) {
                     if (response.code == 401) VocaNet.notifyUnauthorized(token)
                     val raw = response.body.string()
@@ -214,7 +210,6 @@ class HostedSpeechAssessor(
     private val token: String,
     private val client: OkHttpClient = HostedHttp.client,
     private val turnId: String? = null,
-    private val onAutoRenewed: (Long) -> Unit = {},
     private val onCredits: (Long) -> Unit = {},
 ) : SpeechAssessor {
 
@@ -242,7 +237,6 @@ class HostedSpeechAssessor(
             try {
                 client.newCall(request).useCancellable { response ->
                     val headerCredits = response.header(HostedHttp.HEADER_CREDITS)?.toLongOrNull()
-                    response.header(HostedHttp.HEADER_AUTO_RENEWED)?.toLongOrNull()?.takeIf { it > 0L }?.let(onAutoRenewed)
                     val raw = response.body.string()
                     if (!response.isSuccessful) {
                         headerCredits?.let(onCredits)
@@ -312,7 +306,6 @@ fun hostedTurnAnalyzer(
     client: OkHttpClient = HostedHttp.client,
     turnId: String? = null,
     modelMeta: TextModel = HostedDefaultModelMeta,
-    onAutoRenewed: ((Long) -> Unit)? = null,
     onCredits: ((Long) -> Unit)? = null,
 ): TurnAnalyzer {
     val base = hosted.normalizedBaseUrl
@@ -335,7 +328,6 @@ fun hostedTurnAnalyzer(
         client = client,
         onResponse = { response ->
             response.header(HostedHttp.HEADER_CREDITS)?.toLongOrNull()?.let { onCredits?.invoke(it) }
-            response.header(HostedHttp.HEADER_AUTO_RENEWED)?.toLongOrNull()?.takeIf { it > 0L }?.let { onAutoRenewed?.invoke(it) }
             if (response.code == 401 && tokenSnapshot.isNotEmpty()) {
                 VocaNet.notifyUnauthorized(tokenSnapshot)
             }

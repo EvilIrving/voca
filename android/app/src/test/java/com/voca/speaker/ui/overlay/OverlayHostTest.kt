@@ -5,7 +5,7 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import com.voca.speaker.domain.LegalContent
-import com.voca.speaker.ui.component.VocaAnchorPositionProvider
+import com.voca.designsystem.VocaAnchorPositionProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals

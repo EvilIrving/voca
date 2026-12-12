@@ -37,10 +37,10 @@ fi
 mode="custom"
 if [ "$#" -eq 0 ]; then
   mode="default"
-  set -- :app:compileDebugKotlin :app:testDebugUnitTest
+  set -- :designsystem:compileDebugKotlin :designsystem:testDebugUnitTest :app:compileDebugKotlin :app:testDebugUnitTest
 elif [ "$#" -eq 1 ] && [ "$1" = "--full" ]; then
   mode="full"
-  set -- :app:compileDebugKotlin :app:testDebugUnitTest :app:lintDebug
+  set -- :designsystem:compileDebugKotlin :designsystem:testDebugUnitTest :app:compileDebugKotlin :app:testDebugUnitTest :app:lintDebug
 fi
 
 # 本地默认离线构建以提速；CI 环境允许 Gradle 按需拉取未缓存依赖。

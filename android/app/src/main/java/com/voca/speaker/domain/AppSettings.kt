@@ -175,4 +175,5 @@ data class AppSettings(
     val prompt: String = "",
     val hosted: HostedSettings = HostedSettings(),
     val onboardingCompleted: Boolean = false,
+    val skin: String = "night",
 )

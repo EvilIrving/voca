@@ -1,5 +1,8 @@
 package com.voca.speaker.ui.chat
 
+import com.voca.designsystem.*
+import com.voca.designsystem.icon.FluentIcons
+
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -82,16 +85,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.voca.speaker.ui.component.NightBadge
-import com.voca.speaker.ui.component.NightIconButton
-import com.voca.speaker.ui.component.NightIconButtonKind
-import com.voca.speaker.ui.component.NightPill
-import com.voca.speaker.ui.component.NightWaveBars
-import com.voca.speaker.ui.component.nightGlow
-import com.voca.speaker.ui.icon.FluentIcons
-import com.voca.speaker.ui.theme.Palette
-import com.voca.speaker.ui.theme.Type
-import com.voca.speaker.ui.theme.VocaMotion
 import kotlin.math.hypot
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
@@ -155,7 +148,7 @@ object InputBarSpec {
 }
 
 /** 夜光语音坞与圆钮尺寸（对应 Figma 21 · 夜光 · 组件 Dock / Orb / SendRing）。 */
-internal object NightDockSpec {
+internal object VoiceDockSpec {
     val DockHeight = 98.dp
     val BarHeight = 68.dp
     val BarRadius = 34.dp
@@ -356,7 +349,7 @@ fun VoiceInputBar(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Palette.bg.copy(alpha = displayScrimAlpha))
+                    .background(VocaTheme.colors.canvas.copy(alpha = displayScrimAlpha))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -410,7 +403,7 @@ fun VoiceInputBar(
                                 .padding(
                                     start = 20.dp,
                                     end = 20.dp,
-                                    bottom = NightDockSpec.DockHeight + NightDockSpec.BottomPadding + 18.dp,
+                                    bottom = VoiceDockSpec.DockHeight + VoiceDockSpec.BottomPadding + 18.dp,
                                 ),
                         )
                     }
@@ -444,7 +437,7 @@ fun VoiceInputBar(
                 }
 
                 else -> {
-                    NightVoiceDock(
+                    VoiceDock(
                         phase = phase,
                         elapsedMs = elapsedMs,
                         acceptsText = acceptsText,
@@ -459,9 +452,9 @@ fun VoiceInputBar(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(
-                                start = NightDockSpec.SidePadding,
-                                end = NightDockSpec.SidePadding,
-                                bottom = NightDockSpec.BottomPadding,
+                                start = VoiceDockSpec.SidePadding,
+                                end = VoiceDockSpec.SidePadding,
+                                bottom = VoiceDockSpec.BottomPadding,
                             ),
                     )
                 }
@@ -479,14 +472,14 @@ fun VoiceInputBar(
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = NightDockSpec.BottomPadding + 16.dp)
+                    .padding(bottom = VoiceDockSpec.BottomPadding + 16.dp)
                     .size(88.dp)
                     .semantics {
                         role = Role.Button
                         contentDescription = if (phase == VoicePhase.Holding) "松开发送，滑出取消" else "按住说话，点一下免手持"
                     }
                     .pointerInput(span) {
-                        trackNightOrbGesture(
+                        trackOrbGesture(
                             span = span,
                             dispatch = dispatch,
                             onOutsideChanged = { onOutsideChanged.value(it) },
@@ -499,7 +492,7 @@ fun VoiceInputBar(
 
 /** B1/B2/B4/B5 三态语音坞（Idle / Free / Paused）。 */
 @Composable
-private fun NightVoiceDock(
+private fun VoiceDock(
     phase: VoicePhase,
     elapsedMs: Long,
     acceptsText: Boolean,
@@ -517,27 +510,27 @@ private fun NightVoiceDock(
         modifier = modifier
             .fillMaxWidth()
             .widthIn(max = 360.dp)
-            .height(NightDockSpec.DockHeight),
+            .height(VoiceDockSpec.DockHeight),
         contentAlignment = Alignment.BottomCenter,
     ) {
         // 磨砂胶囊底条：68dp 高，34dp 全圆角，s1@92% + 6% 细描边。
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(NightDockSpec.BarHeight)
-                .clip(RoundedCornerShape(NightDockSpec.BarRadius))
-                .background(Palette.dockFill)
-                .border(1.dp, Palette.strokeSubtle, RoundedCornerShape(NightDockSpec.BarRadius)),
+                .height(VoiceDockSpec.BarHeight)
+                .clip(VocaTheme.shapes.dock)
+                .background(VocaTheme.colors.dockFill)
+                .border(1.dp, VocaTheme.colors.strokeSubtle, VocaTheme.shapes.dock),
         ) {
             when (phase) {
                 VoicePhase.Idle -> {
                     if (acceptsText) {
-                        NightIconButton(
+                        VocaIconButton(
                             icon = FluentIcons.Keyboard,
                             contentDescription = "打字输入",
-                            size = NightDockSpec.DockActionSize,
+                            size = VoiceDockSpec.DockActionSize,
                             iconSize = 22.dp,
-                            tintOverride = Palette.text2,
+                            tintOverride = VocaTheme.colors.text2,
                             onClick = onOpenTyping,
                             modifier = Modifier
                                 .align(Alignment.CenterStart)
@@ -549,16 +542,16 @@ private fun NightVoiceDock(
                             .align(Alignment.CenterEnd)
                             .padding(end = 14.dp),
                     ) {
-                        NightIconButton(
+                        VocaIconButton(
                             icon = FluentIcons.Layer,
                             contentDescription = "语块与生词",
-                            size = NightDockSpec.DockActionSize,
+                            size = VoiceDockSpec.DockActionSize,
                             iconSize = 22.dp,
-                            tintOverride = Palette.text2,
+                            tintOverride = VocaTheme.colors.text2,
                             onClick = onVocabClick,
                         )
                         if (vocabToday > 0) {
-                            NightBadge(
+                            VocaBadge(
                                 count = vocabToday,
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
@@ -576,31 +569,31 @@ private fun NightVoiceDock(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        NightIconButton(
+                        VocaIconButton(
                             icon = FluentIcons.Dismiss,
                             contentDescription = "作废录音",
-                            kind = NightIconButtonKind.Danger,
-                            size = NightDockSpec.DockActionSize,
+                            kind = VocaIconButtonKind.Danger,
+                            size = VoiceDockSpec.DockActionSize,
                             iconSize = 22.dp,
                             onClick = onCancel,
                         )
-                        NightIconButton(
+                        VocaIconButton(
                             icon = FluentIcons.Edit,
                             contentDescription = "转文字",
-                            size = NightDockSpec.DockActionSize,
+                            size = VoiceDockSpec.DockActionSize,
                             iconSize = 20.dp,
-                            fillOverride = Palette.lavenderTint,
-                            tintOverride = Palette.lavender,
+                            fillOverride = VocaTheme.colors.grammarTint,
+                            tintOverride = VocaTheme.colors.grammar,
                             onClick = onToText,
                         )
                     }
-                    NightIconButton(
+                    VocaIconButton(
                         icon = FluentIcons.Pause,
                         contentDescription = "暂停收音",
-                        size = NightDockSpec.DockActionSize,
+                        size = VoiceDockSpec.DockActionSize,
                         iconSize = 20.dp,
-                        fillOverride = Palette.s3,
-                        tintOverride = Palette.text1,
+                        fillOverride = VocaTheme.colors.surfaceElevated,
+                        tintOverride = VocaTheme.colors.text1,
                         onClick = onPause,
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
@@ -616,31 +609,31 @@ private fun NightVoiceDock(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        NightIconButton(
+                        VocaIconButton(
                             icon = FluentIcons.Delete,
                             contentDescription = "删除录音",
-                            kind = NightIconButtonKind.Danger,
-                            size = NightDockSpec.DockActionSize,
+                            kind = VocaIconButtonKind.Danger,
+                            size = VoiceDockSpec.DockActionSize,
                             iconSize = 20.dp,
                             onClick = onCancel,
                         )
-                        NightIconButton(
+                        VocaIconButton(
                             icon = FluentIcons.Edit,
                             contentDescription = "转文字",
-                            size = NightDockSpec.DockActionSize,
+                            size = VoiceDockSpec.DockActionSize,
                             iconSize = 20.dp,
-                            fillOverride = Palette.lavenderTint,
-                            tintOverride = Palette.lavender,
+                            fillOverride = VocaTheme.colors.grammarTint,
+                            tintOverride = VocaTheme.colors.grammar,
                             onClick = onToText,
                         )
                     }
-                    NightIconButton(
+                    VocaIconButton(
                         icon = FluentIcons.Mic,
                         contentDescription = "继续收音",
-                        size = NightDockSpec.DockActionSize,
+                        size = VoiceDockSpec.DockActionSize,
                         iconSize = 20.dp,
-                        fillOverride = Palette.lime.copy(alpha = 0.16f),
-                        tintOverride = Palette.lime,
+                        fillOverride = VocaTheme.colors.you.copy(alpha = 0.16f),
+                        tintOverride = VocaTheme.colors.you,
                         onClick = onResume,
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
@@ -655,11 +648,11 @@ private fun NightVoiceDock(
         // 中心悬浮圆钮：Idle 76dp 麦克风；Locked 92dp 进度环包 76dp 发送钮；Paused 76dp 发送钮。
         when (phase) {
             VoicePhase.Idle -> {
-                NightOrb(
+                VoiceOrb(
                     icon = FluentIcons.Mic,
-                    size = NightDockSpec.OrbIdleSize,
+                    size = VoiceDockSpec.OrbIdleSize,
                     iconSize = 32.dp,
-                    fill = Palette.lime,
+                    fill = VocaTheme.colors.you,
                     glowAlpha = 0.55f,
                     glowRadius = 23.dp,
                     modifier = Modifier.align(Alignment.TopCenter),
@@ -678,11 +671,11 @@ private fun NightVoiceDock(
             }
 
             VoicePhase.Paused -> {
-                NightOrb(
+                VoiceOrb(
                     icon = FluentIcons.Up,
-                    size = NightDockSpec.OrbIdleSize,
+                    size = VoiceDockSpec.OrbIdleSize,
                     iconSize = 32.dp,
-                    fill = Palette.lime,
+                    fill = VocaTheme.colors.you,
                     glowAlpha = 0.55f,
                     glowRadius = 23.dp,
                     contentDescription = "发送录音",
@@ -703,12 +696,12 @@ private fun HoldRecordingFooter(
     modifier: Modifier = Modifier,
 ) {
     val orbSize by animateDpAsState(
-        targetValue = NightDockSpec.OrbHoldSize,
+        targetValue = VoiceDockSpec.OrbHoldSize,
         animationSpec = tween(140),
         label = "holdOrbSize",
     )
     val orbColor by animateColorAsState(
-        targetValue = if (outsideOrb) Palette.danger else Palette.lime,
+        targetValue = if (outsideOrb) VocaTheme.colors.danger else VocaTheme.colors.you,
         animationSpec = tween(120),
         label = "holdOrbColor",
     )
@@ -716,17 +709,17 @@ private fun HoldRecordingFooter(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(bottom = NightDockSpec.BottomPadding),
+            .padding(bottom = VoiceDockSpec.BottomPadding),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        NightPill(
+        VocaPill(
             label = if (outsideOrb) "松手取消" else "滑出取消",
             height = 30.dp,
-            fill = if (outsideOrb) Palette.dangerTint else Palette.s2,
-            contentColor = if (outsideOrb) Palette.danger else Palette.text3,
+            fill = if (outsideOrb) VocaTheme.colors.dangerTint else VocaTheme.colors.surfaceRaised,
+            contentColor = if (outsideOrb) VocaTheme.colors.danger else VocaTheme.colors.text3,
             icon = FluentIcons.Dismiss,
             iconSize = 14.dp,
-            textStyle = Type.nightLabel.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+            textStyle = VocaTheme.type.label.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
         )
         Spacer(Modifier.height(14.dp))
         // 圆心与 Idle 76dp 圆钮及手势命中区严格重合（距底 72dp）。
@@ -734,7 +727,7 @@ private fun HoldRecordingFooter(
             modifier = Modifier.size(120.dp),
             contentAlignment = Alignment.Center,
         ) {
-            NightOrb(
+            VoiceOrb(
                 icon = FluentIcons.Mic,
                 size = orbSize,
                 iconSize = 40.dp,
@@ -755,20 +748,21 @@ private fun SendRingOrb(
     modifier: Modifier = Modifier,
 ) {
     val arcColor by animateColorAsState(
-        targetValue = if (inWarning) Palette.amber else Palette.lime,
+        targetValue = if (inWarning) VocaTheme.colors.warning else VocaTheme.colors.you,
         animationSpec = tween(220),
         label = "sendRingColor",
     )
     Box(
-        modifier = modifier.size(NightDockSpec.SendRingSize),
+        modifier = modifier.size(VoiceDockSpec.SendRingSize),
         contentAlignment = Alignment.Center,
     ) {
+        val trackColor = VocaTheme.colors.text1.copy(alpha = 0.10f)
         Canvas(modifier = Modifier.fillMaxSize()) {
             val strokePx = 3.dp.toPx()
             val inset = strokePx / 2f
             val arcSize = Size(size.width - strokePx, size.height - strokePx)
             drawArc(
-                color = Palette.text1.copy(alpha = 0.10f),
+                color = trackColor,
                 startAngle = -90f,
                 sweepAngle = 360f,
                 useCenter = false,
@@ -787,11 +781,11 @@ private fun SendRingOrb(
                 style = Stroke(width = strokePx, cap = StrokeCap.Round),
             )
         }
-        NightOrb(
+        VoiceOrb(
             icon = FluentIcons.Up,
-            size = NightDockSpec.OrbIdleSize,
+            size = VoiceDockSpec.OrbIdleSize,
             iconSize = 32.dp,
-            fill = Palette.lime,
+            fill = VocaTheme.colors.you,
             glowAlpha = 0.55f,
             glowRadius = 23.dp,
             contentDescription = "发送录音",
@@ -802,7 +796,7 @@ private fun SendRingOrb(
 
 /** 发光青柠圆钮：Idle / Hold / Send 共用同一基础视觉件。 */
 @Composable
-private fun NightOrb(
+private fun VoiceOrb(
     icon: ImageVector,
     size: Dp,
     iconSize: Dp,
@@ -817,7 +811,7 @@ private fun NightOrb(
     Box(
         modifier = modifier
             .then(
-                if (enabled) Modifier.nightGlow(fill, alpha = glowAlpha, radius = glowRadius)
+                if (enabled) Modifier.elevate(fill, alpha = glowAlpha, radius = glowRadius)
                 else Modifier,
             )
             .size(size)
@@ -849,7 +843,7 @@ private fun NightOrb(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = Palette.bg,
+            tint = VocaTheme.colors.canvas,
             modifier = Modifier.size(iconSize),
         )
     }
@@ -874,7 +868,7 @@ private fun RecMeter(
         label = "recDotAlpha",
     )
     val bars = remember(levelFrame) {
-        resample(levels, NightDockSpec.RecMeterBars).toList()
+        resample(levels, VoiceDockSpec.RecMeterBars).toList()
     }
     Column(
         modifier = modifier
@@ -890,24 +884,24 @@ private fun RecMeter(
             Box(
                 modifier = Modifier
                     .size(8.dp)
-                    .nightGlow(Palette.danger, alpha = 0.8f * dotPulse, radius = 8.dp)
+                    .elevate(VocaTheme.colors.danger, alpha = 0.8f * dotPulse, radius = 8.dp)
                     .clip(CircleShape)
-                    .background(Palette.danger.copy(alpha = dotPulse)),
+                    .background(VocaTheme.colors.danger.copy(alpha = dotPulse)),
             )
             Text(
                 text = stateLabel,
-                style = Type.nightLabel.copy(fontSize = 13.sp, color = Palette.text2),
+                style = VocaTheme.type.label.copy(fontSize = 13.sp, color = VocaTheme.colors.text2),
             )
         }
         Text(
             text = formatClockShort(elapsedMs),
-            style = Type.nightTimer,
+            style = VocaTheme.type.timer,
             maxLines = 1,
         )
-        NightWaveBars(
+        VocaWaveBars(
             levels = bars,
-            activeColor = Palette.lime,
-            inactiveColor = Palette.text4,
+            activeColor = VocaTheme.colors.you,
+            inactiveColor = VocaTheme.colors.text4,
             progressRatio = 1f,
             barWidth = 4.dp,
             barGap = 4.dp,
@@ -930,10 +924,10 @@ private fun PausedTimeline(
     modifier: Modifier = Modifier,
 ) {
     val previewBars = remember(preview?.waveform) {
-        preview?.let { resample(waveAmplitudes(it.waveform), NightDockSpec.TimelineBars).toList() }
+        preview?.let { resample(waveAmplitudes(it.waveform), VoiceDockSpec.TimelineBars).toList() }
     }
     val liveBars = remember(levelFrame) {
-        resample(levels, NightDockSpec.TimelineBars).toList()
+        resample(levels, VoiceDockSpec.TimelineBars).toList()
     }
     val bars = previewBars ?: liveBars
     val progress = preview?.progress?.coerceIn(0f, 1f) ?: 0f
@@ -945,25 +939,25 @@ private fun PausedTimeline(
             .widthIn(max = 320.dp)
             .fillMaxWidth()
             .height(48.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(Palette.s2)
-            .border(1.dp, Palette.strokeSoft, RoundedCornerShape(24.dp))
+            .clip(VocaTheme.shapes.card)
+            .background(VocaTheme.colors.surfaceRaised)
+            .border(1.dp, VocaTheme.colors.strokeSoft, VocaTheme.shapes.card)
             .padding(start = 6.dp, end = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        NightIconButton(
+        VocaIconButton(
             icon = if (preview?.playing == true) FluentIcons.Pause else FluentIcons.Play,
             contentDescription = if (preview?.playing == true) "暂停试听" else "试听录音",
-            kind = NightIconButtonKind.Solid,
+            kind = VocaIconButtonKind.Solid,
             size = 36.dp,
             iconSize = 18.dp,
             onClick = onToggle,
         )
-        NightWaveBars(
+        VocaWaveBars(
             levels = bars,
-            activeColor = Palette.lime,
-            inactiveColor = Palette.text4,
+            activeColor = VocaTheme.colors.you,
+            inactiveColor = VocaTheme.colors.text4,
             progressRatio = progress,
             barWidth = 3.dp,
             barGap = 2.dp,
@@ -973,7 +967,7 @@ private fun PausedTimeline(
         )
         Text(
             text = "${formatClockShort(playedMs)} / ${formatClockShort(totalMs)}",
-            style = Type.mono.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Palette.text2),
+            style = VocaTheme.type.mono.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium, color = VocaTheme.colors.text2),
             maxLines = 1,
         )
     }
@@ -992,19 +986,19 @@ private fun TypingComposeBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
-            .background(Palette.s1)
-            .border(1.dp, Palette.lime.copy(alpha = 0.5f), RoundedCornerShape(28.dp))
+            .clip(VocaTheme.shapes.card)
+            .background(VocaTheme.colors.surface)
+            .border(1.dp, VocaTheme.colors.you.copy(alpha = 0.5f), VocaTheme.shapes.card)
             .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        NightIconButton(
+        VocaIconButton(
             icon = FluentIcons.Mic,
             contentDescription = "切回语音",
             size = 38.dp,
             iconSize = 20.dp,
-            tintOverride = Palette.text3,
+            tintOverride = VocaTheme.colors.text3,
             onClick = onClose,
         )
         Box(
@@ -1016,7 +1010,7 @@ private fun TypingComposeBar(
             if (value.isEmpty()) {
                 Text(
                     text = "输入想说的话…",
-                    style = Type.nightChat.copy(color = Palette.text4),
+                    style = VocaTheme.type.chat.copy(color = VocaTheme.colors.text4),
                     maxLines = 1,
                 )
             }
@@ -1024,8 +1018,8 @@ private fun TypingComposeBar(
                 value = value,
                 onValueChange = onValueChange,
                 maxLines = 4,
-                textStyle = Type.nightChat.copy(color = Palette.text1),
-                cursorBrush = SolidColor(Palette.lime),
+                textStyle = VocaTheme.type.chat.copy(color = VocaTheme.colors.text1),
+                cursorBrush = SolidColor(VocaTheme.colors.you),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = { onSend() }),
                 modifier = Modifier
@@ -1033,11 +1027,11 @@ private fun TypingComposeBar(
                     .focusRequester(focus),
             )
         }
-        NightOrb(
+        VoiceOrb(
             icon = FluentIcons.Up,
             size = 50.dp,
             iconSize = 22.dp,
-            fill = Palette.lime,
+            fill = VocaTheme.colors.you,
             glowAlpha = 0.40f,
             glowRadius = 18.dp,
             enabled = value.isNotBlank(),
@@ -1062,10 +1056,10 @@ private fun VoiceDraftCard(
         modifier = modifier
             .fillMaxWidth()
             .widthIn(max = 360.dp)
-            .nightGlow(Palette.violet, alpha = 0.30f, radius = 28.dp),
-        color = Palette.s1,
-        shape = RoundedCornerShape(28.dp),
-        border = BorderStroke(1.dp, Palette.lavender.copy(alpha = 0.5f)),
+            .elevate(VocaTheme.colors.coachAccent, alpha = 0.30f, radius = 28.dp),
+        color = VocaTheme.colors.surface,
+        shape = VocaTheme.shapes.card,
+        border = BorderStroke(1.dp, VocaTheme.colors.grammar.copy(alpha = 0.5f)),
     ) {
         Column(
             modifier = Modifier.padding(18.dp),
@@ -1076,27 +1070,27 @@ private fun VoiceDraftCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                NightPill(
+                VocaPill(
                     label = "转文字",
                     height = 26.dp,
-                    fill = Palette.lavender.copy(alpha = 0.16f),
-                    contentColor = Palette.lavender,
+                    fill = VocaTheme.colors.grammar.copy(alpha = 0.16f),
+                    contentColor = VocaTheme.colors.grammar,
                     icon = FluentIcons.Edit,
                     iconSize = 13.dp,
-                    textStyle = Type.nightLabel.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                    textStyle = VocaTheme.type.label.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
                 )
                 Text(
                     text = formatClockShort(draft.durationMs),
-                    style = Type.mono.copy(fontSize = 12.sp, color = Palette.text3),
+                    style = VocaTheme.type.mono.copy(fontSize = 12.sp, color = VocaTheme.colors.text3),
                     modifier = Modifier.weight(1f),
                 )
-                NightIconButton(
+                VocaIconButton(
                     icon = FluentIcons.Play,
                     contentDescription = "试听录音",
                     size = 32.dp,
                     iconSize = 16.dp,
-                    fillOverride = Palette.s3,
-                    tintOverride = Palette.text2,
+                    fillOverride = VocaTheme.colors.surfaceElevated,
+                    tintOverride = VocaTheme.colors.text2,
                     enabled = draft.audioPath != null,
                     onClick = onPlay,
                 )
@@ -1113,18 +1107,18 @@ private fun VoiceDraftCard(
                     if (draft.text.isEmpty()) {
                         Text(
                             text = "轻触编辑转写文字…",
-                            style = Type.nightChat.copy(fontSize = 17.sp, lineHeight = 26.sp, color = Palette.text4),
+                            style = VocaTheme.type.chat.copy(fontSize = 17.sp, lineHeight = 26.sp, color = VocaTheme.colors.text4),
                         )
                     }
                     BasicTextField(
                         value = draft.text,
                         onValueChange = onUpdate,
-                        textStyle = Type.nightChat.copy(
+                        textStyle = VocaTheme.type.chat.copy(
                             fontSize = 17.sp,
                             lineHeight = 26.sp,
-                            color = Palette.text1,
+                            color = VocaTheme.colors.text1,
                         ),
-                        cursorBrush = SolidColor(Palette.lime),
+                        cursorBrush = SolidColor(VocaTheme.colors.you),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -1135,29 +1129,29 @@ private fun VoiceDraftCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                NightIconButton(
+                VocaIconButton(
                     icon = FluentIcons.Delete,
                     contentDescription = "丢弃草稿",
-                    kind = NightIconButtonKind.Danger,
+                    kind = VocaIconButtonKind.Danger,
                     size = 44.dp,
                     iconSize = 20.dp,
                     onClick = onDiscard,
                 )
-                NightIconButton(
+                VocaIconButton(
                     icon = FluentIcons.Mic,
                     contentDescription = "重新录音",
                     size = 44.dp,
                     iconSize = 20.dp,
-                    fillOverride = Palette.s3,
-                    tintOverride = Palette.text2,
+                    fillOverride = VocaTheme.colors.surfaceElevated,
+                    tintOverride = VocaTheme.colors.text2,
                     onClick = onRerecord,
                 )
                 Spacer(Modifier.weight(1f))
-                NightOrb(
+                VoiceOrb(
                     icon = FluentIcons.Up,
                     size = 56.dp,
                     iconSize = 24.dp,
-                    fill = Palette.lime,
+                    fill = VocaTheme.colors.you,
                     glowAlpha = 0.48f,
                     glowRadius = 22.dp,
                     enabled = !draft.transcribing && draft.text.isNotBlank(),
@@ -1190,22 +1184,22 @@ private fun DraftTranscribingSkeleton() {
             modifier = Modifier
                 .fillMaxWidth(0.92f)
                 .height(14.dp)
-                .clip(RoundedCornerShape(7.dp))
-                .background(Palette.lavender.copy(alpha = 0.24f * pulse)),
+                .clip(VocaTheme.shapes.sm)
+                .background(VocaTheme.colors.grammar.copy(alpha = 0.24f * pulse)),
         )
         Box(
             modifier = Modifier
                 .fillMaxWidth(0.76f)
                 .height(14.dp)
-                .clip(RoundedCornerShape(7.dp))
-                .background(Palette.lavender.copy(alpha = 0.18f * pulse)),
+                .clip(VocaTheme.shapes.sm)
+                .background(VocaTheme.colors.grammar.copy(alpha = 0.18f * pulse)),
         )
         Box(
             modifier = Modifier
                 .fillMaxWidth(0.48f)
                 .height(14.dp)
-                .clip(RoundedCornerShape(7.dp))
-                .background(Palette.lavender.copy(alpha = 0.14f * pulse)),
+                .clip(VocaTheme.shapes.sm)
+                .background(VocaTheme.colors.grammar.copy(alpha = 0.14f * pulse)),
         )
     }
 }
@@ -1215,7 +1209,7 @@ private fun DraftTranscribingSkeleton() {
  * - 抬手 < 190ms：进入免手持（VoicePhase.Locked）
  * - 按住 ≥ 190ms：进入按住说（VoicePhase.Holding），拖出圆钮半径（68dp）外松手作废，圆内松手发送。
  */
-private suspend fun PointerInputScope.trackNightOrbGesture(
+private suspend fun PointerInputScope.trackOrbGesture(
     span: Float,
     dispatch: (VoiceInputEvent) -> Unit,
     onOutsideChanged: (Boolean) -> Unit,

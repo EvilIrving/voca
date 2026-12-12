@@ -1,5 +1,7 @@
 package com.voca.speaker.ui.theme
 
+import com.voca.designsystem.VocaMotion
+
 import kotlin.math.PI
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

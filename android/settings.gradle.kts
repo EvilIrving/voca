@@ -14,4 +14,5 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "voca"
+include(":designsystem")
 include(":app")

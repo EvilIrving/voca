@@ -1,5 +1,8 @@
 package com.voca.speaker.ui.profile
 
+import com.voca.designsystem.*
+import com.voca.designsystem.icon.FluentIcons
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -49,22 +52,11 @@ import androidx.compose.ui.unit.sp
 import com.voca.speaker.data.SessionRecord
 import com.voca.speaker.domain.AppSettings
 import com.voca.speaker.domain.CheckInWeeks
-import com.voca.speaker.domain.HostedBillingState
 import com.voca.speaker.domain.VocabCard
 import com.voca.speaker.domain.VocabMastery
 import com.voca.speaker.domain.currentStreakDays
 import com.voca.speaker.domain.readout
 import com.voca.speaker.domain.totalHoursFormatted
-import com.voca.speaker.ui.component.NightAmbientCanvas
-import com.voca.speaker.ui.component.NightButton
-import com.voca.speaker.ui.component.NightButtonKind
-import com.voca.speaker.ui.component.NightButtonSize
-import com.voca.speaker.ui.component.NightPill
-import com.voca.speaker.ui.component.NightTopBar
-import com.voca.speaker.ui.component.NightTopBarKind
-import com.voca.speaker.ui.icon.FluentIcons
-import com.voca.speaker.ui.theme.Palette
-import com.voca.speaker.ui.theme.Type
 import java.text.NumberFormat
 import java.time.Instant
 import java.time.ZoneId
@@ -80,7 +72,6 @@ fun ProfileScreen(
     sessions: List<SessionRecord>,
     vocab: List<VocabCard>,
     settings: AppSettings,
-    billing: HostedBillingState = HostedBillingState(),
     memoryUpdatedAt: Long,
     onDismiss: () -> Unit,
     onOpenTopup: () -> Unit,
@@ -99,8 +90,8 @@ fun ProfileScreen(
     val masteredCount = remember(vocab) { vocab.count { it.mastery == VocabMastery.Mastered } }
     val memoryLabel = remember(memoryUpdatedAt, nowMs) { formatMemoryTimestamp(memoryUpdatedAt, nowMs) }
 
-    NightAmbientCanvas(
-        topGlowColor = Palette.amber,
+    AmbientBackdrop(
+        topGlowColor = VocaTheme.colors.warning,
         topGlowAlpha = 0.22f,
     ) {
         Column(
@@ -109,8 +100,8 @@ fun ProfileScreen(
                 .statusBarsPadding()
                 .navigationBarsPadding(),
         ) {
-            NightTopBar(
-                kind = NightTopBarKind.Back,
+            VocaTopBar(
+                kind = VocaTopBarKind.Back,
                 title = "",
                 onLeadingClick = onDismiss,
             )
@@ -128,19 +119,19 @@ fun ProfileScreen(
                     Icon(
                         imageVector = FluentIcons.Fire,
                         contentDescription = null,
-                        tint = Palette.amber,
+                        tint = VocaTheme.colors.warning,
                         modifier = Modifier.size(44.dp),
                     )
                     Text(
                         text = streak.toString(),
-                        style = Type.nightMetric,
+                        style = VocaTheme.type.metric,
                     )
                     Text(
                         text = "天",
-                        style = Type.uiStrong.copy(
+                        style = VocaTheme.type.uiStrong.copy(
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Palette.text3,
+                            color = VocaTheme.colors.text3,
                         ),
                     )
                 }
@@ -157,13 +148,13 @@ fun ProfileScreen(
                         StatTile(
                             value = totalHours,
                             label = "小时",
-                            valueColor = Palette.text1,
+                            valueColor = VocaTheme.colors.text1,
                             modifier = Modifier.weight(1f),
                         )
                         StatTile(
                             value = totalRounds.toString(),
                             label = "回合",
-                            valueColor = Palette.text1,
+                            valueColor = VocaTheme.colors.text1,
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -174,13 +165,13 @@ fun ProfileScreen(
                         StatTile(
                             value = avgPronunciation,
                             label = "平均发音",
-                            valueColor = Palette.pink,
+                            valueColor = VocaTheme.colors.pronunciation,
                             modifier = Modifier.weight(1f),
                         )
                         StatTile(
                             value = masteredCount.toString(),
                             label = "主动语块",
-                            valueColor = Palette.lime,
+                            valueColor = VocaTheme.colors.you,
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -191,7 +182,6 @@ fun ProfileScreen(
                     signedIn = settings.hosted.signedIn,
                     credits = settings.hosted.credits,
                     estimatedMinutes = settings.hosted.estimatedMinutes,
-                    billing = billing,
                     onTopup = onOpenTopup,
                     onLogin = onOpenLogin,
                 )
@@ -227,6 +217,8 @@ private fun ProfileHeatmap(checkIn: CheckInWeeks) {
             val cell = ((maxWidth - gap * (cols - 1)) / cols).coerceAtLeast(4.dp)
             val totalHeight = cell * rows + gap * (rows - 1)
 
+            val heatColors = VocaTheme.colors.heat
+            val selectedRingColor = VocaTheme.colors.text1
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -248,7 +240,7 @@ private fun ProfileHeatmap(checkIn: CheckInWeeks) {
                 checkIn.weeks.forEachIndexed { col, days ->
                     days.forEachIndexed { row, day ->
                         drawRoundRect(
-                            color = Palette.heat[day.level.ordinal],
+                            color = heatColors[day.level.ordinal],
                             topLeft = Offset(col * step, row * step),
                             size = Size(side, side),
                             cornerRadius = corner,
@@ -258,7 +250,7 @@ private fun ProfileHeatmap(checkIn: CheckInWeeks) {
                 picked?.let { (col, row) ->
                     val ring = 1.5.dp.toPx()
                     drawRoundRect(
-                        color = Palette.text1,
+                        color = selectedRingColor,
                         topLeft = Offset(col * step - ring / 2f, row * step - ring / 2f),
                         size = Size(side + ring, side + ring),
                         cornerRadius = CornerRadius(3.dp.toPx()),
@@ -273,7 +265,7 @@ private fun ProfileHeatmap(checkIn: CheckInWeeks) {
             if (day != null) {
                 Text(
                     text = day.readout(),
-                    style = Type.mono.copy(color = Palette.text2),
+                    style = VocaTheme.type.mono.copy(color = VocaTheme.colors.text2),
                 )
             }
         }
@@ -289,14 +281,14 @@ private fun StatTile(
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(22.dp))
-            .background(Palette.s1)
+            .clip(VocaTheme.shapes.bubble)
+            .background(VocaTheme.colors.surface)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Text(
             text = value,
-            style = Type.nightMetric.copy(
+            style = VocaTheme.type.metric.copy(
                 fontSize = 28.sp,
                 lineHeight = 34.sp,
                 letterSpacing = (-0.56).sp,
@@ -308,10 +300,10 @@ private fun StatTile(
         )
         Text(
             text = label,
-            style = Type.nightLabel.copy(
+            style = VocaTheme.type.label.copy(
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
-                color = Palette.text3,
+                color = VocaTheme.colors.text3,
             ),
             maxLines = 1,
         )
@@ -323,123 +315,70 @@ private fun CreditsBanner(
     signedIn: Boolean,
     credits: Long,
     estimatedMinutes: Long,
-    billing: HostedBillingState,
     onTopup: () -> Unit,
     onLogin: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(24.dp)
-    val activeSub = billing.subscription?.takeIf { it.isLive }
-    val activeAuto = billing.autoRenewal?.takeIf { it.isActive }
-    Column(
+    val shape = VocaTheme.shapes.card
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(Palette.lime.copy(alpha = 0.08f))
-            .border(1.dp, Palette.lime.copy(alpha = 0.40f), shape)
+            .background(VocaTheme.colors.you.copy(alpha = 0.08f))
+            .border(1.dp, VocaTheme.colors.you.copy(alpha = 0.40f), shape)
             .padding(start = 18.dp, top = 16.dp, end = 16.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 if (signedIn) {
                     Text(
-                        text = formatNightCredits(credits),
-                        style = Type.nightMetric.copy(
+                        text = formatCredits(credits),
+                        style = VocaTheme.type.metric.copy(
                             fontSize = 26.sp,
                             lineHeight = 32.sp,
                             letterSpacing = (-0.52).sp,
                             fontWeight = FontWeight.Bold,
-                            color = Palette.lime,
+                            color = VocaTheme.colors.you,
                         ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = "Credits · ≈ $estimatedMinutes 分钟",
-                        style = Type.nightLabel.copy(
+                        style = VocaTheme.type.label.copy(
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
-                            color = Palette.text3,
+                            color = VocaTheme.colors.text3,
                         ),
                         maxLines = 1,
                     )
                 } else {
                     Text(
                         text = "Voca 账号",
-                        style = Type.nightHeading.copy(fontSize = 18.sp, color = Palette.text1),
+                        style = VocaTheme.type.heading.copy(fontSize = 18.sp, color = VocaTheme.colors.text1),
                         maxLines = 1,
                     )
                     Text(
                         text = "未登录",
-                        style = Type.nightLabel.copy(
+                        style = VocaTheme.type.label.copy(
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
-                            color = Palette.text3,
+                            color = VocaTheme.colors.text3,
                         ),
                         maxLines = 1,
                     )
                 }
             }
-            NightButton(
+            VocaButton(
                 label = if (signedIn) "充值" else "登录",
                 onClick = if (signedIn) onTopup else onLogin,
-                kind = NightButtonKind.Primary,
-                size = NightButtonSize.M,
+                kind = VocaButtonKind.Primary,
+                size = VocaButtonSize.M,
             )
-        }
-        if (signedIn && (activeSub != null || activeAuto != null)) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (activeSub != null) {
-                    val subLabel = buildString {
-                        append(activeSub.planName.ifBlank { "连续月卡" })
-                        if (activeSub.cancelAtPeriodEnd) {
-                            append(" · 待取消")
-                        } else if (activeSub.currentPeriodEndSec > 0L) {
-                            append(" · ")
-                            append(formatShortMonthDay(activeSub.currentPeriodEndSec))
-                            append(" 续费")
-                        }
-                    }
-                    NightPill(
-                        label = subLabel,
-                        fill = Palette.s2,
-                        contentColor = if (activeSub.cancelAtPeriodEnd) Palette.amber else Palette.lime,
-                        height = 24.dp,
-                        horizontalPadding = 10.dp,
-                        textStyle = Type.badge,
-                        onClick = onTopup,
-                    )
-                }
-                if (activeAuto != null) {
-                    NightPill(
-                        label = "≤ ${activeAuto.triggerCredits} 续 ¥${activeAuto.priceYuan.removeSuffix(".00")}",
-                        fill = Palette.s2,
-                        contentColor = Palette.lavender,
-                        height = 24.dp,
-                        horizontalPadding = 10.dp,
-                        textStyle = Type.badge,
-                        onClick = onTopup,
-                    )
-                }
-            }
-        }
     }
-}
-
-internal fun formatShortMonthDay(epochSec: Long): String {
-    if (epochSec <= 0L) return ""
-    val date = Instant.ofEpochSecond(epochSec).atZone(ZoneId.systemDefault()).toLocalDate()
-    return String.format(Locale.US, "%02d/%02d", date.monthValue, date.dayOfMonth)
 }
 
 @Composable
@@ -453,7 +392,7 @@ private fun ProfileNavRow(
         modifier = Modifier
             .fillMaxWidth()
             .height(56.dp)
-            .clip(RoundedCornerShape(18.dp))
+            .clip(VocaTheme.shapes.control)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -468,19 +407,19 @@ private fun ProfileNavRow(
             modifier = Modifier
                 .size(36.dp)
                 .clip(CircleShape)
-                .background(Palette.s3),
+                .background(VocaTheme.colors.surfaceElevated),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = Palette.text2,
+                tint = VocaTheme.colors.text2,
                 modifier = Modifier.size(18.dp),
             )
         }
         Text(
             text = label,
-            style = Type.uiStrong.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium),
+            style = VocaTheme.type.uiStrong.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium),
             modifier = Modifier.weight(1f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -488,10 +427,10 @@ private fun ProfileNavRow(
         if (!value.isNullOrBlank()) {
             Text(
                 text = value,
-                style = Type.nightLabel.copy(
+                style = VocaTheme.type.label.copy(
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
-                    color = Palette.text3,
+                    color = VocaTheme.colors.text3,
                 ),
                 maxLines = 1,
             )
@@ -499,7 +438,7 @@ private fun ProfileNavRow(
         Icon(
             imageVector = FluentIcons.ChevR,
             contentDescription = null,
-            tint = Palette.text4,
+            tint = VocaTheme.colors.text4,
             modifier = Modifier.size(18.dp),
         )
     }
@@ -523,5 +462,5 @@ fun formatMemoryTimestamp(
     }
 }
 
-internal fun formatNightCredits(credits: Long): String =
+internal fun formatCredits(credits: Long): String =
     NumberFormat.getIntegerInstance(Locale.US).format(credits.coerceAtLeast(0L))

@@ -1,5 +1,8 @@
 package com.voca.speaker.ui.session
 
+import com.voca.designsystem.*
+import com.voca.designsystem.icon.FluentIcons
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
@@ -57,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -82,34 +86,11 @@ import androidx.compose.ui.window.PopupProperties
 import com.voca.speaker.data.SessionGroup
 import com.voca.speaker.data.SessionRecord
 import com.voca.speaker.data.groupedByDay
+import com.voca.speaker.ui.chat.practiceModeIcon
 import com.voca.speaker.domain.PracticeMode
 import com.voca.speaker.domain.VocabCard
-import com.voca.speaker.ui.component.FloatingPanel
-import com.voca.speaker.ui.component.FloatingShadowInset
-import com.voca.speaker.ui.component.NightButton
-import com.voca.speaker.ui.component.NightButtonKind
-import com.voca.speaker.ui.component.NightButtonSize
-import com.voca.speaker.ui.component.NightCheck
-import com.voca.speaker.ui.component.NightField
-import com.voca.speaker.ui.component.NightIconButton
-import com.voca.speaker.ui.component.NightIconButtonKind
-import com.voca.speaker.ui.component.NightPill
-import com.voca.speaker.ui.component.NightSheetHeader
-import com.voca.speaker.ui.component.NightStatChip
-import com.voca.speaker.ui.component.Pressable
-import com.voca.speaker.ui.component.VocaAnchorPositionProvider
-import com.voca.speaker.ui.component.VocaTextField
-import com.voca.speaker.ui.component.nightScoreColor
-import com.voca.speaker.ui.component.practiceModeVisual
-import com.voca.speaker.ui.icon.FluentIcons
 import com.voca.speaker.ui.overlay.OverlayController
 import com.voca.speaker.ui.overlay.VocaModal
-import com.voca.speaker.ui.theme.Palette
-import com.voca.speaker.ui.theme.Radius
-import com.voca.speaker.ui.theme.Spacing
-import com.voca.speaker.ui.theme.Type
-import com.voca.speaker.ui.theme.VocaMotion
-import com.voca.speaker.ui.theme.rememberPrefersReducedMotion
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -120,8 +101,8 @@ import kotlinx.coroutines.launch
 private const val UntitledSession = "本次会话"
 
 /** 菜单里那行字：十三号中等字重亮白，删除那行换危险色。 */
-private val MenuLabel = Type.uiStrong.copy(fontSize = 13.sp, lineHeight = 19.sp, color = Palette.text1)
-private val MenuLabelDanger = MenuLabel.copy(color = Palette.danger)
+private val MenuLabel @Composable get() = VocaTheme.type.uiStrong.copy(fontSize = 13.sp, lineHeight = 19.sp, color = VocaTheme.colors.text1)
+private val MenuLabelDanger @Composable get() = MenuLabel.copy(color = VocaTheme.colors.danger)
 
 /** 语块特训在生词库尚空时提供的四条默认高频口语语块（对应夜光 C6 设计稿）。 */
 private val DefaultDrillChunks: List<VocabCard> = listOf(
@@ -156,7 +137,7 @@ object SessionDrawerSpec {
     val NewGlyph = 24.dp
 
     val RowHeight = 44.dp
-    val NightRowHeight = 56.dp
+    val SessionRowHeight = 56.dp
 
     /** 行尾那枚更多图标：十六的图形，只出现在正在看的那一行。 */
     val MoreGlyph = 16.dp
@@ -198,9 +179,9 @@ object SessionDrawerSpec {
     fun cardRadius(progress: Float): Dp {
         val p = progress.coerceIn(0f, 1f)
         return if (p <= 0.5f) {
-            Radius.drawerCardMid * (p / 0.5f)
+            26.dp * (p / 0.5f)
         } else {
-            Radius.drawerCardMid + (Radius.drawerCard - Radius.drawerCardMid) * ((p - 0.5f) / 0.5f)
+            26.dp + (32.dp - 26.dp) * ((p - 0.5f) / 0.5f)
         }
     }
 }
@@ -325,7 +306,7 @@ fun DrawerScaffold(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Palette.bg)
+                .background(VocaTheme.colors.canvas)
                 .clipToBounds()
                 .then(
                     if (gesturesEnabled) {
@@ -371,6 +352,8 @@ fun DrawerScaffold(
                 drawer()
             }
 
+            val drawerShapes = VocaTheme.shapes
+            val drawerShadowColor = VocaTheme.colors.shadowFloat
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -381,13 +364,13 @@ fun DrawerScaffold(
                         scaleX = scale
                         scaleY = scale
                         transformOrigin = TransformOrigin(0.5f, 0.5f)
-                        shape = RoundedCornerShape(SessionDrawerSpec.cardRadius(p))
+                        shape = drawerShapes.dynamicCard(SessionDrawerSpec.cardRadius(p))
                         clip = p > 0.001f
                         shadowElevation = shadowPx * p
-                        spotShadowColor = Palette.shade
-                        ambientShadowColor = Palette.shade
+                        spotShadowColor = drawerShadowColor
+                        ambientShadowColor = drawerShadowColor
                     }
-                    .background(Palette.bg),
+                    .background(VocaTheme.colors.canvas),
             ) {
                 content()
                 if (shown.value) {
@@ -539,21 +522,22 @@ fun SessionDrawer(
     LaunchedEffect(searching) { if (searching) focus.requestFocus() }
 
     val model = remember(sessions, viewingId, query) { sessionDrawerModel(sessions, viewingId, query) }
-    val panelShape = RoundedCornerShape(topEnd = 32.dp, bottomEnd = 32.dp)
+    val panelShape = VocaTheme.shapes.drawerEnd
 
+    val coachGlow = VocaTheme.colors.coachAccent
     Column(
         modifier = Modifier
             .fillMaxHeight()
             .clip(panelShape)
-            .background(Palette.bg)
-            .border(1.dp, Palette.strokeSubtle, panelShape)
+            .background(VocaTheme.colors.canvas)
+            .border(1.dp, VocaTheme.colors.strokeSubtle, panelShape)
             .drawBehind {
                 val glowRadius = 240.dp.toPx()
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            Palette.violet.copy(alpha = 0.30f),
-                            Palette.violet.copy(alpha = 0.10f),
+                            coachGlow.copy(alpha = 0.30f),
+                            coachGlow.copy(alpha = 0.10f),
                             Color.Transparent,
                         ),
                         center = Offset(0f, 0f),
@@ -565,7 +549,7 @@ fun SessionDrawer(
             }
             .windowInsetsPadding(WindowInsets.statusBars)
             .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
-            .padding(horizontal = Spacing.drawer, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
         if (selecting) {
             Row(
@@ -576,14 +560,14 @@ fun SessionDrawer(
             ) {
                 Text(
                     text = "选择会话",
-                    style = Type.nightHeading.copy(fontSize = 22.sp),
+                    style = VocaTheme.type.heading.copy(fontSize = 22.sp),
                     modifier = Modifier.weight(1f),
                 )
                 Text(
                     text = "取消",
-                    style = Type.uiStrong.copy(color = Palette.text2),
+                    style = VocaTheme.type.uiStrong.copy(color = VocaTheme.colors.text2),
                     modifier = Modifier
-                        .clip(RoundedCornerShape(Radius.chip))
+                        .clip(VocaTheme.shapes.chip)
                         .clickable {
                             selecting = false
                             selected = emptySet()
@@ -610,13 +594,13 @@ fun SessionDrawer(
             ) {
                 Text(
                     text = "会话",
-                    style = Type.nightHeading.copy(fontSize = 24.sp, lineHeight = 30.sp),
+                    style = VocaTheme.type.heading.copy(fontSize = 24.sp, lineHeight = 30.sp),
                     modifier = Modifier.weight(1f),
                 )
-                NightIconButton(
+                VocaIconButton(
                     icon = FluentIcons.Search,
                     contentDescription = "搜索会话",
-                    kind = NightIconButtonKind.Surface,
+                    kind = VocaIconButtonKind.Surface,
                     size = 40.dp,
                     iconSize = 20.dp,
                     onClick = { searching = true },
@@ -626,11 +610,11 @@ fun SessionDrawer(
 
         if (!selecting) {
             Spacer(Modifier.height(SessionDrawerSpec.HeaderGap))
-            NightButton(
+            VocaButton(
                 label = "新会话",
                 onClick = onNewSession,
-                kind = NightButtonKind.Primary,
-                size = NightButtonSize.M,
+                kind = VocaButtonKind.Primary,
+                size = VocaButtonSize.M,
                 icon = FluentIcons.Add,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -640,7 +624,7 @@ fun SessionDrawer(
         if (model.groups.isEmpty()) {
             Text(
                 text = if (query.isBlank()) "还没有会话" else "没有匹配的会话",
-                style = Type.nightLabel.copy(color = Palette.text4),
+                style = VocaTheme.type.label.copy(color = VocaTheme.colors.text4),
                 modifier = Modifier.padding(start = 4.dp, top = 12.dp),
             )
             Spacer(Modifier.weight(1f))
@@ -769,19 +753,20 @@ private fun SearchField(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        VocaTextField(
+        VocaField(
             value = query,
             onValueChange = onQueryChange,
             placeholder = "搜索会话",
             singleLine = true,
-            textStyle = Type.uiInk.copy(fontSize = 14.sp),
-            focusRequester = focus,
-            modifier = Modifier.weight(1f),
+            textStyleOverride = VocaTheme.type.ui.copy(color = VocaTheme.colors.text1, fontSize = 14.sp),
+            modifier = Modifier
+                .weight(1f)
+                .focusRequester(focus),
         )
-        NightIconButton(
+        VocaIconButton(
             icon = FluentIcons.Dismiss,
             contentDescription = "收起搜索",
-            kind = NightIconButtonKind.Surface,
+            kind = VocaIconButtonKind.Surface,
             size = 36.dp,
             iconSize = 18.dp,
             onClick = onClose,
@@ -793,7 +778,7 @@ private fun SearchField(
 private fun GroupLabel(group: SessionGroup) {
     Text(
         text = group.label,
-        style = Type.nightLabel.copy(fontSize = 12.sp, color = Palette.text4),
+        style = VocaTheme.type.label.copy(fontSize = 12.sp, color = VocaTheme.colors.text4),
         modifier = Modifier.padding(start = 4.dp, top = 10.dp, bottom = 4.dp),
     )
 }
@@ -810,7 +795,8 @@ private fun SessionRow(
 ) {
     val inset = FloatingShadowInset
     val gap = with(LocalDensity.current) { (4.dp - inset).roundToPx() }
-    val (modeIcon, modeColor) = practiceModeVisual(record.mode)
+    val modeIcon = practiceModeIcon(record.mode)
+    val modeColor = VocaTheme.colors.toneColor(record.mode.tone)
     val avgScore = remember(record.pronunciationAvg, record.grammarAvg) {
         val p = record.pronunciationAvg
         val g = record.grammarAvg
@@ -827,10 +813,10 @@ private fun SessionRow(
         Pressable(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(SessionDrawerSpec.NightRowHeight),
-            shape = RoundedCornerShape(Radius.drawerRow),
-            resting = if (current && !selecting) Palette.s2 else Color.Transparent,
-            border = if (current && !selecting) BorderStroke(1.dp, Palette.lime.copy(alpha = 0.30f)) else null,
+                .height(SessionDrawerSpec.SessionRowHeight),
+            shape = VocaTheme.shapes.control,
+            resting = if (current && !selecting) VocaTheme.colors.surfaceRaised else Color.Transparent,
+            border = if (current && !selecting) BorderStroke(1.dp, VocaTheme.colors.you.copy(alpha = 0.30f)) else null,
             onClick = onClick,
             onLongClick = onLongClick,
             contentAlignment = Alignment.CenterStart,
@@ -843,7 +829,7 @@ private fun SessionRow(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (selecting) {
-                    NightCheck(checked = checked, onToggle = onClick)
+                    VocaCheck(checked = checked, onToggle = onClick)
                 }
                 Box(
                     modifier = Modifier
@@ -862,9 +848,9 @@ private fun SessionRow(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = record.name.ifBlank { UntitledSession },
-                        style = Type.sessionTitle.copy(
+                        style = VocaTheme.type.sessionTitle.copy(
                             fontWeight = if (current) FontWeight.Medium else FontWeight.Normal,
-                            color = Palette.text1,
+                            color = VocaTheme.colors.text1,
                         ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -872,10 +858,10 @@ private fun SessionRow(
                     if (modeTag != null) {
                         Text(
                             text = modeTag,
-                            style = Type.nightBody.copy(
+                            style = VocaTheme.type.body.copy(
                                 fontSize = 12.sp,
                                 lineHeight = 16.sp,
-                                color = Palette.text3,
+                                color = VocaTheme.colors.text3,
                             ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -885,8 +871,8 @@ private fun SessionRow(
                 if (avgScore != null) {
                     Text(
                         text = avgScore.toString(),
-                        style = Type.monoScore.copy(
-                            color = nightScoreColor(avgScore),
+                        style = VocaTheme.type.monoScore.copy(
+                            color = VocaTheme.colors.scoreColor(avgScore),
                         ),
                         maxLines = 1,
                     )
@@ -920,7 +906,7 @@ private fun SessionRow(
                         },
                 ) {
                     FloatingPanel(
-                        shape = RoundedCornerShape(Radius.card),
+                        shape = VocaTheme.shapes.card,
                         modifier = Modifier.width(SessionDrawerSpec.MenuWidth),
                     ) {
                         SessionMenu(menu)
@@ -938,16 +924,16 @@ private fun SessionMenu(menu: SessionMenuActions) {
         modifier = Modifier.padding(6.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        SessionMenuRow("重命名", FluentIcons.Edit, Palette.text2, MenuLabel, menu.onRename)
-        SessionMenuRow("批量选择", FluentIcons.Check, Palette.text2, MenuLabel, menu.onBatchSelect)
+        SessionMenuRow("重命名", FluentIcons.Edit, VocaTheme.colors.text2, MenuLabel, menu.onRename)
+        SessionMenuRow("批量选择", FluentIcons.Check, VocaTheme.colors.text2, MenuLabel, menu.onBatchSelect)
         Box(
             modifier = Modifier
                 .align(Alignment.CenterHorizontally)
                 .width(SessionDrawerSpec.MenuRuleWidth)
                 .height(1.dp)
-                .background(Palette.strokeSoft),
+                .background(VocaTheme.colors.strokeSoft),
         )
-        SessionMenuRow("删除", FluentIcons.Delete, Palette.danger, MenuLabelDanger, menu.onDelete)
+        SessionMenuRow("删除", FluentIcons.Delete, VocaTheme.colors.danger, MenuLabelDanger, menu.onDelete)
     }
 }
 
@@ -961,7 +947,7 @@ private fun SessionMenuRow(
 ) {
     Pressable(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(Radius.chip),
+        shape = VocaTheme.shapes.chip,
         onClick = onClick,
     ) {
         Row(
@@ -999,21 +985,21 @@ private fun DrawerBatchBar(
     ) {
         Row(
             modifier = Modifier
-                .clip(RoundedCornerShape(Radius.chip))
+                .clip(VocaTheme.shapes.chip)
                 .clickable(onClick = onSelectAll)
                 .padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            NightCheck(checked = allSelected, onToggle = onSelectAll)
-            Text("全选", style = Type.uiStrong.copy(color = Palette.text1))
+            VocaCheck(checked = allSelected, onToggle = onSelectAll)
+            Text("全选", style = VocaTheme.type.uiStrong.copy(color = VocaTheme.colors.text1))
         }
         Spacer(Modifier.weight(1f))
-        NightButton(
+        VocaButton(
             label = "删除 $count 项",
             onClick = onDelete,
-            kind = NightButtonKind.Danger,
-            size = NightButtonSize.M,
+            kind = VocaButtonKind.Danger,
+            size = VocaButtonSize.M,
             enabled = count > 0,
         )
     }
@@ -1032,16 +1018,16 @@ private fun DrawerDock(
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        NightStatChip(
+        VocaStatChip(
             label = "$streakDays 天",
             icon = FluentIcons.Fire,
-            iconTint = Palette.amber,
+            iconTint = VocaTheme.colors.warning,
             onClick = onOpenProfile,
         )
-        NightIconButton(
+        VocaIconButton(
             icon = FluentIcons.Settings,
             contentDescription = "设置",
-            kind = NightIconButtonKind.Surface,
+            kind = VocaIconButtonKind.Surface,
             size = 40.dp,
             iconSize = 20.dp,
             onClick = onSettings,
@@ -1085,8 +1071,8 @@ fun NewSessionModeSheet(
                 indication = null,
                 onClick = {},
             ),
-        color = Palette.s1,
-        shape = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet),
+        color = VocaTheme.colors.surface,
+        shape = VocaTheme.shapes.sheetTop,
     ) {
             Column(
                 modifier = Modifier
@@ -1094,7 +1080,7 @@ fun NewSessionModeSheet(
                     .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
                     .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
             ) {
-                NightSheetHeader(
+                VocaSheetHeader(
                     title = "新会话",
                     onClose = onDismiss,
                 )
@@ -1110,7 +1096,8 @@ fun NewSessionModeSheet(
                     val dueCount = remember(vocab) { vocab.count { it.repeats > 0 } }
                     PracticeMode.entries.forEach { mode ->
                         val active = mode == selectedMode
-                        val (icon, accent) = practiceModeVisual(mode)
+                        val icon = practiceModeIcon(mode)
+                        val accent = VocaTheme.colors.toneColor(mode.tone)
                         val meta = if (mode == PracticeMode.BlindRecall && dueCount > 0) {
                             "$dueCount 条"
                         } else {
@@ -1135,14 +1122,14 @@ fun NewSessionModeSheet(
                             ) {
                                 candidateChunks.forEach { card ->
                                     val picked = card.id in selectedChunkIds
-                                    NightPill(
+                                    VocaPill(
                                         label = card.word,
                                         height = 30.dp,
-                                        fill = if (picked) Palette.lavender.copy(alpha = 0.18f) else Palette.s3,
-                                        contentColor = if (picked) Palette.lavender else Palette.text3,
+                                        fill = if (picked) VocaTheme.colors.grammar.copy(alpha = 0.18f) else VocaTheme.colors.surfaceElevated,
+                                        contentColor = if (picked) VocaTheme.colors.grammar else VocaTheme.colors.text3,
                                         icon = if (picked) FluentIcons.Check else FluentIcons.Add,
                                         iconSize = 13.dp,
-                                        textStyle = Type.nightLabel.copy(
+                                        textStyle = VocaTheme.type.label.copy(
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.Medium,
                                         ),
@@ -1159,7 +1146,7 @@ fun NewSessionModeSheet(
                         }
 
                         if (active && mode == PracticeMode.ScriptPause) {
-                            NightField(
+                            VocaField(
                                 value = scriptText,
                                 onValueChange = { scriptText = it },
                                 placeholder = "贴入英文台词或播客片段…",
@@ -1183,11 +1170,11 @@ fun NewSessionModeSheet(
                     PracticeMode.ScriptPause -> "开始"
                 }
                 val ctaKind = if (selectedMode == PracticeMode.Free) {
-                    NightButtonKind.Primary
+                    VocaButtonKind.Primary
                 } else {
-                    NightButtonKind.Coach
+                    VocaButtonKind.Coach
                 }
-                NightButton(
+                VocaButton(
                     label = ctaLabel,
                     onClick = {
                         val chosenChunks = if (selectedMode == PracticeMode.ChunkDrill) {
@@ -1198,7 +1185,7 @@ fun NewSessionModeSheet(
                         onStart(selectedMode, chosenChunks, scriptText.trim())
                     },
                     kind = ctaKind,
-                    size = NightButtonSize.L,
+                    size = VocaButtonSize.L,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 8.dp),
@@ -1216,12 +1203,12 @@ private fun ModeOptionRow(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(20.dp)
+    val shape = VocaTheme.shapes.control
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(if (selected) Palette.s2 else Color.Transparent)
+            .background(if (selected) VocaTheme.colors.surfaceRaised else Color.Transparent)
             .then(
                 if (selected) Modifier.border(1.dp, accent.copy(alpha = 0.5f), shape)
                 else Modifier,
@@ -1252,17 +1239,17 @@ private fun ModeOptionRow(
         }
         Text(
             text = name,
-            style = Type.uiStrong.copy(fontSize = 16.sp, color = Palette.text1),
+            style = VocaTheme.type.uiStrong.copy(fontSize = 16.sp, color = VocaTheme.colors.text1),
             modifier = Modifier.weight(1f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Text(
             text = meta,
-            style = Type.nightLabel.copy(
+            style = VocaTheme.type.label.copy(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
-                color = Palette.text3,
+                color = VocaTheme.colors.text3,
             ),
             maxLines = 1,
         )

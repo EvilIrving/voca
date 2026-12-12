@@ -1,5 +1,8 @@
 package com.voca.speaker.ui.settings
 
+import com.voca.designsystem.*
+import com.voca.designsystem.icon.FluentIcons
+
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -47,14 +50,6 @@ import com.voca.speaker.domain.HostedVoiceCatalog
 import com.voca.speaker.domain.TtsSettings
 import com.voca.speaker.domain.TtsVendor
 import com.voca.speaker.domain.TtsVoiceCatalog
-import com.voca.speaker.ui.component.FloatingShadowInset
-import com.voca.speaker.ui.component.VocaAnchorPositionProvider
-import com.voca.speaker.ui.icon.FluentIcons
-import com.voca.speaker.ui.theme.Palette
-import com.voca.speaker.ui.theme.Radius
-import com.voca.speaker.ui.theme.Type
-import com.voca.speaker.ui.theme.VocaMotion
-import com.voca.speaker.ui.theme.rememberPrefersReducedMotion
 
 /** 配置行固定五十四；选项行不管带不带副行都固定四十四。 */
 internal val ConfigRowHeight = 54.dp
@@ -155,7 +150,7 @@ internal fun AuthKind.label(): String = when (this) {
 fun ModelMenu(spec: MenuSpec, onPick: (String) -> Unit, onDismiss: () -> Unit) {
     val inset = FloatingShadowInset
     val gap = with(LocalDensity.current) { (4.dp - inset).roundToPx() }
-    val shape = RoundedCornerShape(Radius.card)
+    val shape = VocaTheme.shapes.card
     Popup(
         popupPositionProvider = remember(gap) { VocaAnchorPositionProvider(gapPx = gap) },
         onDismissRequest = onDismiss,
@@ -184,8 +179,8 @@ fun ModelMenu(spec: MenuSpec, onPick: (String) -> Unit, onDismiss: () -> Unit) {
                 modifier = Modifier
                     .width(MenuWidth)
                     .clip(shape)
-                    .background(Palette.s1)
-                    .border(1.dp, Palette.strokeSoft, shape)
+                    .background(VocaTheme.colors.surface)
+                    .border(1.dp, VocaTheme.colors.strokeSoft, shape)
                     .padding(6.dp)
                     .heightIn(max = MenuMaxHeight)
                     .verticalScroll(rememberScrollState()),
@@ -197,7 +192,7 @@ fun ModelMenu(spec: MenuSpec, onPick: (String) -> Unit, onDismiss: () -> Unit) {
                     if (newGroup) {
                         Text(
                             text = option.group,
-                            style = Type.nightLabel.copy(fontSize = 11.sp, color = Palette.text4),
+                            style = VocaTheme.type.label.copy(fontSize = 11.sp, color = VocaTheme.colors.text4),
                             modifier = Modifier.padding(start = 10.dp, top = 6.dp, bottom = 2.dp),
                         )
                     }
@@ -210,13 +205,13 @@ fun ModelMenu(spec: MenuSpec, onPick: (String) -> Unit, onDismiss: () -> Unit) {
 
 @Composable
 private fun MenuRow(option: MenuOption, selected: Boolean, onPick: (String) -> Unit) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = VocaTheme.shapes.correction
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = OptionRowHeight)
             .clip(shape)
-            .background(if (selected) Palette.lime.copy(alpha = 0.10f) else Color.Transparent)
+            .background(if (selected) VocaTheme.colors.you.copy(alpha = 0.10f) else Color.Transparent)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -229,10 +224,10 @@ private fun MenuRow(option: MenuOption, selected: Boolean, onPick: (String) -> U
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
             Text(
                 text = option.label,
-                style = Type.uiStrong.copy(
+                style = VocaTheme.type.uiStrong.copy(
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
-                    color = if (selected) Palette.lime else Palette.text1,
+                    color = if (selected) VocaTheme.colors.you else VocaTheme.colors.text1,
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -241,10 +236,10 @@ private fun MenuRow(option: MenuOption, selected: Boolean, onPick: (String) -> U
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = it,
-                    style = Type.nightLabel.copy(
+                    style = VocaTheme.type.label.copy(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
-                        color = Palette.text3,
+                        color = VocaTheme.colors.text3,
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -257,7 +252,7 @@ private fun MenuRow(option: MenuOption, selected: Boolean, onPick: (String) -> U
                 imageVector = FluentIcons.Check,
                 contentDescription = null,
                 modifier = Modifier.size(16.dp),
-                tint = Palette.lime,
+                tint = VocaTheme.colors.you,
             )
         }
     }

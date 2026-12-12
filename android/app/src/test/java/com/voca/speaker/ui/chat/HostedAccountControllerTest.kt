@@ -4,17 +4,10 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.voca.speaker.data.ProviderFault
 import com.voca.speaker.data.hosted.HostedAccountClient
-import com.voca.speaker.data.hosted.HostedHttp
-import com.voca.speaker.data.hosted.HostedSpeechSynthesizer
 import com.voca.speaker.data.hosted.TopupPack
 import com.voca.speaker.data.net.VocaNet
 import com.voca.speaker.data.settings.SettingsStore
-import com.voca.speaker.data.speech.TtsResult
-import com.voca.speaker.domain.ActiveSubscription
-import com.voca.speaker.domain.HostedBillingState
 import com.voca.speaker.domain.HostedSettings
-import com.voca.speaker.ui.profile.SubscriptionCta
-import com.voca.speaker.ui.profile.resolveSubscriptionCta
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -28,7 +21,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import okhttp3.Interceptor
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
@@ -527,216 +519,16 @@ class HostedAccountControllerTest {
     }
 
     @Test
-    fun `周期订阅下单与前台回跳主动同步订阅并触发庆贺页`() = runBlocking {
-        var syncCalled = false
-        val client = fakeClient { req ->
-            when (req.url.encodedPath) {
-                "/v1/billing/alipay/subscription/checkout" -> jsonResponse(
-                    req,
-                    200,
-                    """{"subscription_id":"sub_1","plan_id":"sub_lite","checkout_url":"alipays://platformapi/startapp?appId=20000067","environment":"sandbox"}""",
-                )
-                "/v1/billing/alipay/subscription/sync" -> {
-                    syncCalled = true
-                    jsonResponse(
-                        req,
-                        200,
-                        """{"added_credits":1200,"credits":1400,"subscription":{"subscription_id":"sub_1","plan_id":"sub_lite","plan_name":"轻练月卡","price_yuan":"9.90","status":"ACTIVE","period_credits":1200,"remaining_credits":1200,"current_period_start":1765200000,"current_period_end":1767878400,"cancel_at_period_end":false}}""",
-                    )
-                }
-                "/v1/account/me" -> jsonResponse(
-                    req,
-                    200,
-                    """{
-                        "account":{"id":"u1","email":"user@example.com","credits":1400,"subscription_credits":1200,"permanent_credits":200,"estimated_turns":140,"estimated_minutes":126},
-                        "voices":[],
-                        "billing":{
-                            "subscription_enabled":true,
-                            "auto_renewal_enabled":true,
-                            "environment":"sandbox",
-                            "auto_renewal_mode":"sandbox_sim",
-                            "subscription":{"subscription_id":"sub_1","plan_id":"sub_lite","plan_name":"轻练月卡","price_yuan":"9.90","status":"ACTIVE","period_credits":1200,"remaining_credits":1200,"current_period_start":1765200000,"current_period_end":1767878400,"cancel_at_period_end":false}
-                        }
-                    }""",
-                )
-                else -> jsonResponse(req, 404, """{}""")
-            }
-        }
-        seedSignedIn(token = "tok-sub", credits = 200L, enabled = true)
-        val controller = newController(client)
-
-        controller.requestSubscriptionCheckout("sub_lite")
-        awaitUntil { !controller.busy.value && controller.pendingTopupUrl.value != null }
-        assertEquals("alipays://platformapi/startapp?appId=20000067", controller.pendingTopupUrl.value)
-
-        controller.onForegroundResume()
-        awaitUntil { syncCalled && controller.lastTopupSuccess.value != null }
-
-        val success = controller.lastTopupSuccess.value!!
-        assertEquals(TopupSuccessKind.Subscription, success.kind)
-        assertEquals(1200L, success.addedCredits)
-        assertEquals(1400L, success.totalCredits)
-        assertEquals("轻练月卡", success.detail)
-        assertEquals(1200L, controller.billingState.value.subscriptionCredits)
-        assertEquals(200L, controller.billingState.value.permanentCredits)
-        assertEquals("ACTIVE", controller.billingState.value.subscription?.status)
-    }
-
-    @Test
-    fun `低余额自动续购签约与关闭同步状态`() = runBlocking {
-        var arActive = false
-        val client = fakeClient { req ->
-            when (req.url.encodedPath) {
-                "/v1/billing/alipay/auto-renewal/sign" -> {
-                    arActive = true
-                    jsonResponse(
-                        req,
-                        200,
-                        """{"external_agreement_no":"voca_ar_1","pack_id":"ar_10000","trigger_credits":500,"grant_credits":10000,"price_yuan":"85.00","environment":"sandbox_sim","status":"NORMAL","simulated_active":true}""",
-                    )
-                }
-                "/v1/billing/alipay/auto-renewal/disable" -> {
-                    arActive = false
-                    jsonResponse(req, 200, """{"ok":true}""")
-                }
-                "/v1/account/me" -> {
-                    val arJson = if (arActive) {
-                        """{"status":"NORMAL","pack_id":"ar_10000","pack_name":"畅学自动续","trigger_credits":500,"grant_credits":10000,"price_yuan":"85.00","total_charges":0}"""
-                    } else {
-                        "null"
-                    }
-                    jsonResponse(
-                        req,
-                        200,
-                        """{
-                            "account":{"id":"u1","email":"user@example.com","credits":200,"subscription_credits":0,"permanent_credits":200},
-                            "voices":[],
-                            "billing":{"subscription_enabled":false,"auto_renewal_enabled":true,"environment":"sandbox_sim","auto_renewal_mode":"sandbox_sim","auto_renewal":$arJson}
-                        }""",
-                    )
-                }
-                else -> jsonResponse(req, 404, """{}""")
-            }
-        }
-        seedSignedIn(token = "tok-ar", credits = 200L, enabled = true)
-        val controller = newController(client)
-
-        controller.signAutoRenewal("ar_10000", 500L)
-        awaitUntil { !controller.busy.value && controller.billingState.value.autoRenewal?.isActive == true }
-        val success = controller.lastTopupSuccess.value!!
-        assertEquals(TopupSuccessKind.AutoRenewal, success.kind)
-        assertEquals("≤ 500 自动续 ¥85.00", success.detail)
-
-        controller.disableAutoRenewal()
-        awaitUntil { !controller.busy.value && controller.billingState.value.autoRenewal == null }
-    }
-
-    @Test
-    fun `取消订阅变更且到账为零时不触发虚假庆贺，预约降级与恢复续订仅弹状态提示`() = runBlocking {
-        var pendingPlanId = ""
-        var pendingPlanName = ""
-        var cancelAtPeriodEnd = false
-        var syncAdded = 0L
-        var credits = 1400L
-        val client = fakeClient { req ->
-            when (req.url.encodedPath) {
-                "/v1/billing/alipay/subscription/modify" -> jsonResponse(
-                    req,
-                    200,
-                    """{"subscription_id":"sub_1","plan_id":"sub_lite","checkout_url":"alipays://platformapi/startapp?appId=20000067","environment":"sandbox","immediate":false}""",
-                )
-                "/v1/billing/alipay/subscription/sync" -> jsonResponse(
-                    req,
-                    200,
-                    """{"added_credits":$syncAdded,"credits":$credits,"subscription":{"subscription_id":"sub_1","plan_id":"sub_lite","plan_name":"轻练月卡","price_yuan":"9.90","status":"ACTIVE","period_credits":1200,"remaining_credits":1200,"current_period_start":1765200000,"current_period_end":1767878400,"cancel_at_period_end":$cancelAtPeriodEnd,"pending_plan_id":"$pendingPlanId","pending_plan_name":"$pendingPlanName"}}""",
-                )
-                "/v1/account/me" -> jsonResponse(
-                    req,
-                    200,
-                    """{
-                        "account":{"id":"u1","email":"user@example.com","credits":$credits,"subscription_credits":1200,"permanent_credits":200},
-                        "voices":[],
-                        "billing":{
-                            "subscription_enabled":true,
-                            "auto_renewal_enabled":true,
-                            "subscription":{"subscription_id":"sub_1","plan_id":"sub_lite","plan_name":"轻练月卡","price_yuan":"9.90","status":"ACTIVE","period_credits":1200,"remaining_credits":1200,"current_period_start":1765200000,"current_period_end":1767878400,"cancel_at_period_end":$cancelAtPeriodEnd,"pending_plan_id":"$pendingPlanId","pending_plan_name":"$pendingPlanName"}
-                        }
-                    }""",
-                )
-                else -> jsonResponse(req, 404, """{}""")
-            }
-        }
-        seedSignedIn(token = "tok-mod", credits = 1400L, enabled = true)
-        val controller = newController(client)
-        controller.refreshAccount()
-        awaitUntil { controller.billingState.value.subscription?.status == "ACTIVE" }
-
-        controller.modifySubscription("upgrade", "sub_pro")
-        awaitUntil { !controller.busy.value && controller.pendingTopupUrl.value != null }
-        controller.consumePendingTopupUrl(controller.pendingTopupUrl.value!!)
-
-        controller.onForegroundResume()
-        delay(80L)
-        assertNull(controller.lastTopupSuccess.value)
-        assertTrue(notices.isEmpty())
-
-        controller.modifySubscription("downgrade", "sub_lite_next")
-        awaitUntil { !controller.busy.value && controller.pendingTopupUrl.value != null }
-        controller.consumePendingTopupUrl(controller.pendingTopupUrl.value!!)
-        pendingPlanId = "sub_lite_next"
-        pendingPlanName = "下期轻卡"
-
-        controller.onForegroundResume()
-        awaitUntil { notices.isNotEmpty() }
-        assertNull(controller.lastTopupSuccess.value)
-        assertEquals(listOf("已预约下周期切换"), notices.toList())
-
-        notices.clear()
-        cancelAtPeriodEnd = true
-        controller.refreshAccount()
-        awaitUntil { controller.billingState.value.subscription?.cancelAtPeriodEnd == true }
-
-        controller.modifySubscription("revert_cancel")
-        awaitUntil { !controller.busy.value && controller.pendingTopupUrl.value != null }
-        controller.consumePendingTopupUrl(controller.pendingTopupUrl.value!!)
-        cancelAtPeriodEnd = false
-
-        controller.onForegroundResume()
-        awaitUntil { notices.isNotEmpty() }
-        assertNull(controller.lastTopupSuccess.value)
-        assertEquals(listOf("已恢复自动续订"), notices.toList())
-
-        notices.clear()
-        controller.modifySubscription("upgrade", "sub_pro")
-        awaitUntil { !controller.busy.value && controller.pendingTopupUrl.value != null }
-        controller.consumePendingTopupUrl(controller.pendingTopupUrl.value!!)
-        syncAdded = 2000L
-        credits = 3400L
-
-        controller.onForegroundResume()
-        awaitUntil { controller.lastTopupSuccess.value != null }
-        assertEquals(TopupSuccessKind.Subscription, controller.lastTopupSuccess.value!!.kind)
-        assertEquals(2000L, controller.lastTopupSuccess.value!!.addedCredits)
-        assertEquals(3400L, controller.lastTopupSuccess.value!!.totalCredits)
-        assertEquals(listOf("订阅已生效，到账 2000 Credits"), notices.toList())
-    }
-
-    @Test
-    fun `在途刷新晚于退出登录返回时不泄漏计费状态或庆贺载荷`() = runBlocking {
+    fun `在途刷新晚于退出登录返回时不泄漏余额或庆贺载荷`() = runBlocking {
         val meEntered = CountDownLatch(1)
         val releaseMe = CountDownLatch(1)
         val meFinished = CountDownLatch(1)
         val client = fakeClient { req ->
             when (req.url.encodedPath) {
-                "/v1/billing/alipay/subscription/checkout" -> jsonResponse(
+                "/v1/billing/aichashou/checkout" -> jsonResponse(
                     req,
                     200,
-                    """{"subscription_id":"sub_1","plan_id":"sub_lite","checkout_url":"alipays://platformapi/startapp?appId=20000067"}""",
-                )
-                "/v1/billing/alipay/subscription/sync" -> jsonResponse(
-                    req,
-                    200,
-                    """{"added_credits":1200,"credits":1400}""",
+                    """{"purchase_url":"https://pay.example.com/topup","credits":200}""",
                 )
                 "/v1/account/me" -> {
                     meEntered.countDown()
@@ -745,15 +537,7 @@ class HostedAccountControllerTest {
                         jsonResponse(
                             req,
                             200,
-                            """{
-                                "account":{"id":"u1","email":"user@example.com","credits":1400,"subscription_credits":1200,"permanent_credits":200},
-                                "voices":[],
-                                "billing":{
-                                    "subscription_enabled":true,
-                                    "auto_renewal_enabled":true,
-                                    "subscription":{"subscription_id":"sub_1","plan_id":"sub_lite","plan_name":"轻练月卡","price_yuan":"9.90","status":"ACTIVE","period_credits":1200,"remaining_credits":1200,"current_period_start":1765200000,"current_period_end":1767878400,"cancel_at_period_end":false}
-                                }
-                            }""",
+                            """{"account":{"id":"u1","email":"user@example.com","credits":1200},"voices":[]}""",
                         )
                     } finally {
                         meFinished.countDown()
@@ -766,7 +550,7 @@ class HostedAccountControllerTest {
         seedSignedIn(token = "tok-logout-race", credits = 200L, enabled = true)
         val controller = newController(client)
 
-        controller.requestSubscriptionCheckout("sub_lite")
+        controller.requestTopup(TopupPack.Basic)
         awaitUntil { !controller.busy.value && controller.pendingTopupUrl.value != null }
 
         controller.onForegroundResume()
@@ -779,219 +563,8 @@ class HostedAccountControllerTest {
 
         assertFalse(settingsStore.settings.value.hosted.signedIn)
         assertEquals(0L, settingsStore.settings.value.hosted.credits)
-        assertEquals(HostedBillingState(), controller.billingState.value)
         assertNull(controller.lastTopupSuccess.value)
         assertEquals(listOf("已退出托管账号"), notices.toList())
-    }
-
-    @Test
-    fun `并发旧刷新晚于较新的前台同步完成时不回退覆写较新订阅与余额`() = runBlocking {
-        val meCallCount = AtomicInteger(0)
-        val staleEntered = CountDownLatch(1)
-        val releaseStale = CountDownLatch(1)
-        val staleFinished = CountDownLatch(1)
-        val client = fakeClient { req ->
-            when (req.url.encodedPath) {
-                "/v1/billing/alipay/subscription/checkout" -> jsonResponse(
-                    req,
-                    200,
-                    """{"subscription_id":"sub_1","plan_id":"sub_lite","checkout_url":"alipays://platformapi/startapp?appId=20000067"}""",
-                )
-                "/v1/billing/alipay/subscription/sync" -> jsonResponse(
-                    req,
-                    200,
-                    """{"added_credits":1200,"credits":1400}""",
-                )
-                "/v1/account/me" -> {
-                    val callIdx = meCallCount.incrementAndGet()
-                    if (callIdx == 1) {
-                        staleEntered.countDown()
-                        releaseStale.await(3, TimeUnit.SECONDS)
-                        try {
-                            jsonResponse(
-                                req,
-                                200,
-                                """{
-                                    "account":{"id":"u1","email":"user@example.com","credits":200,"subscription_credits":0,"permanent_credits":200},
-                                    "voices":[],
-                                    "billing":{"subscription_enabled":true,"auto_renewal_enabled":false,"subscription":null}
-                                }""",
-                            )
-                        } finally {
-                            staleFinished.countDown()
-                        }
-                    } else {
-                        jsonResponse(
-                            req,
-                            200,
-                            """{
-                                "account":{"id":"u1","email":"user@example.com","credits":1400,"subscription_credits":1200,"permanent_credits":200},
-                                "voices":[],
-                                "billing":{
-                                    "subscription_enabled":true,
-                                    "auto_renewal_enabled":true,
-                                    "subscription":{"subscription_id":"sub_1","plan_id":"sub_lite","plan_name":"轻练月卡","price_yuan":"9.90","status":"ACTIVE","period_credits":1200,"remaining_credits":1200,"current_period_start":1765200000,"current_period_end":1767878400,"cancel_at_period_end":false}
-                                }
-                            }""",
-                        )
-                    }
-                }
-                else -> jsonResponse(req, 404, """{}""")
-            }
-        }
-        seedSignedIn(token = "tok-ooo", credits = 200L, enabled = true)
-        val controller = newController(client)
-
-        controller.requestSubscriptionCheckout("sub_lite")
-        awaitUntil { !controller.busy.value && controller.pendingTopupUrl.value != null }
-
-        controller.refreshAccount()
-        assertTrue(staleEntered.await(2, TimeUnit.SECONDS))
-
-        controller.onForegroundResume()
-        awaitUntil {
-            settingsStore.settings.value.hosted.credits == 1400L &&
-                controller.billingState.value.subscription?.status == "ACTIVE"
-        }
-
-        releaseStale.countDown()
-        assertTrue(staleFinished.await(2, TimeUnit.SECONDS))
-        delay(80L)
-
-        assertEquals(1400L, settingsStore.settings.value.hosted.credits)
-        assertEquals("ACTIVE", controller.billingState.value.subscription?.status)
-        assertEquals(1200L, controller.billingState.value.subscriptionCredits)
-        assertEquals(200L, controller.billingState.value.permanentCredits)
-    }
-
-    @Test
-    fun `redeemCode 同步更新 permanentCredits 保持拆分余额与总额一致`() = runBlocking {
-        val client = fakeClient { req ->
-            when (req.url.encodedPath) {
-                "/v1/account/me" -> jsonResponse(
-                    req,
-                    200,
-                    """{
-                        "account":{"id":"u1","email":"user@example.com","credits":1400,"subscription_credits":1200,"permanent_credits":200},
-                        "voices":[],
-                        "billing":{"subscription_enabled":true,"auto_renewal_enabled":false}
-                    }""",
-                )
-                "/v1/account/redeem" -> jsonResponse(
-                    req,
-                    200,
-                    """{"credited_credits":500,"credits":1900}""",
-                )
-                else -> jsonResponse(req, 404, """{}""")
-            }
-        }
-        seedSignedIn(token = "tok-redeem-sync", credits = 1400L, enabled = true)
-        val controller = newController(client)
-
-        controller.refreshAccount()
-        awaitUntil { controller.billingState.value.subscriptionCredits == 1200L }
-
-        controller.redeemCode("VOCA-500")
-        awaitUntil { !controller.busy.value }
-
-        val hostedCredits = settingsStore.settings.value.hosted.credits
-        val billing = controller.billingState.value
-        assertEquals(1900L, hostedCredits)
-        assertEquals(1200L, billing.subscriptionCredits)
-        assertEquals(700L, billing.permanentCredits)
-        assertEquals(hostedCredits, billing.subscriptionCredits + billing.permanentCredits)
-    }
-
-    @Test
-    fun `旧版服务端未返回 billing 字段时默认关闭订阅与自动续购能力`() = runBlocking {
-        val client = fakeClient { req ->
-            jsonResponse(
-                req,
-                200,
-                """{"account":{"id":"u1","email":"legacy@example.com","credits":350},"voices":[]}""",
-            )
-        }
-        seedSignedIn(token = "tok-legacy-server", credits = 100L, enabled = true)
-        val controller = newController(client)
-
-        controller.refreshAccount()
-        awaitUntil { settingsStore.settings.value.hosted.credits == 350L }
-
-        val billing = controller.billingState.value
-        assertFalse(billing.subscriptionEnabled)
-        assertFalse(billing.autoRenewalEnabled)
-        assertNull(billing.subscription)
-        assertNull(billing.autoRenewal)
-        assertEquals(0L, billing.subscriptionCredits)
-        assertEquals(350L, billing.permanentCredits)
-    }
-
-    @Test
-    fun `resolveSubscriptionCta 在 PAST_DUE 宽限期内禁用全部升降级与签约按钮`() {
-        val plans = HostedBillingState.DefaultSubscriptionPlans
-        val lite = plans[0]
-        val pro = plans[1]
-        val max = plans[2]
-
-        val pastDuePro = ActiveSubscription(
-            subscriptionId = "sub_pd",
-            planId = pro.id,
-            planName = pro.name,
-            priceYuan = pro.priceYuan,
-            status = "PAST_DUE",
-            periodCredits = pro.creditsPerCycle,
-            remainingCredits = 500L,
-            currentPeriodStartSec = 1_765_200_000L,
-            currentPeriodEndSec = 1_767_878_400L,
-            cancelAtPeriodEnd = false,
-        )
-        assertEquals(SubscriptionCta("账单待处理", "", false), resolveSubscriptionCta(pastDuePro, pro, pro, busy = false))
-        assertEquals(SubscriptionCta("账单待处理", "", false), resolveSubscriptionCta(pastDuePro, pro, max, busy = false))
-        assertEquals(SubscriptionCta("账单待处理", "", false), resolveSubscriptionCta(pastDuePro, pro, lite, busy = false))
-
-        val activePro = pastDuePro.copy(status = "ACTIVE")
-        assertFalse(resolveSubscriptionCta(activePro, pro, pro, busy = false).enabled)
-        assertEquals("upgrade", resolveSubscriptionCta(activePro, pro, max, busy = false).action)
-        assertEquals("downgrade", resolveSubscriptionCta(activePro, pro, lite, busy = false).action)
-        assertEquals("subscribe", resolveSubscriptionCta(null, null, lite, busy = false).action)
-    }
-
-    @Test
-    fun `HostedSpeechSynthesizer 解析 X-Voca-Auto-Renewed 响应头并保留尾随 onCredits 回调`() = runBlocking {
-        var renewHeader: String? = "1000"
-        val http = OkHttpClient.Builder()
-            .addInterceptor(Interceptor { chain ->
-                val builder = Response.Builder()
-                    .request(chain.request())
-                    .protocol(Protocol.HTTP_1_1)
-                    .code(200)
-                    .message("OK")
-                    .header(HostedHttp.HEADER_CREDITS, "1080")
-                    .body(byteArrayOf(1, 2, 3, 4).toResponseBody("audio/pcm".toMediaType()))
-                renewHeader?.let { builder.header(HostedHttp.HEADER_AUTO_RENEWED, it) }
-                builder.build()
-            })
-            .build()
-
-        val autoRenewedLog = mutableListOf<Long>()
-        val creditsLog = mutableListOf<Long>()
-        val synth = HostedSpeechSynthesizer(
-            baseUrl = TEST_BASE_URL,
-            token = "tok-tts-ar",
-            client = http,
-            onAutoRenewed = { autoRenewedLog += it },
-        ) { creditsLog += it }
-
-        assertEquals(TtsResult.Done, synth.synthesize("Hello world.") {})
-        assertEquals(listOf(1000L), autoRenewedLog)
-        assertEquals(listOf(1080L), creditsLog)
-
-        renewHeader = "0"
-        assertEquals(TtsResult.Done, synth.synthesize("Second.") {})
-        renewHeader = null
-        assertEquals(TtsResult.Done, synth.synthesize("Third.") {})
-        assertEquals(listOf(1000L), autoRenewedLog)
-        assertEquals(listOf(1080L, 1080L, 1080L), creditsLog)
     }
 
     private fun newController(

@@ -1,5 +1,8 @@
 package com.voca.speaker.ui.overlay
 
+import com.voca.designsystem.*
+import com.voca.designsystem.icon.FluentIcons
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
@@ -56,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -77,18 +81,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.voca.speaker.ui.component.FloatingShadowInset
-import com.voca.speaker.ui.component.Pressable
-import com.voca.speaker.ui.component.VocaButton
-import com.voca.speaker.ui.component.VocaButtonStyle
-import com.voca.speaker.ui.component.VocaTextField
-import com.voca.speaker.ui.icon.FluentIcons
-import com.voca.speaker.ui.theme.Palette
-import com.voca.speaker.ui.theme.Radius
-import com.voca.speaker.ui.theme.Spacing
-import com.voca.speaker.ui.theme.Type
-import com.voca.speaker.ui.theme.VocaMotion
-import com.voca.speaker.ui.theme.rememberPrefersReducedMotion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -97,31 +89,31 @@ import kotlinx.coroutines.flow.asStateFlow
 private const val DefaultNoticeDurationMs = 2_400L
 private const val DefaultActionNoticeDurationMs = 5_000L
 
-private val NoticePillShape = RoundedCornerShape(Radius.pill)
-private val ModalSheetShape = RoundedCornerShape(Radius.sheet)
-private val SecondaryActionShape = RoundedCornerShape(Radius.chip)
-private val FeedbackCheckboxShape = RoundedCornerShape(5.dp)
-private val NoticeActionShadow = Shadow(
+private val NoticePillShape @Composable get() = VocaTheme.shapes.pill
+private val ModalSheetShape @Composable get() = VocaTheme.shapes.sheet
+private val SecondaryActionShape @Composable get() = VocaTheme.shapes.chip
+private val FeedbackCheckboxShape @Composable get() = VocaTheme.shapes.xs
+private val NoticeActionShadow @Composable get() = Shadow(
     radius = 8.dp,
-    color = Palette.shade,
+    color = VocaTheme.colors.shadowFloat,
     offset = DpOffset(0.dp, 2.dp),
 )
-private val ModalShadow = Shadow(
+private val ModalShadow @Composable get() = Shadow(
     radius = 16.dp,
-    color = Palette.shade,
+    color = VocaTheme.colors.shadowFloat,
     offset = DpOffset(0.dp, 4.dp),
 )
-private val NoticeMessageStyle = Type.nightBody.copy(
+private val NoticeMessageStyle @Composable get() = VocaTheme.type.body.copy(
     fontSize = 14.sp,
     lineHeight = 20.sp,
     fontWeight = FontWeight.Medium,
-    color = Palette.text1,
+    color = VocaTheme.colors.text1,
 )
-private val NoticeActionStyle = Type.nightLabel.copy(
+private val NoticeActionStyle @Composable get() = VocaTheme.type.label.copy(
     fontSize = 13.sp,
     lineHeight = 16.sp,
     fontWeight = FontWeight.Bold,
-    color = Palette.bg,
+    color = VocaTheme.colors.onYou,
 )
 
 @Immutable
@@ -264,7 +256,7 @@ fun VocaNoticeHost(
                 slideInVertically(VocaMotion.toastOffsetSpec) { -it / 2 },
             exit = fadeOut(VocaMotion.toastProgressSpec) +
                 slideOutVertically(VocaMotion.toastOffsetSpec) { -it / 2 },
-            modifier = Modifier.padding(top = 52.dp, start = Spacing.screen, end = Spacing.screen),
+            modifier = Modifier.padding(top = 52.dp, start = VocaTheme.space.edge, end = VocaTheme.space.edge),
         ) {
             shown?.let { notice ->
                 if (notice.hasAction) {
@@ -291,9 +283,9 @@ private fun PlainNoticeCapsule(
 ) {
     Pressable(
         shape = NoticePillShape,
-        resting = Palette.s3,
-        pressing = Palette.s2,
-        border = BorderStroke(1.dp, Palette.strokeSoft),
+        resting = VocaTheme.colors.surfaceElevated,
+        pressing = VocaTheme.colors.surfaceRaised,
+        border = BorderStroke(1.dp, VocaTheme.colors.strokeSoft),
         onClick = onDismiss,
     ) {
         Text(
@@ -313,9 +305,9 @@ private fun ActionNoticeCapsule(
     onAction: () -> Unit,
 ) {
     Surface(
-        color = Palette.s3,
+        color = VocaTheme.colors.surfaceElevated,
         shape = NoticePillShape,
-        border = BorderStroke(1.dp, Palette.strokeSoft),
+        border = BorderStroke(1.dp, VocaTheme.colors.strokeSoft),
         modifier = Modifier
             .widthIn(min = 240.dp, max = 328.dp)
             .dropShadow(NoticePillShape, NoticeActionShadow),
@@ -341,8 +333,8 @@ private fun ActionNoticeCapsule(
             Pressable(
                 modifier = Modifier.semantics { role = Role.Button },
                 shape = NoticePillShape,
-                resting = Palette.lime,
-                pressing = Palette.lime.copy(alpha = 0.85f),
+                resting = VocaTheme.colors.you,
+                pressing = VocaTheme.colors.you.copy(alpha = 0.85f),
                 onClick = onAction,
             ) {
                 Text(
@@ -518,13 +510,13 @@ fun VocaOverlayHost(controller: OverlayController) {
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .imePadding()
-                .padding(horizontal = Spacing.screen, vertical = FloatingShadowInset),
+                .padding(horizontal = VocaTheme.space.edge, vertical = FloatingShadowInset),
             contentAlignment = Alignment.Center,
         ) {
             Surface(
-                color = Palette.card,
+                color = VocaTheme.colors.surface,
                 shape = ModalSheetShape,
-                border = BorderStroke(1.dp, Palette.hairSoft),
+                border = BorderStroke(1.dp, VocaTheme.colors.strokeSoft),
                 modifier = Modifier
                     .widthIn(max = maxCardWidth)
                     .fillMaxWidth()
@@ -576,11 +568,11 @@ private fun ConfirmModalContent(
     modal: VocaModal.Confirm,
     onDismiss: () -> Unit,
 ) {
-    Column(Modifier.padding(Spacing.screen)) {
-        Text(modal.title, style = Type.display)
+    Column(Modifier.padding(VocaTheme.space.edge)) {
+        Text(modal.title, style = VocaTheme.type.subheading)
         if (modal.body.isNotBlank()) {
             Spacer(Modifier.height(8.dp))
-            Text(modal.body, style = Type.ui)
+            Text(modal.body, style = VocaTheme.type.ui)
         }
         Spacer(Modifier.height(16.dp))
         Row(
@@ -591,14 +583,16 @@ private fun ConfirmModalContent(
                 label = modal.cancelLabel,
                 onClick = onDismiss,
                 modifier = Modifier.weight(1f),
-                style = VocaButtonStyle.Secondary,
+                kind = VocaButtonKind.Secondary,
+                size = VocaButtonSize.M,
                 enabled = !modal.busy,
             )
             VocaButton(
                 label = modal.confirmLabel,
                 onClick = modal.onConfirm,
                 modifier = Modifier.weight(1f),
-                style = if (modal.destructive) VocaButtonStyle.Danger else VocaButtonStyle.Primary,
+                kind = if (modal.destructive) VocaButtonKind.Danger else VocaButtonKind.Primary,
+                size = VocaButtonSize.M,
                 enabled = !modal.busy,
                 busy = modal.busy,
             )
@@ -626,23 +620,23 @@ private fun TextEditorModalContent(
         modifier = Modifier
             .heightIn(max = 560.dp)
             .verticalScroll(rememberScrollState())
-            .padding(Spacing.screen),
+            .padding(VocaTheme.space.edge),
     ) {
-        Text(modal.title, style = Type.display)
+        Text(modal.title, style = VocaTheme.type.subheading)
         Spacer(Modifier.height(14.dp))
-        VocaTextField(
+        VocaField(
             value = text,
             onValueChange = { text = clampText(it, modal.maxLength) },
             placeholder = modal.placeholder,
             singleLine = modal.singleLine,
             minLines = if (modal.singleLine) 1 else 6,
             maxLines = if (modal.singleLine) 1 else 14,
-            textStyle = if (modal.singleLine) Type.uiInk else Type.promptProse,
+            textStyleOverride = if (modal.singleLine) VocaTheme.type.ui.copy(color = VocaTheme.colors.text1) else VocaTheme.type.promptProse,
             keyboardOptions = if (modal.singleLine) KeyboardOptions(imeAction = ImeAction.Done) else KeyboardOptions.Default,
             keyboardActions = if (modal.singleLine) KeyboardActions(onDone = { onSubmit(text) }) else KeyboardActions.Default,
-            focusRequester = focus,
             modifier = Modifier
                 .fillMaxWidth()
+                .focusRequester(focus)
                 .then(if (modal.singleLine) Modifier else Modifier.heightIn(min = 160.dp, max = 260.dp))
                 // 返回键收起输入法时不清空焦点，轻点输入框时再次请求唤起输入法。
                 .pointerInput(modal) {
@@ -670,7 +664,7 @@ private fun TextEditorModalContent(
                         .padding(horizontal = 4.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
-                    Text(text = modal.secondaryLabel, style = Type.uiStrongClay)
+                    Text(text = modal.secondaryLabel, style = VocaTheme.type.uiStrong.copy(color = VocaTheme.colors.you))
                 }
             }
         }
@@ -683,13 +677,15 @@ private fun TextEditorModalContent(
                 label = modal.cancelLabel,
                 onClick = onCancel,
                 modifier = Modifier.weight(1f),
-                style = VocaButtonStyle.Secondary,
+                kind = VocaButtonKind.Secondary,
+                size = VocaButtonSize.M,
             )
             VocaButton(
                 label = modal.confirmLabel,
                 onClick = { onSubmit(text) },
                 modifier = Modifier.weight(1f),
-                style = VocaButtonStyle.Primary,
+                kind = VocaButtonKind.Primary,
+                size = VocaButtonSize.M,
             )
         }
     }
@@ -697,11 +693,11 @@ private fun TextEditorModalContent(
 
 @Composable
 private fun BlockingNoticeModalContent(modal: VocaModal.BlockingNotice) {
-    Column(Modifier.padding(Spacing.screen)) {
-        Text(modal.title, style = Type.display)
+    Column(Modifier.padding(VocaTheme.space.edge)) {
+        Text(modal.title, style = VocaTheme.type.subheading)
         if (modal.body.isNotBlank()) {
             Spacer(Modifier.height(10.dp))
-            Text(modal.body, style = Type.ui)
+            Text(modal.body, style = VocaTheme.type.ui)
         }
         if (modal.actionLabel != null && modal.onAction != null) {
             Spacer(Modifier.height(18.dp))
@@ -709,7 +705,8 @@ private fun BlockingNoticeModalContent(modal: VocaModal.BlockingNotice) {
                 label = modal.actionLabel,
                 onClick = modal.onAction,
                 modifier = Modifier.fillMaxWidth(),
-                style = VocaButtonStyle.Primary,
+                kind = VocaButtonKind.Primary,
+                size = VocaButtonSize.M,
             )
         }
     }
@@ -724,8 +721,8 @@ private fun DocumentModalContent(
     LaunchedEffect(modal) {
         scrollState.scrollTo(0)
     }
-    Column(Modifier.padding(Spacing.screen)) {
-        Text(modal.title, style = Type.display)
+    Column(Modifier.padding(VocaTheme.space.edge)) {
+        Text(modal.title, style = VocaTheme.type.subheading)
         if (modal.body.isNotBlank()) {
             Spacer(Modifier.height(12.dp))
             Box(
@@ -737,7 +734,7 @@ private fun DocumentModalContent(
             ) {
                 Text(
                     text = modal.body,
-                    style = Type.promptProse,
+                    style = VocaTheme.type.promptProse,
                 )
             }
         }
@@ -746,7 +743,8 @@ private fun DocumentModalContent(
             label = modal.confirmLabel,
             onClick = onDismiss,
             modifier = Modifier.fillMaxWidth(),
-            style = VocaButtonStyle.Primary,
+            kind = VocaButtonKind.Primary,
+            size = VocaButtonSize.M,
         )
     }
 }
@@ -771,11 +769,11 @@ private fun FeedbackModalContent(
         modifier = Modifier
             .heightIn(max = 560.dp)
             .verticalScroll(rememberScrollState())
-            .padding(Spacing.screen),
+            .padding(VocaTheme.space.edge),
     ) {
-        Text("意见反馈", style = Type.display)
+        Text("意见反馈", style = VocaTheme.type.subheading)
         Spacer(Modifier.height(14.dp))
-        VocaTextField(
+        VocaField(
             value = message,
             onValueChange = { message = it },
             placeholder = "描述遇到的问题或建议",
@@ -783,17 +781,17 @@ private fun FeedbackModalContent(
             minLines = 4,
             maxLines = 8,
             enabled = !modal.busy,
-            textStyle = Type.uiInk,
+            textStyleOverride = VocaTheme.type.ui.copy(color = VocaTheme.colors.text1),
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(10.dp))
-        VocaTextField(
+        VocaField(
             value = contact,
             onValueChange = { contact = it },
             placeholder = "邮箱或联系方式（选填）",
             singleLine = true,
             enabled = !modal.busy,
-            textStyle = Type.uiInk,
+            textStyleOverride = VocaTheme.type.ui.copy(color = VocaTheme.colors.text1),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { submit() }),
             modifier = Modifier.fillMaxWidth(),
@@ -819,7 +817,7 @@ private fun FeedbackModalContent(
             ) {
                 FeedbackCheckBox(checked = includeLog)
                 Spacer(Modifier.width(10.dp))
-                Text(text = "附带诊断日志", style = Type.uiInk)
+                Text(text = "附带诊断日志", style = VocaTheme.type.ui.copy(color = VocaTheme.colors.text1))
             }
         }
         Spacer(Modifier.height(16.dp))
@@ -831,14 +829,16 @@ private fun FeedbackModalContent(
                 label = "取消",
                 onClick = onCancel,
                 modifier = Modifier.weight(1f),
-                style = VocaButtonStyle.Secondary,
+                kind = VocaButtonKind.Secondary,
+                size = VocaButtonSize.M,
                 enabled = !modal.busy,
             )
             VocaButton(
                 label = if (modal.busy) "提交中…" else "提交",
                 onClick = submit,
                 modifier = Modifier.weight(1f),
-                style = VocaButtonStyle.Primary,
+                kind = VocaButtonKind.Primary,
+                size = VocaButtonSize.M,
                 enabled = canSubmit,
                 busy = modal.busy,
             )
@@ -854,9 +854,9 @@ private fun FeedbackCheckBox(checked: Boolean) {
             .clip(FeedbackCheckboxShape)
             .then(
                 if (checked) {
-                    Modifier.background(Palette.clay)
+                    Modifier.background(VocaTheme.colors.you)
                 } else {
-                    Modifier.border(1.dp, Palette.hairStrong, FeedbackCheckboxShape)
+                    Modifier.border(1.dp, VocaTheme.colors.surfaceElevated, FeedbackCheckboxShape)
                 },
             ),
         contentAlignment = Alignment.Center,
@@ -865,7 +865,7 @@ private fun FeedbackCheckBox(checked: Boolean) {
             Icon(
                 imageVector = FluentIcons.CheckMark,
                 contentDescription = null,
-                tint = Palette.card,
+                tint = VocaTheme.colors.surface,
                 modifier = Modifier.size(12.dp),
             )
         }

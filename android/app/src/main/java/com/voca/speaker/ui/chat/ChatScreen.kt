@@ -1,5 +1,8 @@
 package com.voca.speaker.ui.chat
 
+import com.voca.designsystem.*
+import com.voca.designsystem.icon.FluentIcons
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -62,26 +65,14 @@ import com.voca.speaker.domain.Turn
 import com.voca.speaker.ui.component.CoachTypingBubble
 import com.voca.speaker.ui.component.EchoTurn
 import com.voca.speaker.ui.component.HintCard
-import com.voca.speaker.ui.component.NightAmbientCanvas
-import com.voca.speaker.ui.component.NightPill
-import com.voca.speaker.ui.component.NightStatChip
-import com.voca.speaker.ui.component.NightTopBar
-import com.voca.speaker.ui.component.NightTopBarKind
 import com.voca.speaker.ui.component.PlaybackState
 import com.voca.speaker.ui.component.UserBubble
 import com.voca.speaker.ui.component.YouPendingBubble
-import com.voca.speaker.ui.component.nightGlow
-import com.voca.speaker.ui.component.practiceModeVisual
-import com.voca.speaker.ui.icon.FluentIcons
 import com.voca.speaker.ui.session.claimHorizontalDrag
-import com.voca.speaker.ui.theme.Palette
-import com.voca.speaker.ui.theme.Spacing
-import com.voca.speaker.ui.theme.Type
-import com.voca.speaker.ui.theme.VocaMotion
 import kotlinx.coroutines.flow.StateFlow
 
-private val ListBottomPadding = NightDockSpec.TotalBottomClearance + 12.dp
-private val StatusPillBottomPadding = NightDockSpec.DockHeight + NightDockSpec.BottomPadding + 18.dp
+private val ListBottomPadding = VoiceDockSpec.TotalBottomClearance + 12.dp
+private val StatusPillBottomPadding = VoiceDockSpec.DockHeight + VoiceDockSpec.BottomPadding + 18.dp
 
 /**
  * 主对话页的全部交互回调：收拢顶栏导航、语音采集、文本发送、玩法切换、草稿编辑与气泡操作。
@@ -188,7 +179,7 @@ fun ChatScreen(
         state.phase != ChatPhase.Transcribing &&
         state.phase != ChatPhase.Thinking
 
-    NightAmbientCanvas {
+    AmbientBackdrop {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -196,14 +187,14 @@ fun ChatScreen(
                 .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
         ) {
             if (isEmptyStage) {
-                NightTopBar(
-                    kind = NightTopBarKind.Home,
+                VocaTopBar(
+                    kind = VocaTopBarKind.Home,
                     onLeadingClick = actions.onOpenDrawer,
                     onTrailingClick = actions.onOpenProfile,
                 )
             } else {
-                NightTopBar(
-                    kind = NightTopBarKind.Chat,
+                VocaTopBar(
+                    kind = VocaTopBarKind.Chat,
                     title = sessionName.ifBlank { state.mode.label },
                     subtitle = "${state.mode.label} · 第 ${state.round.coerceAtLeast(1)} 回合",
                     onLeadingClick = actions.onOpenDrawer,
@@ -238,12 +229,12 @@ fun ChatScreen(
                         modifier = Modifier.fillMaxSize(),
                     )
                     if (!state.recording && state.voiceDraft == null) {
-                        NightPill(
+                        VocaPill(
                             label = "按住说话 · 点一下长说",
                             height = 30.dp,
-                            fill = Palette.s2,
-                            contentColor = Palette.text2,
-                            textStyle = Type.nightLabel.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                            fill = VocaTheme.colors.surfaceRaised,
+                            contentColor = VocaTheme.colors.text2,
+                            textStyle = VocaTheme.type.label.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .padding(bottom = StatusPillBottomPadding),
@@ -269,12 +260,12 @@ fun ChatScreen(
                         reverseLayout = true,
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(
-                            start = Spacing.screen,
-                            end = Spacing.screen,
-                            top = Spacing.bubble,
+                            start = VocaTheme.space.edge,
+                            end = VocaTheme.space.edge,
+                            top = VocaTheme.space.stack,
                             bottom = if (showPhasePill) ListBottomPadding + 54.dp else ListBottomPadding,
                         ),
-                        verticalArrangement = Arrangement.spacedBy(Spacing.bubble, Alignment.Bottom),
+                        verticalArrangement = Arrangement.spacedBy(VocaTheme.space.stack, Alignment.Bottom),
                     ) {
                         if (state.phase == ChatPhase.Thinking && state.streamingTurnId == null) {
                             item(key = "coach-typing", contentType = "typing") {
@@ -345,7 +336,7 @@ fun ChatScreen(
                         .align(Alignment.BottomCenter)
                         .padding(bottom = StatusPillBottomPadding),
                 ) {
-                    NightStatusPill(
+                    VocaStatusPill(
                         phase = state.phase,
                         onStop = actions.onStopResponding,
                     )
@@ -400,7 +391,7 @@ private fun EmptyStageContent(
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
                     text = "Voca",
-                    style = Type.nightDisplay,
+                    style = VocaTheme.type.display,
                     maxLines = 1,
                 )
                 Spacer(Modifier.width(6.dp))
@@ -408,15 +399,15 @@ private fun EmptyStageContent(
                     modifier = Modifier
                         .padding(bottom = 14.dp)
                         .size(14.dp)
-                        .nightGlow(Palette.lime, alpha = 0.8f, radius = 14.dp)
+                        .elevate(VocaTheme.colors.you, alpha = 0.8f, radius = 14.dp)
                         .clip(CircleShape)
-                        .background(Palette.lime),
+                        .background(VocaTheme.colors.you),
                 )
             }
             Spacer(Modifier.height(6.dp))
             Text(
                 text = "Speak freely.",
-                style = Type.heroTagline,
+                style = VocaTheme.type.tagline,
                 maxLines = 1,
             )
             Spacer(Modifier.height(28.dp))
@@ -426,22 +417,22 @@ private fun EmptyStageContent(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    NightStatChip(
+                    VocaStatChip(
                         label = "$streakDays 天",
                         icon = FluentIcons.Fire,
-                        iconTint = Palette.amber,
+                        iconTint = VocaTheme.colors.warning,
                         onClick = onOpenProfile,
                     )
-                    NightStatChip(
+                    VocaStatChip(
                         label = "$todayMinutes 分钟",
                         icon = FluentIcons.Timer,
-                        iconTint = Palette.text2,
+                        iconTint = VocaTheme.colors.text2,
                         onClick = onOpenProfile,
                     )
-                    NightStatChip(
+                    VocaStatChip(
                         label = "待复习 $vocabDue",
                         icon = FluentIcons.Flash,
-                        iconTint = Palette.pink,
+                        iconTint = VocaTheme.colors.pronunciation,
                         onClick = onOpenVocab,
                     )
                 }
@@ -449,7 +440,7 @@ private fun EmptyStageContent(
             Spacer(Modifier.height(42.dp))
             Text(
                 text = "玩法",
-                style = Type.nightLabel.copy(fontSize = 13.sp, color = Palette.text3),
+                style = VocaTheme.type.label.copy(fontSize = 13.sp, color = VocaTheme.colors.text3),
             )
         }
 
@@ -461,7 +452,8 @@ private fun EmptyStageContent(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 items(items = PracticeMode.entries, key = { it.wire }) { mode ->
-                    val (icon, tint) = practiceModeVisual(mode)
+                    val icon = practiceModeIcon(mode)
+                    val tint = VocaTheme.colors.toneColor(mode.tone)
                     val meta = if (mode == PracticeMode.BlindRecall && vocabDue > 0) {
                         "$vocabDue 条"
                     } else {
@@ -491,11 +483,11 @@ private fun StageModeCard(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(26.dp)
+    val shape = VocaTheme.shapes.card
     Surface(
         modifier = Modifier
             .then(
-                if (selected) Modifier.nightGlow(Palette.lime, alpha = 0.32f, radius = 22.dp)
+                if (selected) Modifier.elevate(VocaTheme.colors.you, alpha = 0.32f, radius = 22.dp)
                 else Modifier,
             )
             .size(width = 136.dp, height = 168.dp)
@@ -506,9 +498,9 @@ private fun StageModeCard(
                 role = Role.Button,
                 onClick = onClick,
             ),
-        color = if (selected) Palette.lime else Palette.s1,
+        color = if (selected) VocaTheme.colors.you else VocaTheme.colors.surface,
         shape = shape,
-        border = if (selected) null else BorderStroke(1.dp, Palette.strokeSubtle),
+        border = if (selected) null else BorderStroke(1.dp, VocaTheme.colors.strokeSubtle),
     ) {
         Column(
             modifier = Modifier
@@ -520,34 +512,34 @@ private fun StageModeCard(
                 modifier = Modifier
                     .size(44.dp)
                     .clip(CircleShape)
-                    .background(if (selected) Palette.bg else accent.copy(alpha = 0.16f)),
+                    .background(if (selected) VocaTheme.colors.canvas else accent.copy(alpha = 0.16f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = if (selected) Palette.lime else accent,
+                    tint = if (selected) VocaTheme.colors.you else accent,
                     modifier = Modifier.size(22.dp),
                 )
             }
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = name,
-                    style = Type.nightHeading.copy(
+                    style = VocaTheme.type.heading.copy(
                         fontSize = 18.sp,
                         lineHeight = 24.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (selected) Palette.bg else Palette.text1,
+                        color = if (selected) VocaTheme.colors.canvas else VocaTheme.colors.text1,
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = meta,
-                    style = Type.nightLabel.copy(
+                    style = VocaTheme.type.label.copy(
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Normal,
-                        color = if (selected) Palette.bg.copy(alpha = 0.7f) else Palette.text3,
+                        color = if (selected) VocaTheme.colors.canvas.copy(alpha = 0.7f) else VocaTheme.colors.text3,
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -623,7 +615,7 @@ private fun EchoRow(
 
 /** 夜光过场状态胶囊（StatusPill）：转写用青柠灯，思考与播放用紫光灯，右侧竖线隔开停止动作。 */
 @Composable
-private fun NightStatusPill(
+private fun VocaStatusPill(
     phase: ChatPhase,
     onStop: () -> Unit,
 ) {
@@ -634,13 +626,13 @@ private fun NightStatusPill(
         else -> return
     }
     val isYouTone = phase == ChatPhase.Transcribing
-    val dotColor = if (isYouTone) Palette.lime else Palette.violet
+    val dotColor = if (isYouTone) VocaTheme.colors.you else VocaTheme.colors.coachAccent
     val actionLabel = if (isYouTone) "取消" else "停止"
 
     Surface(
-        color = Palette.s2,
-        shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(1.dp, Palette.strokeSoft),
+        color = VocaTheme.colors.surfaceRaised,
+        shape = VocaTheme.shapes.control,
+        border = BorderStroke(1.dp, VocaTheme.colors.strokeSoft),
     ) {
         Row(
             modifier = Modifier
@@ -652,30 +644,30 @@ private fun NightStatusPill(
             Box(
                 modifier = Modifier
                     .size(8.dp)
-                    .nightGlow(dotColor, alpha = 0.85f, radius = 8.dp)
+                    .elevate(dotColor, alpha = 0.85f, radius = 8.dp)
                     .clip(CircleShape)
                     .background(dotColor),
             )
             Text(
                 text = label,
-                style = Type.nightLabel.copy(
+                style = VocaTheme.type.label.copy(
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
-                    color = Palette.text2,
+                    color = VocaTheme.colors.text2,
                 ),
                 maxLines = 1,
             )
             Box(
                 modifier = Modifier
                     .size(width = 1.dp, height = 14.dp)
-                    .background(Palette.text1.copy(alpha = 0.15f)),
+                    .background(VocaTheme.colors.text1.copy(alpha = 0.15f)),
             )
             Text(
                 text = actionLabel,
-                style = Type.nightLabel.copy(
+                style = VocaTheme.type.label.copy(
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = Palette.lime,
+                    color = VocaTheme.colors.you,
                 ),
                 maxLines = 1,
                 modifier = Modifier

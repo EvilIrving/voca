@@ -1,5 +1,7 @@
 package com.voca.speaker.ui.navigation
 
+import com.voca.designsystem.*
+
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.background
@@ -33,9 +35,6 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
-import com.voca.speaker.ui.theme.Palette
-import com.voca.speaker.ui.theme.VocaMotion
-import com.voca.speaker.ui.theme.rememberPrefersReducedMotion
 import kotlin.math.max
 
 /**
@@ -434,7 +433,7 @@ private fun Modifier.routeForegroundMotion(
                 size = Size(shadowWidth, size.height),
             )
             drawLine(
-                color = Palette.text1.copy(alpha = 0.10f * edgeAlpha),
+                color = Color.White.copy(alpha = 0.10f * edgeAlpha),
                 start = Offset(0f, 0f),
                 end = Offset(0f, size.height),
                 strokeWidth = 1.dp.toPx(),
