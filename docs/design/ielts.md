@@ -64,7 +64,7 @@ SpeakUp 的考场还原、子维度拆解与口音切换是 Voca 持续追平的
 
 ## 架构
 
-Voca 底层已经是一个专用的口语 agent：它有自己的回合循环（手动收音、整段识别、流式回复、边出字边合成），有多供应商模型层（OpenAI 兼容、Responses、Gemini 原生三种协议），有长期记忆（每日记忆与生词库），有异步评测与结构化分析。雅思模式让这个 agent 承载第一个完整的训练程序，所以架构按照 agent 运行时来组织，借鉴 coding agent 已经验证过的几条做法。
+Voca 底层已经是一个专用的口语 agent：它有自己的回合循环（手动收音、整段识别、流式回复、边出字边合成），有多供应商模型层（OpenAI 兼容、Responses、Gemini 原生三种协议），有长期记忆（每日记忆与生词库），有异步评测与结构化分析。雅思模式让这个 agent 承载第一个完整的训练程序，所以架构按照 agent 运行时来组织，并且从一开始就按多考试设计：雅思、剑桥通用英语五级与以后的考试共用同一套类型、状态图与评测管线，差异只写在程序文件里，共用部分见 `exam-programs.md`。借鉴 coding agent 已经验证过的几条做法。
 
 从 Codex 借鉴：harness 掌握循环，模型只提出内容；会话以追加写入的事件日志为准，进程被杀后可以按照日志恢复；结构化输出先解析校验，失败走修复与降级。从 pi 借鉴：极小的内核与系统提示，供应商层按照协议归一而不是按照厂商写分支，会话是一棵树，重答是从某个节点分出的新枝，扩展能力以数据和独立模块的形式加入，内核不改。从 Grok Build 借鉴：组合根集中装配，可变状态由单一拥有者持有，工具按照状态晚绑定（当前阶段决定模型能触发哪些动作），并提供无界面的回放入口，同一份运行时既服务界面也服务评测流水线。
 
@@ -101,47 +101,13 @@ flowchart TD
 
 ### 训练程序
 
+跨考试共用的类型（`ProgramSpec`、`PhaseSpec`、`Timing`、`RubricSpec`、`Dimension`、`LanguageProfile`）定义在 `exam-programs.md`，雅思是其中第一个实例：Part 1 是 `Interview`，Part 2 是 `LongTurn`（刺激物为题卡），Part 3 是 `Discussion`，评分取 `HalfBandRange` 刻度。核心层不出现雅思专用类型，`PartId` 取 `p1`、`p2`、`p3`，`CriterionId` 取 `fc`、`lr`、`gra`、`p`。
+
 ```kotlin
-@JvmInline value class ProgramId(val wire: String)
-
-data class ProgramSpec(
-    val id: ProgramId,
-    val version: Int,
-    val tracks: List<Track>,
-    val evaluators: Set<EvaluatorId>,
-    val voiceLocale: String,
-)
-
-data class Track(
-    val id: TrackId,
-    val phases: List<PhaseSpec>,
-    val mixedLanguage: Boolean,
-)
-
-sealed interface PhaseSpec {
-    val part: IeltsPart
-    data class QuickAnswers(
-        override val part: IeltsPart,
-        val frames: IntRange,
-        val questionsPerFrame: IntRange,
-        val budgetMs: Long,
-    ) : PhaseSpec
-    data class CueCard(
-        override val part: IeltsPart,
-        val prepMs: Long,
-        val talkCapMs: Long?,
-    ) : PhaseSpec
-    data class Discussion(
-        override val part: IeltsPart,
-        val questions: IntRange,
-        val maxProbesPerQuestion: Int,
-        val budgetMs: Long,
-    ) : PhaseSpec
-}
-
-enum class IeltsPart { One, Two, Three }
 enum class StoryCategory { Person, Place, Object, Event }
 ```
+
+`StoryCategory` 只是雅思程序声明的 `storyDomains`，其他程序声明自己的母题。
 
 雅思程序的两条轨道取值如下。整场串练：Part 1 两到三个话题框、每框三到四问、预算五分钟、满四分半后答完当前题即收口；Part 2 准备六十秒、独白上限一百二十秒；Part 3 四到六问、每题最多追问两次、预算五分钟。专项陪练：阶段可单选，不设预算与独白上限，开启中英混说。
 
@@ -181,7 +147,7 @@ data class ProgramState(
 
 sealed interface Phase {
     data object Setup : Phase
-    data class Answering(val part: IeltsPart, val questionId: String) : Phase
+    data class Answering(val part: PartId, val questionId: String) : Phase
     data class Preparing(val cardId: String, val endsAt: Long) : Phase
     data class Talking(val cardId: String, val capAt: Long?) : Phase
     data class Probing(val questionId: String, val reason: ProbeReason) : Phase
@@ -200,7 +166,7 @@ sealed interface ProgramEvent {
 }
 
 sealed interface ProgramEffect {
-    data class AskNext(val part: IeltsPart, val questionId: String) : ProgramEffect
+    data class AskNext(val part: PartId, val questionId: String) : ProgramEffect
     data class AskProbe(val questionId: String, val reason: ProbeReason) : ProgramEffect
     data class CloseCapture(val reason: CloseReason) : ProgramEffect
     data class AppendLog(val entry: LogEntry) : ProgramEffect
@@ -300,7 +266,7 @@ fun assemble(input: AssemblyInput, providers: List<ContextProvider>, budget: Lay
 ```kotlin
 data class TurnSignals(
     val turnId: String,
-    val part: IeltsPart,
+    val part: PartId,
     val transcript: String,
     val words: List<WordScore>,
     val speechSpans: List<LongRange>,
@@ -308,22 +274,21 @@ data class TurnSignals(
 )
 
 sealed interface CriterionResult {
-    val criterion: Criterion
+    val criterion: CriterionId
     val evaluatorVersion: Int
     data class Scored(
-        override val criterion: Criterion,
+        override val criterion: CriterionId,
         override val evaluatorVersion: Int,
         val band: BandRange,
         val evidence: List<Evidence>,
     ) : CriterionResult
     data class Missing(
-        override val criterion: Criterion,
+        override val criterion: CriterionId,
         override val evaluatorVersion: Int,
         val cause: String,
     ) : CriterionResult
 }
 
-enum class Criterion { FC, LR, GRA, P }
 @JvmInline value class HalfBand(val twice: Int)
 data class BandRange(val low: HalfBand, val high: HalfBand)
 
