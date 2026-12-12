@@ -1,0 +1,9 @@
+@AmanShips:
+Is the VAD only used to trim the clip after release, or is it running live while the button is held?
+-> Reply:
+Only after release, and it doesn't even trim — it's just a gate to drop accidental taps or room noise so we don't waste an API call. Doing it post-release lets us normalize the whole clip's 90th-percentile RMS to -20 dBFS first (so a loud mic bump on press doesn't crush quiet speech) and check for 300ms of continuous voice in Silero VAD, while letting you pause as long as you need while holding.
+
+@FumakiyaJigar:
+I'd add a test that starts the press right at the edge and holds it through the whole animation.
+-> Reply:
+Just tried pressing right on the edge of the 76dp orb and holding through the expansion — works fine. Because `pointerInput` sits on a separate fixed 88dp overlay Box (giving 6dp of touch slop around the 76dp orb) that never scales, moves, or unmounts when the state flips, Compose keeps the same pointer stream alive while the visual orb underneath grows to 104dp, and cancel distance is measured from the initial down point.

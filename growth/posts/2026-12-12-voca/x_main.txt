@@ -1,0 +1,3 @@
+Paying $20/mo for an English speaking app felt backwards when I already had API keys.
+
+Split Voca into 4 independent slots (STT, LLM, 24kHz TTS, IPA scoring). Plug in DeepSeek + Azure's free 5h/mo tier and daily practice runs a few cents, keys stay on device. #buildinpublic

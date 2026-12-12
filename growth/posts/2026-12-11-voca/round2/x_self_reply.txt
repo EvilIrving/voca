@@ -1,0 +1,2 @@
+Open source on Android (bring your own API keys, or 200 free credits on sign-in, no subscription): https://voca.onecat.work
+GitHub: https://github.com/EvilIrving/voca

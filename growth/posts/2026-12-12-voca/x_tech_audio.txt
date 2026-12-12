@@ -1,0 +1,3 @@
+One tricky Android bug building Voca: scaling a press-to-talk button on pointer-down shifted its bounds and canceled the active touch stream.
+
+Fixed by mounting the hit-box on an untransformed ancestor, feeding 48kHz Opus + 33-tap sinc 16kHz Silero VAD. #AndroidDev #buildinpublic

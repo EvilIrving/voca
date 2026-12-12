@@ -1,0 +1,3 @@
+Voice chat apps cut me off every time I pause 3 seconds to look for an English word.
+
+Built an Android speaking app where you hold to talk, mix in your own language when stuck, and see which IPA sound slipped after each turn. #buildinpublic #AndroidDev

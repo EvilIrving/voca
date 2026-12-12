@@ -1,0 +1,19 @@
+@park_ppuri:
+7 cjk fonts subsetted to stay under 30MB, thats dedication
+-> Reply:
+Had no choice, a single full CJK serif OTF is around 15MB and iOS kills the widget extension the moment memory spikes.
+
+@ehzish:
+Subsetting is the right call. I'd measure it in a Release build on a real device too. Debug widget builds use more memory, so the number Xcode shows can mislead.
+-> Reply:
+Good catch. Tested Release on device too because chronod behaves differently from the Xcode debugger anyway.
+
+@tanktangmold:
+Same fight building a keyboard extension: iOS gives third-party keyboards no system Chinese or Japanese dictionary (only UILexicon and UITextChecker), so all the CJK data ships in your own bundle and eats into the extension's memory. Subsetting like yours is the way.
+-> Reply:
+Keyboard extensions have an even tighter ceiling than widgets. Shipping your own CJK dictionary inside that limit sounds rough.
+
+@aitorapps:
+How did you originally track the widget crash down to the 30MB memory limit?
+-> Reply:
+The widget kept turning into a blank tile on device whenever I switched to a CJK font, and Console logs showed chronod killing the extension for exceeding its memory budget.

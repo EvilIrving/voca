@@ -1,0 +1,5 @@
+Thought my English speaking felt stiff because I talked too slowly. Shadowing the native rewrite once jumped my pronunciation score from 86 to 92 — fixing the schwa on "neighbor" (/ˈneɪ.bɚ/) and pausing cleanly between clauses mattered way more than speed.
+
+Built this hold-to-talk + IPA phoneme loop into my open-source Android client (link in bio).
+
+#speakenglish #englishpronunciation #learnenglish #androidapps #buildinpublic

@@ -1,0 +1,2 @@
+Source code (Kotlin / Compose, pure OkHttp audio & phoneme adapters):
+https://github.com/EvilIrving/voca

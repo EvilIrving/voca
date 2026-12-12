@@ -1,0 +1,3 @@
+Skipped 40MB closed speech SDKs in Voca: IPA phoneme scoring runs over plain OkHttp (Azure 44B RIFF REST + Tencent SOE HMAC WebSocket).
+
+For 24kHz PCM shadowing, word highlights read AudioTrack hardware playback ms directly so timers never drift. #AndroidDev #buildinpublic

@@ -1,0 +1,8 @@
+@alexstyl (Jetpack Compose Theme Builder on composables.com):
+Checking light and dark contrast side by side with the live AppTheme.kt output saves a lot of rebuild loops. Custom semantic surface steps beyond Material 3 defaults are usually the part I end up hand-tuning most.
+
+@matteoaltobello (Morfo iOS App Store launch - two-phone shake Turing reaction-diffusion pattern):
+Love the Turing reaction-diffusion idea across two screens. Syncing the initial seed over MultipeerConnectivity or Nearby Interaction right on the shake gesture sounds fun to tune.
+
+@its_sasikanth (Twine RSS reader Jetpack Compose boolean search & saved searches):
+Boolean operators plus saved searches are huge for RSS feeds. Having `robot OR "Voyager 1"` pinned right next to the active filter chips keeps the query readable on a narrow screen.

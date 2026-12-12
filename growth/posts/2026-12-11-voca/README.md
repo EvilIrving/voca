@@ -36,6 +36,11 @@
 - **V2EX 分享创造（`CainGar`，`2026-12-11 16:07` 已发）**
   - 链接：`https://www.v2ex.com/t/1263935`
   - 正文：`v2ex.md`
-- **Hacker News Show HN（`jescain`，`2026-12-11 16:07` 已发）**
+- **Hacker News Show HN（`jescain`，`2026-12-11 16:07` 已发，`23:55` 已向 `hn@ycombinator.com` 发邮件申请 vouch 解除 dead）**
   - 链接：`https://news.ycombinator.com/item?id=50850021`
   - 正文：`hn.txt`
+- **第二轮加发与真人回复（`2026-12-11 23:55` 至 `2026-12-12 00:12`，归档于 `round2/`）**
+  - **X 补发置顶主帖（`@Jescains`）**：`round2/x_main.txt`（252 字符）+ `round2/voca_pair_chat_phoneme.jpg` + 首条自评 `round2/x_self_reply.txt`，核验截图 `round2/verify_x_round2.png`
+  - **X 真人回复（`@Jescains` 回应 `@park_ppuri`、`@ehzish`、`@tanktangmold`、`@aitorapps` 并清理误挂跟帖）**：`round2/x_qod_replies_draft.txt`，核验截图 `round2/verify_x_qod_replies.png`
+  - **Threads 第二帖（`@jescains`，Topic Tag `英文口說`）**：`round2/threads_main.txt`（48 字繁中反常识发现短帖）+ `round2/voca_pair_chat_phoneme.jpg`，核验截图 `round2/verify_threads_round2.png`
+  - **Instagram 三图轮播（`@jescains`）**：`round2/voca_ig_slide_1.jpg`–`voca_ig_slide_3.jpg`（4:5 对话原句 → 音素偏误 → 母语改写）+ `round2/instagram_caption.txt`，核验截图 `round2/verify_ins_round2.png`

@@ -1,0 +1,20 @@
+Subreddit: r/SideProject
+Title: I got tired of voice apps cutting me off whenever I paused 3 seconds to think of an English word, so I built an open-source Android speaking client (BYOK, no $20/mo subscription)
+
+Body:
+Whenever I tried practicing spoken English with standard voice chat tools, two things kept getting in the way:
+
+1. Server-side silence detection assumes you are done speaking after a 1-2 second pause. As a non-native speaker, pausing for 5-10 seconds to search for a phrase is normal, and getting interrupted mid-thought makes you rush and speak worse.
+2. Most dedicated speaking apps lock everything behind a $15-$20/month subscription, even if you already have API keys, and standard LLMs cannot hear phoneme-level pronunciation slips anyway.
+
+Over the past few months I built Voca in Kotlin and Jetpack Compose and open-sourced the Android client:
+
+- Manual turn-taking: hold to talk (or tap once for up to 5 minutes hands-free with pause/playback timeline and draft editing), release when you are actually done. If you get stuck on a word, you can mix in your native language mid-sentence and it keeps the conversation flowing naturally.
+- Local-first & 4 decoupled provider slots: Speech-to-Text, LLM conversation/grammar analysis, 24kHz PCM Text-to-Speech, and acoustic phoneme assessment are wired independently. API keys are encrypted on-device via Android Keystore, and chat history, audio clips, and saved chunks stay in local SQLite/storage with no middle server unless you opt into the hosted credit gateway.
+- Pure OkHttp IPA phoneme scoring & shadowing: instead of bundling a 40MB closed-source speech SDK, the phoneme adapters talk directly to Azure Speech REST (which includes a 5 hours/month free tier), Tencent SOE WebSocket, or iFlytek over OkHttp, returning word/phoneme IPA feedback plus native rewrites you can shadow with word-by-word highlights driven directly by AudioTrack hardware playback milliseconds.
+- Built-in 29KB offline core lexicon (Oxford 3000 CEFR + Longman 3000 spoken frequency + AWL 570) to track active spoken vocabulary locally with zero extra tokens across 6 practice modes (free chat, 15-min chunk drill, blind recall test, IELTS transfer, etc.).
+
+GitHub repo (Kotlin / Compose): https://github.com/EvilIrving/voca
+APK & overview: https://voca.onecat.work
+
+Happy to answer any questions about the Android audio pipeline (48kHz OGG/Opus capture + 33-tap sinc 16kHz offline Silero VAD ONNX) or hear feedback on what feels rough.
